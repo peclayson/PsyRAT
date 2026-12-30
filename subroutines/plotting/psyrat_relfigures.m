@@ -7,8 +7,10 @@ function psyrat_relfigures(varargin)
 %Required Inputs:
 % psyrat_data - PsyRAT data structure array containing outputs from
 %  CmdStan
-% analysis - 'sing' for single session data, 'trt' for data with multiple
-%  occasions
+% analysis - 'sing', 'sing_sserr', 'sing_diff', 'sing_diff_sserr'
+%  (single-session data), or 'trt' (also for a subject-level test-retest
+%  result, rel.analysis 'trt_sserrvar') or 'trt_diff'. Other values are not
+%  rejected here.
 %
 % Option 1:
 %  psyrat_prefs - can contain all of the preferences for plotting figures and
@@ -42,16 +44,22 @@ function psyrat_relfigures(varargin)
 %  depcentmeas - which measure of central tendency to use to estimate the
 %   overall dependability, 1 - mean, 2 - median (default: 1)
 %
-% Option 3 (for analysis = 'ic_sing_sserr')
+% Option 3 (for analysis = 'sing_sserr' and 'sing_diff_sserr')
 %  plotdep - plots the subject-level dependability estimates with credible
 %   intervals in ascending order
 %  ploticc- plots the subject-level ICCs with credible intervals in
 %   ascending order
 %
-% Option 4 (for analysis = 'trt'):
-%  relcutoff - reliability level to use for cutoff when deciding the
+% Option 4 (for analysis = 'trt' and 'trt_diff'):
+%  relvalue - reliability level to use for cutoff when deciding the
 %   minimum number of trials needed to achieve this specified level of
-%   reliability
+%   reliability (default: .8). 'relcutoff', the name psyrat_relsummary uses
+%   for this threshold, is accepted as an alias; if both are given they must
+%   have the same value, or an error is raised
+%  noccmode - test-retest occasion estimand: 1 - single-occasion score
+%   (n'_o = 1), 2 - multi-occasion composite score (n'_o = k) (default: 1)
+%  nocc - composite size k for noccmode = 2, a positive integer (default:
+%   the number of observed occasions). Ignored when noccmode = 1
 %  plotrel - plot the table displaying reliability v number of trials
 %   included in average
 %  ploticc - plot the intraclass correlation coefficients for data. This ICC
@@ -84,8 +92,8 @@ function psyrat_relfigures(varargin)
 %
 %Output:
 % Various figures may be plotted. Tables will also have buttons for
-%  saving the table to a file. Additionally the table showing the cutoffs
-%  for numbers of trials to achieve a given level of reliability will
+%  saving the table to a file. Additionally the table showing overall score
+%  reliability and the numbers of participants included and excluded will
 %  have a button to save the ids of participants to include and exclude.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
@@ -143,7 +151,8 @@ if ~isempty(varargin)
         error('varargin:noanalysistype',... %Error code and associated error
             strcat('WARNING: analysis not specified \n\n',...
             'Please input the analysis to be run:\n',...
-            ' ''sing'', ''sing_sserr'', or ''trt'' \n'));
+            ' ''sing'', ''sing_sserr'', ''sing_diff'', ''sing_diff_sserr'',\n',...
+            ' ''trt'', or ''trt_diff'' \n'));
     end
 end
 
@@ -341,7 +350,74 @@ if ~isempty(varargin) && isempty(psyrat_prefs)
     else
         relcutoff = .8; %default is .8
     end
-    
+
+    %G133. psyrat_relsummary names this same test-retest threshold
+    %'relcutoff', so a scripted caller who carried that name over to this
+    %function used to get the .8 default with no message. 'relcutoff' is
+    %therefore accepted here as an alias of 'relvalue'. When both names are
+    %given they must agree; two different thresholds in one call cannot both
+    %be honored, so the call stops instead of silently picking one.
+    ind = find(strcmp('relcutoff',varargin),1);
+    if ~isempty(ind)
+        if iscell(varargin{ind+1})
+            relcutoffalias = cell2mat(varargin{ind+1});
+        else
+            relcutoffalias = varargin{ind+1};
+        end
+        if any(strcmp('relvalue',varargin)) && ...
+                ~isequal(relcutoffalias,relcutoff)
+            error('varargin:relcutoffconflict',... %Error code and associated error
+                strcat('WARNING: relvalue and relcutoff disagree \n\n',...
+                'relcutoff is an alias of relvalue. Supply one of them, \n',...
+                'or give both the same value \n',...
+                'See help psyrat_relfigures for more information on optional inputs'));
+        end
+        relcutoff = relcutoffalias;
+    end
+
+    %G133. Test-retest occasion estimand. These two values were set only when
+    %psyrat_prefs was supplied, but the 'trt' and 'trt_diff' calls below read
+    %them on every path, so a scripted test-retest call made with individual
+    %options stopped with an undefined-variable error. The defaults and the
+    %meaning match the psyrat_prefs branch further down: noccmode 1 is the
+    %single-occasion score (n'_o = 1, the default) and 2 is the multi-occasion
+    %composite (n'_o = k); nocc is k, and an empty nocc lets psyrat_relsummary
+    %use the number of observed occasions. psyrat_relsummary validates nocc
+    %when it is forwarded, so only noccmode is checked here.
+    ind = find(strcmp('noccmode',varargin),1);
+    if ~isempty(ind)
+        if iscell(varargin{ind+1})
+            noccmode = cell2mat(varargin{ind+1});
+        else
+            noccmode = varargin{ind+1};
+        end
+        if isempty(noccmode)
+            noccmode = 1; %an empty value means the default, as in psyrat_prefs
+        end
+        %noccmode is compared with == and && below, before psyrat_relsummary
+        %sees it, so a value that is not a numeric scalar 1 or 2 is refused
+        %here (stricter than psyrat_relsummary, which reduces a vector with any)
+        if ~(isnumeric(noccmode) && isscalar(noccmode) && any(noccmode == [1 2]))
+            error('varargin:noccmode',... %Error code and associated error
+                strcat('WARNING: noccmode must be 1 or 2 \n\n',...
+                '1 - single-occasion score, 2 - multi-occasion composite \n',...
+                'See help psyrat_relfigures for more information on optional inputs'));
+        end
+    else
+        noccmode = 1; %default is 1 (single-occasion score)
+    end
+
+    ind = find(strcmp('nocc',varargin),1);
+    if ~isempty(ind)
+        if iscell(varargin{ind+1})
+            noccarg = cell2mat(varargin{ind+1});
+        else
+            noccarg = varargin{ind+1};
+        end
+    else
+        noccarg = []; %default: number of observed occasions (noccmode 2 only)
+    end
+
     %check if plotrel is provided
     ind = find(strcmp('plotrel',varargin),1);
     if ~isempty(ind)
@@ -377,6 +453,12 @@ if ~isempty(varargin) && isempty(psyrat_prefs)
     else
         relcentmeas = 1; %default is 1 (mean)
     end
+
+    %the outputs per participant have no option of their own. They are shown,
+    %as they are when psyrat_prefs does not name them (G161, G232)
+    showssrel = 1;
+    plotssrel = 1;
+    plotssicc = 1;
     
 elseif isempty(varargin)
     
@@ -500,7 +582,7 @@ switch analysis
         %own relsummary branch: it carries the location-scale person block
         %(gro_sds/pop_sdlog/ind_sdlog) and never writes sig_id/sig_err, which the
         %'trt' branch dereferences. Routing it to 'trt' therefore died with
-        %"Unrecognized field name sig_id" (psyrat_relsummary.m:3203) -- RC-24.
+        %"Unrecognized field name sig_id" (psyrat_relsummary, 'trt' branch) -- RC-24.
         %
         %Only the relsummary CALL changes; `analysis` stays 'trt' so the
         %sserrvar-aware gates further down (the subject-level plots, the
@@ -509,7 +591,7 @@ switch analysis
         %
         %The two branches also take different argument NAMES for the same two
         %quantities: 'trt' takes relcutoff/relcentmeas, 'trt_sserr' takes
-        %depcutoff/depcentmeas (psyrat_relsummary.m:261-271). The values are the
+        %depcutoff/depcentmeas (psyrat_relsummary's input parsing). The values are the
         %same GUI inputs.
         if isfield(psyrat_data.rel,'analysis') && ...
                 strcmpi(psyrat_data.rel.analysis,'trt_sserrvar')
@@ -758,7 +840,12 @@ end
 %two branches.
 if relerr.trlcutoff == 1
     errorstr = {};
-    errorstr{end+1} = [L.Unit ' cutoffs for adequate dependability could not be calculated'];
+    relname = 'dependability';
+    if isfield(psyrat_data.relsummary,'gcoeff_name') && ...
+            strcmpi(psyrat_data.relsummary.gcoeff_name,'gen')
+        relname = 'generalizability';
+    end
+    errorstr{end+1} = [L.Unit ' cutoffs for adequate ' relname ' could not be calculated'];
     errorstr{end+1} = ['Data are too variable or there are not enough ' L.units];
 
     errordlg(errorstr,'Cutoff not calculable');
@@ -784,7 +871,7 @@ if isfield(psyrat_data,'relsummary') && ...
         ~isempty(psyrat_data.relsummary.admissibility_note)
 
     warndlg(psyrat_data.relsummary.admissibility_note,...
-        'Coefficient is not interpretable as a reliability');
+        psyrat_admissibility_title(psyrat_gaussian9_origin(psyrat_data.rel)));
 end
 
 end

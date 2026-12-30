@@ -14,10 +14,12 @@ function cov = psyrat_gamma_crosscov_trt_rescor(alpha_x, s_p_x, s_o_x, s_t_x, ..
 % Inputs are the twenty arguments of PSYRAT_GAMMA_CROSSCOV_TRT, plus:
 %   cov_e_obs - the OBSERVATION-level residual cross-cell covariance on the
 %               observed score scale, supplied by the caller (draws vector or
-%               scalar). For the modular cut-copula designs this is the
-%               Gauss-Hermite conversion of the copula correlation, rescaled by
-%               the two components' expected means; see
-%               PSYRAT_GAMMA_COPULA_RESCOV.
+%               scalar). For the modular
+%               cut-copula designs the group surfaces pass the population average
+%               of the within-cell covariance (PSYRAT_GAMMA_COPULA_RESCOV_POPAVG);
+%               the per-participant calculators and the 'meanmatched'
+%               diagnostic pass the one-point Gauss-Hermite conversion rescaled
+%               by the expected means (PSYRAT_GAMMA_COPULA_RESCOV).
 %
 % Output struct cov. All eight of PSYRAT_GAMMA_CROSSCOV_TRT's fields are passed
 % through unchanged and under the same names (seven cross-covariances plus the
@@ -93,7 +95,7 @@ function cov = psyrat_gamma_crosscov_trt_rescor(alpha_x, s_p_x, s_o_x, s_t_x, ..
 %     reference's per-person quantity.
 %   - PSYRAT_REL_DIFFDYNREL_TRT_GAMMA_LS passes the POPULATION log residual SD
 %     with s_sd = the person log-sigma SD, giving pio_mean + E[sigma_p^2]
-%     marginalized over the person population, which is the typical-person
+%     marginalized over the person population, which is the group
 %     surface's convention.
 % Do not describe either as the diagonal counterpart without saying which.
 %

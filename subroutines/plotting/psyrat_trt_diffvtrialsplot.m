@@ -173,8 +173,8 @@ if ~isempty(varargin)
         ciperc = varargin{ind+1};
         if ciperc > 1 || ciperc < 0
             error('varargin:ci',... %Error code and associated error
-                strcat('WARNING: Size of credible interval should ',...
-                'be a value between 0 and 1\n',...
+                strcat('WARNING: Size of credible interval should',...
+                ' be a value between 0 and 1\n',...
                 'A value of ',sprintf(' %2.2f',ciperc),...
                 ' is invalid\n',...
                 'See help psyrat_trt_diffvtrialsplot for more information \n'));
@@ -311,6 +311,7 @@ fsize = 16;
 %diagonals are clamped while its cross-covariances are not (RC-23). Suppressing
 %without aggregating would drop exactly that signal.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for gloc = 1:ngroups
@@ -347,16 +348,18 @@ for gloc = 1:ngroups
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 switch relline
     case 1
-        plottitle = 'Lower Limit of 95% Credible Interval';
+        plottitle = sprintf('Lower Limit of %g%% %s',100*ciperc, ...
+            psyrat_interval_label(psyrat_data.rel,'title'));
     case 2
         plottitle = 'Point Estimate';
     case 3
-        plottitle = 'Upper Limit of 95% Credible Interval';
+        plottitle = sprintf('Upper Limit of %g%% %s',100*ciperc, ...
+            psyrat_interval_label(psyrat_data.rel,'title'));
 end
 
 switch rs.reltype
@@ -408,5 +411,8 @@ if ngroups > 1
     set(leg,'FontSize',fsize,'Interpreter','none');
     legend('boxoff');
 end
+
+psyrat_d_occasion_figure_note(diffplot, ...
+    psyrat_d_summary_notice(psyrat_data,diffgcoeff));
 
 end

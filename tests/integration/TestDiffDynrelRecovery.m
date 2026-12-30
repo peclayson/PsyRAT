@@ -60,6 +60,7 @@ classdef TestDiffDynrelRecovery < PsyRATTestBase
 
             rel = localRunDiffDynrel(testCase, T, 'diffdynrecov');
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel');
+            psyrat_assume_converged(testCase, rel, 'diff dynrel');
 
             idvc = cell2mat(rel.out.id_varcov{1});
             bsg = cell2mat(rel.out.b_sigma{1});

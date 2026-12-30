@@ -8,11 +8,11 @@ function diffscore = psyrat_diffrel(varargin)
 %Inputs
 % bp - between-person (co)variance estimates from CmdStan (id_varcov)
 % bt - between-trial (co)variance estimates from CmdStan (trl_varcov)
-% er_var - log residual SD draws from CmdStan (b_sigma); exponentiated and
-%  squared internally
+% er_var - log residual SD draws (b_sigma from CmdStan, or half the log of an
+%  averaged error variance); exponentiated and squared internally
 % obs - observations for measure 1 and 2 [trls trls]
 % est - type of estimate to be outputted
-%  'dep' - dependability, 'gen' - generalizability
+%  'dep' - dependability, 'gen' - generalizability (case-insensitive)
 % CI - size of the credible interval in decimal format: .95 = 95%
 %
 %Optional Inputs
@@ -146,8 +146,8 @@ if ~isempty(varargin)
         ciperc = varargin{ind+1};
         if ciperc > 1 || ciperc < 0
             error('varargin:ci',... %Error code and associated error
-                strcat('WARNING: Size of credible interval should ',...
-                'be a value between 0 and 1\n',...
+                strcat('WARNING: Size of credible interval should',...
+                ' be a value between 0 and 1\n',...
                 'A value of ',sprintf(' %2.2f',ciperc),...
                 ' is invalid\n',...
                 'See help psyrat_diffrel for more information \n'));
@@ -262,11 +262,15 @@ adm = psyrat_admissibility(adm,...
 %kernel in a loop (per participant, or per point on a conditional-reliability
 %surface) suppress this identifier around the loop and report the aggregate
 %once instead.
-psyrat_admissibility_warn(adm);
+%Only the static Gaussian DoD virtual pair uses this reporting limit.
+ind = find(strcmpi('gaussian9',varargin),1);
+gaussian9 = ~isempty(ind) && varargin{ind+1};
+psyrat_admissibility_warn(adm,gaussian9);
+withholdD = gaussian9 && ~psyrat_gaussian9_equal_counts(obs);
 
 %Validate the DOMAIN of est before the switch. The switch has no otherwise branch, so a
-%mis-cased or misspelled value silently assigns nothing and then fails with an opaque
-%"Undefined variable ll" instead of naming the bad input. psyrat_diffrel_trt validates
+%misspelled value would assign nothing and then fail with an opaque undefined-variable
+%error for est_type instead of naming the bad input. psyrat_diffrel_trt validates
 %this way at its top; this mirrors it.
 if ~any(strcmpi(est,{'dep','gen'}))
     error('varargin:est',... %Error code and associated error
@@ -275,13 +279,22 @@ if ~any(strcmpi(est,{'dep','gen'}))
         'See help psyrat_diffrel for more information \n'));
 end
 
-switch est
+%The check above accepts any case ('DEP', 'Gen'), so the switch must too (G134).
+%A case-sensitive switch let a mis-cased value pass validation, match no case, and
+%stop later with an opaque "Unrecognized function or variable 'est_type'". Lowering
+%here matches psyrat_diffrel_trt, which already switches on lower(est).
+switch lower(est)
     case 'dep'
         
-        temp = quantile(uni ./ (uni + abs_err),[ciedge, 1-ciedge]);
-        ll = temp(1);
-        ul = temp(2);
-        pt = mean(uni ./ (uni + abs_err));
+        ll = NaN;
+        ul = NaN;
+        pt = NaN;
+        if ~withholdD
+            temp = quantile(uni ./ (uni + abs_err),[ciedge, 1-ciedge]);
+            ll = temp(1);
+            ul = temp(2);
+            pt = mean(uni ./ (uni + abs_err));
+        end
         
         temp = quantile(uni ./ (uni + denom_abs_err),[ciedge 1-ciedge]);
         icc_ll = temp(1);
@@ -332,6 +345,9 @@ end
 diffscore = [];
 
 diffscore.est_type = est_type;
+if gaussian9
+    diffscore.effective_counts = obs;
+end
 
 diffscore.pt = pt;
 diffscore.ll = ll;

@@ -7,7 +7,9 @@ classdef TestNonconcurrentDodFixtureIntegrity < PsyRATTestBase
     % material: they come from the owner's INDEPENDENT R reference
     % implementation (person_specific_dynamic_nonconcurrent_dod_modular), so a
     % MATLAB test matching them is externally grounded rather than
-    % self-referential. That standing depends on the properties this class
+    % self-referential. The calculators follow that same reference, so a match
+    % shows a faithful port, not an independent confirmation of the science.
+    % That standing depends on the properties this class
     % pins, mirroring TestModularCutCopulaFixtureIntegrity:
     %
     %   1 PROVENANCE. The fixture directory hashes every reference-bundle file

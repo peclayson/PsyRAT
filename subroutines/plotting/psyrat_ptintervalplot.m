@@ -93,8 +93,8 @@ if ~isempty(varargin)
         ciperc = varargin{ind+1};
         if ciperc > 1 || ciperc < 0
             error('varargin:ci',... %Error code and associated error
-                strcat('WARNING: Size of credible interval should ',...
-                'be a value between 0 and 1\n',...
+                strcat('WARNING: Size of credible interval should',...
+                ' be a value between 0 and 1\n',...
                 'A value of ',sprintf(' %2.2f',ciperc),...
                 ' is invalid\n',...
                 'See help psyrat_depvtrialsplot for more information \n'));
@@ -113,6 +113,28 @@ if ciperc < .5
         strcat('WARNING: Size of credible interval is small \n\n',...
         'User specified a credible interval width of ',str,'%\n',...
         'If this was intended, ignore this warning.\n'));
+end
+
+if strcmpi(stat,'wit') && psyrat_gaussian9_origin(psyrat_data.rel)
+    ptintplot = figure('Tag','psyrat_output','NumberTitle','off',...
+        'Name','Within-Person Standard Deviations','Position',[125 65 620 140]);
+    notes = psyrat_gaussian9_notes(psyrat_data.rel);
+    annotation(ptintplot,'textbox',[.05 .18 .90 .64],'String',notes{1},...
+        'Interpreter','none','EdgeColor','none','FontSize',12,'VerticalAlignment','middle');
+    return
+end
+
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
+intervalOnly = ~isempty(meanNotice) && ~strcmpi(stat,'icc');
+if intervalOnly
+    % As before, crossed-scale intervals use the summary's CI level.
+    ciedge = psyrat_gamma_trt_ciedge(psyrat_data.relsummary);
+    intervalStatus = strings(0,1);
+    fields = struct('bet','sig_id','wit','sig_err');
+    field = fields.(lower(stat));
+    plotStyle = {'Marker','none','LineStyle','none','LineWidth',1};
+else
+    plotStyle = {'Marker','.','MarkerSize',15,'LineWidth',1};
 end
 
 %check whether any groups exist
@@ -144,6 +166,16 @@ ptest = zeros(nevents,ngroups);
 llest = zeros(nevents,ngroups);
 ulest = zeros(nevents,ngroups);
 offsetm = zeros(nevents,ngroups);
+%side by side within an event; more than three groups need more room, and each
+%group its own place (G229)
+halfspread = .4/ngroups;
+if ngroups > 3
+    halfspread = .3;
+end
+spread = 0;
+if ngroups > 1
+    spread = linspace(-halfspread,halfspread,ngroups);
+end
 
 if ~strcmp(psyrat_data.rel.analysis,'ic_sserrvar')
     
@@ -156,48 +188,55 @@ if ~strcmp(psyrat_data.rel.analysis,'ic_sserrvar')
             %        ulest(eloc,gloc) = relsummary.group(gloc).event(eloc).icc.ul...
             %            - relsummary.group(gloc).event(eloc).icc.m;
             
-            %pull stat-specific information
-            switch lower(stat)
-                case 'icc'
-                    llest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).icc.m -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).icc.ll;
-                    ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).icc.m;
-                    ulest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).icc.ul -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).icc.m;
-                case 'bet'
-                    llest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).betsd.m -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).betsd.ll;
-                    ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).betsd.m;
-                    ulest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).betsd.ul -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).betsd.m;
-                case 'wit'
-                    llest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.m -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll;
-                    ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).witsd.m;
-                    ulest(eloc,gloc) = ...
-                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul -...
-                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.m;
+            if intervalOnly
+                draws = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,field);
+                stats = psyrat_gamma_trt_interval(draws,ciedge);
+                intervalStatus(end+1) = string(stats.interval_status); %#ok<AGROW>
+                % The lower bound anchors the bar. No point is drawn.
+                ptest(eloc,gloc) = stats.ll;
+                llest(eloc,gloc) = 0;
+                ulest(eloc,gloc) = stats.ul - stats.ll;
+            else
+                %pull stat-specific information
+                switch lower(stat)
+                    case 'icc'
+                        llest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).icc.m -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).icc.ll;
+                        ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).icc.m;
+                        ulest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).icc.ul -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).icc.m;
+                    case 'bet'
+                        llest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).betsd.m -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).betsd.ll;
+                        ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).betsd.m;
+                        ulest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).betsd.ul -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).betsd.m;
+                    case 'wit'
+                        llest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).witsd.m -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll;
+                        ptest(eloc,gloc) = psyrat_data.relsummary.group(gloc).event(eloc).witsd.m;
+                        ulest(eloc,gloc) = ...
+                            psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul -...
+                            psyrat_data.relsummary.group(gloc).event(eloc).witsd.m;
+                end
+
             end
-            
+
             %figure out spacing for plot
-            if gloc < median(1:ngroups)
-                offsetm(eloc,gloc) = eloc - (.4/ngroups);
-            elseif gloc > median(1:ngroups)
-                offsetm(eloc,gloc) = eloc + (.4/ngroups);
-            elseif gloc == median(1:ngroups)
-                offsetm(eloc,gloc) = eloc;
-            end
+            offsetm(eloc,gloc) = eloc + spread(gloc);
             
         end
     end
     
 else
-    %grab icc information for each event and group
+    %grab icc information for each event and group. The width is the one stored
+    %with the summary, as in the other designs (G229).
+    if isfield(psyrat_data.relsummary,'ciperc'); ciperc = psyrat_data.relsummary.ciperc; end
     ciedge = (1-ciperc)/2;
     for gloc=1:ngroups
         for eloc=1:nevents
@@ -223,21 +262,15 @@ else
                     
                     pop_sdlog = psyrat_data.relsummary.data.g(gloc).e(eloc).pop_sdlog;
                     
-                    ptest(eloc,gloc) = exp(mean(pop_sdlog));
-                    llest(eloc,gloc) = exp(mean(pop_sdlog)) - ...
-                        exp(quantile(pop_sdlog,ciedge));
-                    ulest(eloc,gloc) = exp(quantile(pop_sdlog,1-ciedge)) - ...
-                        exp(mean(pop_sdlog));
+                    %posterior mean of the SD, as in psyrat_variancet (G200)
+                    wit_m = mean(exp(pop_sdlog));
+                    ptest(eloc,gloc) = wit_m;
+                    llest(eloc,gloc) = wit_m - exp(quantile(pop_sdlog,ciedge));
+                    ulest(eloc,gloc) = exp(quantile(pop_sdlog,1-ciedge)) - wit_m;
             end
             
             %figure out spacing for plot
-            if gloc < median(1:ngroups)
-                offsetm(eloc,gloc) = eloc - (.4/ngroups);
-            elseif gloc > median(1:ngroups)
-                offsetm(eloc,gloc) = eloc + (.4/ngroups);
-            elseif gloc == median(1:ngroups)
-                offsetm(eloc,gloc) = eloc;
-            end
+            offsetm(eloc,gloc) = eloc + spread(gloc);
             
         end
     end
@@ -246,15 +279,29 @@ end
 %find the dimensions
 [e,g] = size(ptest);
 
-%plot
-if ~(g > 1 && e == 1)
-    ptintplot = errorbar(offsetm,ptest,llest,ulest,'Marker','.',...
-        'MarkerSize',15,'LineWidth',1);
+% An original-fit coefficient can legitimately fall outside a percentile
+% interval. Draw its marker and the two bootstrap endpoints independently.
+outside = any(llest(:) < 0 | ulest(:) < 0);
+if outside
+    hold on
+    ptintplot = gobjects(1,g);
+    for i = 1:g
+        lowEndpoint = ptest(:,i) - llest(:,i);
+        highEndpoint = ptest(:,i) + ulest(:,i);
+        mid = (lowEndpoint + highEndpoint)/2;
+        halfwidth = (highEndpoint - lowEndpoint)/2;
+        ptintplot(i) = plot(offsetm(:,i),ptest(:,i),'.','MarkerSize',15,...
+            'DisplayName',gnames{i});
+        errorbar(offsetm(:,i),mid,halfwidth,halfwidth,'LineStyle','none',...
+            'Color',ptintplot(i).Color,'HandleVisibility','off');
+    end
+    hold off
+elseif ~(g > 1 && e == 1)
+    ptintplot = errorbar(offsetm,ptest,llest,ulest,plotStyle{:});
 elseif g > 1 && e == 1
     hold on
     for i = 1:g
-        ptintplot = errorbar(offsetm(i),ptest(i),llest(i),ulest(i),...
-            'Marker','.','MarkerSize',15,'LineWidth',1,...
+        ptintplot = errorbar(offsetm(i),ptest(i),llest(i),ulest(i),plotStyle{:},...
             'DisplayName',gnames{i});
         legend('-DynamicLegend');
     end
@@ -283,10 +330,36 @@ end
 
 %fix axes
 ptintplot(1).Parent.XLim = [0 nevents+1+.25];
-if nevents == 1
-    ptintplot(1).Parent.YLim = [0 max(ulest+ptest)+.05];
+if intervalOnly
+    upper = ulest+ptest;
+    upper = upper(isfinite(upper));
+    if ~isempty(upper)
+        ptintplot(1).Parent.YLim = [0 max(upper)+.05];
+    end
+    if nevents > 1
+        xlabel('Event','FontSize',fsize);
+    end
+    if isempty(ciedge)
+        notes = {meanNotice; 'Credible interval width unavailable.'};
+    elseif ~isfinite(ciedge) || ciedge < 0 || ciedge > .5
+        notes = {meanNotice; 'Invalid credible interval width.'};
+    else
+        notes = {sprintf('%g%% credible intervals.',100*psyrat_data.relsummary.ciperc); meanNotice};
+    end
+    if ~isempty(ciedge) && any(intervalStatus == "missing")
+        notes{end+1} = 'Some intervals are unavailable.';
+    end
+    if any(intervalStatus == "invalid")
+        notes{end+1} = 'Some intervals have invalid inputs.';
+    end
+    if any(intervalStatus == "noninterior")
+        notes{end+1} = 'A 100% credible interval is unavailable.';
+    end
+    % Assign the title after the final axes font size and rotation.
+elseif nevents == 1
+    ptintplot(1).Parent.YLim = [0 max(ptest + max(0,ulest),[],'all')+.05];
 elseif nevents > 1
-    ptintplot(1).Parent.YLim = [0 max(max(ulest+ptest))+.05];
+    ptintplot(1).Parent.YLim = [0 max(ptest + max(0,ulest),[],'all')+.05];
     xlabel('Event','FontSize',fsize);
 end
 
@@ -300,20 +373,46 @@ ptintplot(1).Parent.FontSize = fsize;
 
 
 
-%add names to legend
-if ~(g > 1 && e == 1)
-    pl = legend(ptintplot);
-    pl.String = gnames;
+% Without groups there is no key: a blank legend would place another interval
+% symbol inside the axes that looks like an estimate (G244).
+if ~isequal(gnames,{''})
+    if outside || ~(g > 1 && e == 1)
+        pl = legend(ptintplot);
+        pl.String = gnames;
+    end
+    ptintplot(1).Parent.Legend.Interpreter = 'none';
+    legend('boxoff');
 end
-
-%both legend branches above leave exactly one legend on the axes; the axes
-%Legend property reaches it without rebuilding it
-ptintplot(1).Parent.Legend.Interpreter = 'none';
-legend('boxoff');
 
 %change axis location and rotate plot
 ptintplot(1).Parent.YAxisLocation = 'right';
 camroll(-90);
+if intervalOnly
+    title(ptintplot(1).Parent,notes,'FontSize',11,'Interpreter','none');
+else
+    %G229: say what the bars are. Analysis 6 computes them here at ciperc, the
+    %other designs show the intervals of the summary.
+    width = ciperc;
+    if ~strcmp(psyrat_data.rel.analysis,'ic_sserrvar')
+        width = [];
+        if isfield(psyrat_data.relsummary,'ciperc')
+            width = psyrat_data.relsummary.ciperc;
+        end
+    end
+    kind = psyrat_interval_label(psyrat_data.rel,'lower');
+    if isempty(width)
+        note = ['Bars: ' kind 's.'];
+    else
+        note = sprintf('Bars: %g%% %ss.',100*width,kind);
+    end
+    title(ptintplot(1).Parent,note,'FontSize',11,'FontWeight','normal','Interpreter','none');
+end
+
+if strcmpi(stat,'icc')
+    psyrat_d_occasion_figure_note(gcf, ...
+        psyrat_d_summary_notice(psyrat_data,'gcoeff'));
+    psyrat_figure_top_note(gcf,psyrat_trt_coeflabel(psyrat_data,'noocc'),'psyrat_trt_coefficient_note');   %G187
+end
 
 
 end

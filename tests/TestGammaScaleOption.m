@@ -152,11 +152,9 @@ classdef TestGammaScaleOption < matlab.unittest.TestCase
             % now accepted, and the remaining static difference designs are in
             % scope but unbuilt.
             %
-            % Analyses 1-5 remain rejected ON THE MERITS, not as unbuilt work:
-            % they are single-mean designs in which every observed-scale component
-            % carries a common exp(2*alpha) factor that divides out of every
-            % coefficient, so the parameterization genuinely changes nothing
-            % reported. That is why this test keeps asserting an error here while
+            % Analyses 1-5 remain rejected: they have no location-scale form. In
+            % analyses 1-4 it would change the coefficients little; in analysis 5
+            % it would change G and D (manual, Section 15.4). That is why this test keeps asserting an error here while
             % the ic_gamma_ls_sserr / ic_gamma_ls_trt_sserr snapshot scenarios
             % assert the opposite for analyses 6 and 25.
             testCase.verifyError(@() psyrat_computevarcomp( ...
@@ -919,7 +917,7 @@ classdef TestGammaScaleOption < matlab.unittest.TestCase
             %   isequal(REL.gammascale,2) gate at psyrat_dynrel_summary:193 drops
             %   the run into the log-nu branch, which reads REL.out.pop_lognu and
             %   b_nu - fields the location-scale layout deliberately never creates
-            %   (psyrat_computevarcomp.m:4736). That is a HARD CRASH on the first
+            %   (psyrat_computevarcomp). That is a HARD CRASH on the first
             %   stratum, NOT silent wrong numbers: MATLAB:nonExistentField at
             %   psyrat_dynrel_summary:678. That file's own comment says so at
             %   :452-455, and an earlier draft of THIS comment asserted silent

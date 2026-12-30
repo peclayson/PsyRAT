@@ -32,7 +32,7 @@ matrix[N_id, 2 * C] r_id = (diag_pre_multiply(sd_id, L_id) * z_id)';
 matrix[N_trial, 2 * C] r_trial = (diag_pre_multiply(sd_trial, L_trial) * z_trial)';
 }
 model {
-b_cell ~ normal(0, 10);
+b_cell ~ normal(0, 100);
 b_sigma_cell ~ student_t(10, 0, 2);
 sd_id ~ student_t(10, 0, 2);
 sd_trial ~ student_t(10, 0, 2);

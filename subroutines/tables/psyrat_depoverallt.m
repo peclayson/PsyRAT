@@ -122,6 +122,10 @@ if isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'gcoeff_n
 else
     rel_name = 'Dependability';
 end
+[pair_label,~,event_label,event_problem] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(event_label)
+    rel_name = event_label;
+end
 
 if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','ic_diff_sserrvar'}))
     %put data together to display in tables
@@ -142,10 +146,14 @@ if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','ic_diff_sserrvar'}))
             
             %create a string with the dependability point estimate and credible
             %interval for overall data
-            overalldep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-                psyrat_data.relsummary.group(gloc).event(eloc).dep.m,...
-                psyrat_data.relsummary.group(gloc).event(eloc).dep.ll,...
-                psyrat_data.relsummary.group(gloc).event(eloc).dep.ul);
+            if isempty(event_problem)
+                overalldep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                    psyrat_data.relsummary.group(gloc).event(eloc).dep.m,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).dep.ll,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).dep.ul);
+            else
+                overalldep{end+1} = event_problem;
+            end
             
             %put together trial summary information
             mintrl{end+1} = psyrat_data.relsummary.group(gloc).event(eloc).trlinfo.min;
@@ -197,10 +205,20 @@ if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','ic_diff_sserrvar'}))
         
         %create a string with the dependability point estimate and credible
         %interval for cutoff data
-        overalldep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-            psyrat_data.relsummary.group(gloc).diffscore.pt,...
-            psyrat_data.relsummary.group(gloc).diffscore.ll,...
-            psyrat_data.relsummary.group(gloc).diffscore.ul);
+        status = psyrat_gaussian9_pair_status(psyrat_data,gloc,false);
+        if isempty(status)
+            diffscore = psyrat_data.relsummary.group(gloc).diffscore;
+            status = sprintf(' %0.2f CI [%0.2f %0.2f]',diffscore.pt,diffscore.ll,diffscore.ul);
+            if strcmp(event_label,'Reliability')
+                status = [status ' (' pair_label ')'];
+            end
+            %G186: the difference score has its own coefficient choice
+            if strcmp(psyrat_data.rel.analysis,'trt_diff') && ...
+                    isfield(diffscore,'est_type') && ~strcmpi(diffscore.est_type,rel_name)
+                status = [status ' (' diffscore.est_type ')'];
+            end
+        end
+        overalldep{end+1} = status;
         if isfield(psyrat_data.relsummary.group(gloc).diffscore,'summary_population') && ...
                 strcmp(psyrat_data.relsummary.group(gloc).diffscore.summary_population,'full_sample_reference')
             overalldep{end} = [overalldep{end} ' (full-sample reference)'];
@@ -400,12 +418,13 @@ if gui == 1
     %G104 (2026-09-17): the n Included / n Excluded columns are 90 px for their
     %two-line headers, and the window is capped at the display width, where
     %the table scrolls.
-    fullsample = any(contains(overalldep,'full-sample reference'));
-    if fullsample
-        figwidth = 1310;
-    else
-        figwidth = 1130;
+    coefwidth = 170;
+    if any(contains(overalldep,'full-sample reference'))
+        coefwidth = 350;
+    elseif any(contains(overalldep,'ability)'))   %a row names its own coefficient (G186)
+        coefwidth = 290;
     end
+    figwidth = 960 + coefwidth;
     figwidth = psyrat_fitfigwidth(figwidth);   %G104: capped at the display width (the table scrolls when capped)
     figheight = 500;
     
@@ -421,14 +440,7 @@ if gui == 1
         'name',[rel_name ' Analyses'],...
         'numbertitle','off',...
         'resize','off');
-    movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
-    
-    %Print the name of the loaded dataset
-    uicontrol(psyrat_overall,'Style','text','fontsize',16,...
-        'HorizontalAlignment','center',...
-        'String',['Overall ' rel_name],...
-        'Position',[0 row figwidth 25]);
-    
+
     %Start a table
     t = uitable('Parent',psyrat_overall,'Position',...
         [25 100 figwidth-50 figheight-175],...
@@ -444,12 +456,16 @@ if gui == 1
             ['Std Dev of ' L.Units] ['Min ' L.NumSymbol] ['Max ' L.NumSymbol]}));   %G104: two-line headers on screen
     end
     
-    if fullsample
-        set(t,'ColumnWidth',{150 90 90 350 110 110 115 100 100});
-    else
-        set(t,'ColumnWidth',{150 90 90 170 110 110 115 100 100});
-    end
+    set(t,'ColumnWidth',{150 90 90 coefwidth 110 110 115 100 100});
     set(t,'RowName',[]);
+    figwidth = psyrat_fit_uitable(t, figwidth, 18);
+    movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
+
+    %Print the name of the loaded dataset
+    uicontrol(psyrat_overall,'Style','text','fontsize',16,...
+        'HorizontalAlignment','center',...
+        'String',['Overall ' rel_name],...
+        'Position',[0 row figwidth 25]);
     
     %Create a save button that will take save the table
     uicontrol(psyrat_overall,'Style','push','fontsize',14,...
@@ -464,7 +480,21 @@ if gui == 1
         'String','Save IDs',...
         'Position', [5*figwidth/8 25 figwidth/4 50],...
         'Callback',{@psyrat_saveids,psyrat_data});
-    
+
+    psyrat_d_occasion_figure_note(psyrat_overall, ...
+        psyrat_d_summary_notice(psyrat_data,{'gcoeff','diffgcoeff'}));
+    lbl = psyrat_trt_coeflabel(psyrat_data);   %empty for one session (G187)
+    if ~isempty(lbl)
+        psyrat_figure_top_note(psyrat_overall,lbl,'psyrat_trt_coefficient_note');
+        movegui(psyrat_overall,'onscreen');
+    end
+
+    notes = psyrat_gaussian9_notes(psyrat_data.rel);
+    if ~isempty(notes)
+        psyrat_figure_top_note(psyrat_overall,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+        movegui(psyrat_overall,'onscreen');
+    end
+
 end
 
 end
@@ -490,6 +520,10 @@ if isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'gcoeff_n
 else
     rel_name = 'Dependability';
 end
+[~,~,event_label] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(event_label)
+    rel_name = event_label;
+end
 
 %ask the user where the file should be saved. XLSX now writes cross-platform
 %via writecell/writetable, so both formats are offered on every platform
@@ -506,13 +540,14 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,{'gcoeff','diffgcoeff'});
 
 %save either an excel or csv file
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
     %print header information about the dataset
     filehead = {[rel_name ' Table Generated on']; datestr(clock);''}; 
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     filehead{end+1} = '';
     filehead{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
     %B36: %0.4f, NOT %0.2f. The cutoff is a recorded analytic INPUT, not an
@@ -537,10 +572,13 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     filehead{end+1} = sprintf('%s Cutoff: %0.4f',rel_name,...
         psyrat_data.relsummary.depcutoff);
     filehead{end+1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        filehead{end+1} = dNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -553,10 +591,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 elseif strcmpi(ext,'.csv')
     
     %print header information about dataset
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s',[rel_name ' Table Generated on ']);
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,' \n');
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Dataset: %s',psyrat_data.rel.filename)));
@@ -564,10 +602,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.depcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
 
     fprintf(fid,'%s', ['Label,N Included,N Excluded,'...
@@ -596,8 +637,9 @@ elseif strcmpi(ext,'.csv')
     %even-count trial vector is x.5, and sprintf renders a non-integer under
     %%d as %e (a P4 observation, 2026-09-04: '2.450000e+01' in a saved CSV).
     %%g prints an integer median exactly as %d did, so integer rows are
-    %byte-identical.
-    numspec = {'%s','%d','%d','%s','%0.2f','%g','%0.2f','%d','%d'};
+    %byte-identical. The same holds for the smallest and largest count, which
+    %are averages over occasions in analysis 10 (G229).
+    numspec = {'%s','%d','%d','%s','%0.2f','%g','%0.2f','%g','%g'};
     for i = 1:height(overalltable)
         rowstr = cell(1,9);
         for j = 1:9
@@ -645,6 +687,10 @@ if isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'gcoeff_n
 else
     rel_name = 'Dependability';
 end
+[~,~,event_label] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(event_label)
+    rel_name = event_label;
+end
 
 %ask the user where the file should be saved. XLSX now writes cross-platform
 %via writecell, so both formats are offered on every platform (including macOS).
@@ -660,20 +706,25 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
 
 %save the information in either an excel or csv format
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
     datap{1,1} = 'Data Generated on';
     datap{end+1,1} = datestr(clock); 
-    datap{end+1,1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    datap{end+1,1} = psyrat_versionline(psyrat_data);
     datap{end+1,1} = '';
     datap{end+1,1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
     datap{end+1,1} = sprintf('%s Cutoff: %0.4f',rel_name,...
         psyrat_data.relsummary.depcutoff);
     datap{end+1,1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     datap{end+1,1} = psyrat_iterline(psyrat_data.rel);
+    datap = [datap; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        datap{end+1,1} = dNotice;
+    end
     datap{end+1,1}='';
     datap{end+1,1}='';
     datap{end+1,1} = 'Good IDs'; datap{end,2} = 'Bad IDs';
@@ -708,10 +759,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
 elseif strcmpi(ext,'.csv')
     
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Data Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,' \n');
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Dataset: %s',psyrat_data.rel.filename)));
@@ -719,9 +770,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.depcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
+    psyrat_fprintf_provenance(fid,psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
     fprintf(fid,'%s\n','Good IDs,Bad IDs,Good Group,Bad Group');
     

@@ -93,7 +93,10 @@ hFig.Tag = 'psyrat_gui_trialbrowser';
 
 movegui(hFig,'center');
 
-hAxes = axes('Parent',hFig,'Units','pixels','Position',[60 200 900 380]);
+%G125: the axes start at 245, not 200, so the tick labels and "Time (ms)" draw
+%above the opaque information lines (top edge 189) instead of under them. The
+%height drops by the same 45 px, so the axes top (580) and the window are unchanged.
+hAxes = axes('Parent',hFig,'Units','pixels','Position',[60 245 900 335]);
 
 hTrialTxt = uicontrol(hFig,'Style','text','HorizontalAlignment','left', ...
     'Position',[60 165 900 24],'String','');

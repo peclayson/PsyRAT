@@ -370,9 +370,10 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     testCase.verifyGreaterThan(max(abs(sB.strata(s).G.pt(:) - sO.strata(s).G.pt(:))), 1e-6, ...
                         'the surface n'' override must move the surface');
                     % subject table: fixed across the surface target AND the surface count
-                    testCase.verifyTrue(isequal(sB.strata(s).ssrel_table, sA.strata(s).ssrel_table), ...
+                    % (its averages of the SEMs are withheld, NaN)
+                    testCase.verifyTrue(isequaln(sB.strata(s).ssrel_table, sA.strata(s).ssrel_table), ...
                         'the surface target must not touch the per-participant table');
-                    testCase.verifyTrue(isequal(sO.strata(s).ssrel_table, sA.strata(s).ssrel_table), ...
+                    testCase.verifyTrue(isequaln(sO.strata(s).ssrel_table, sA.strata(s).ssrel_table), ...
                         'the surface n'' override must not touch the per-participant table');
                     testCase.verifyEqual(sA.strata(s).ssrel_table.trls, rel.out.ssinfo{s}.trls, ...
                         'subject counts stay the stored median per occupied occasion');
@@ -386,7 +387,7 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     testCase.verifyTrue(any(contains(labB, 'typical-person surface')));
                     rowA = sA.strata(s).varcomp(contains(lab, 'Residual variance'), :);
                     rowB = sB.strata(s).varcomp(contains(labB, 'Residual variance'), :);
-                    testCase.verifyGreaterThan(rowA{1,3}, rowB{1,3}, ...
+                    testCase.verifyTrue(all(rowA{1,{'ci_lower','ci_upper'}} > rowB{1,{'ci_lower','ci_upper'}}), ...
                         'the marginal residual exceeds the typical-person residual');
                 end
                 % the Gaussian Boolean is ignored under gamma with the documented warning,
@@ -468,7 +469,7 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     'dynrel:badremainderscheme');
                 % the surface target still switches on legacy draws
                 sLt = psyrat_dynrel_summary(old, 'CI', .95, 'surface_target', 'typical_person');
-                testCase.verifyTrue(isequal(sLt.strata(1).ssrel_table, sL.strata(1).ssrel_table));
+                testCase.verifyTrue(isequaln(sLt.strata(1).ssrel_table, sL.strata(1).ssrel_table));
                 testCase.verifyGreaterThan(max(abs(sLt.strata(1).G.pt(:) - sL.strata(1).G.pt(:))), 1e-6);
             end
         end
@@ -624,7 +625,12 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
             fT = TestGammaDynrelSurfaceTarget.localFireButton(testCase, fig, 'Show per-participant table');
             note = findobj(fT, 'Tag', 'psyrat_dynrel_subject_target_note');
             testCase.assertNumElements(note, 1);
-            testCase.verifyTrue(contains(string(note.String), 'scheme v2'));
+            if isgraphics(note, 'axes')
+                rows = localNativeNoteRows(note);
+                testCase.verifyTrue(contains(string(strjoin({rows.String}, '')), 'scheme v2'));
+            else
+                testCase.verifyTrue(contains(string(note.String), 'scheme v2'));
+            end
             % Gaussian viewer keeps its own strings and default
             gauss = PsyRATTestDataFactory.makeDynrelSubjNondiffSummaryData();
             figG = TestGammaDynrelSurfaceTarget.localViewerFig(testCase, gauss);
@@ -668,8 +674,8 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     testCase.verifyEqual(sS.strata(s).G, sT.strata(s).G, 'stored companion == explicit companion');
                     testCase.verifyEqual(sP.strata(s).G, sF.strata(s).G, 'explicit primary == fresh primary');
                     testCase.verifyGreaterThan(max(abs(sS.strata(s).G.pt(:) - sP.strata(s).G.pt(:))), 1e-6);
-                    testCase.verifyTrue(isequal(sS.strata(s).ssrel_table, sP.strata(s).ssrel_table));
-                    testCase.verifyTrue(isequal(sS.strata(s).ssrel_table, sF.strata(s).ssrel_table));
+                    testCase.verifyTrue(isequaln(sS.strata(s).ssrel_table, sP.strata(s).ssrel_table));
+                    testCase.verifyTrue(isequaln(sS.strata(s).ssrel_table, sF.strata(s).ssrel_table));
                 end
                 % the legacy marginal Boolean is never read as a target: an unstamped
                 % result opens as the population surface whatever marginal says
@@ -744,7 +750,7 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                 summ = psyrat_dynrel_summary(rel, 'CI', .95, 'surface_target', target{1}, 'ngrid', 5);
                 fh = psyrat_dynrelplot(summ, 'gcoeff', 2);
                 testCase.assertTrue(isfield(fh.UserData, 'summary'));
-                testCase.verifyTrue(isequal(fh.UserData.summary, summ), ...
+                testCase.verifyTrue(isequaln(fh.UserData.summary, summ), ...
                     'the figure must carry the exact summary it was drawn from');
                 savefig(fh, tmp);
                 close(fh, 'force');
@@ -770,8 +776,8 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     testCase.verifyEqual(ud.summary.strata(s).D.pt, summ.strata(s).D.pt);
                     testCase.verifyEqual(ud.summary.strata(s).obs, summ.strata(s).obs);
                     testCase.verifyEqual(ud.summary.strata(s).nocc, summ.strata(s).nocc);
-                    testCase.verifyTrue(isequal(ud.summary.strata(s).ssrel_table, summ.strata(s).ssrel_table));
-                    testCase.verifyTrue(isequal(ud.summary.strata(s).varcomp, summ.strata(s).varcomp));
+                    testCase.verifyTrue(isequaln(ud.summary.strata(s).ssrel_table, summ.strata(s).ssrel_table));
+                    testCase.verifyTrue(isequaln(ud.summary.strata(s).varcomp, summ.strata(s).varcomp));
                 end
                 % the curves on the reopened figure are the saved target's curves
                 y = get(findobj(fh2, 'Type', 'line'), 'YData');
@@ -1315,7 +1321,12 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                 '27 v2 log-nu', TestGammaDynrelSurfaceTarget.localTrtRel('lognu', true), v2; ...
                 '27 LEGACY LS', TestGammaDynrelSurfaceTarget.localTrtRel('ls', false), lg; ...
                 '27 LEGACY log-nu', TestGammaDynrelSurfaceTarget.localTrtRel('lognu', false), lg};
-            for fs = [11 13]
+            sizes = [11 13];
+            linuxNote = strcmp(computer, 'GLNXA64');
+            if linuxNote
+                sizes = [11 12 13];
+            end
+            for fs = sizes
                 prefs = psyrat_defaults();
                 prefs.guis.fsize = fs;
                 for k = 1:size(V, 1)
@@ -1328,17 +1339,30 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     % the text and font are unchanged: one char row holding
                     % the whole per-participant target, through its last
                     % sentence (the part the fixed box hid)
-                    s = note.String;
+                    if linuxNote
+                        testCase.assertTrue(isgraphics(note, 'axes'), lbl);
+                        s = note.UserData;
+                    else
+                        s = note.String;
+                    end
                     testCase.verifyTrue(ischar(s) && isrow(s), sprintf('%s: the note must stay one char row', lbl));
                     testCase.verifyTrue(startsWith(s, 'Estimand: per-participant table = MIXED'), lbl);
                     testCase.verifyTrue(contains(s, V{k, 3}), lbl);
                     testCase.verifyTrue(endsWith(s, 'selected occasion count as shown per stratum'), lbl);
+                    if startsWith(V{k,1},'27 ')
+                        testCase.verifyTrue(contains(s,'Only two occasions were fitted'),lbl);
+                    end
                     testCase.verifyEqual(note.FontSize, fs - 2, lbl);
                     % the fit: the wrapped lines at the rendered line
                     % spacing (1.25 em), plus half a line
                     np = getpixelposition(note);
-                    n = numel(textwrap(note, {s}));
-                    em = localTextHeight(note, {'X'; 'X'}, np(3)) - localTextHeight(note, {'X'}, np(3));
+                    if linuxNote
+                        [n, em, wide] = localVerifyNativeNote(testCase, note, s, np, fs-2, lbl);
+                    else
+                        n = numel(textwrap(note, {s}));
+                        em = localTextHeight(note, {'X'; 'X'}, np(3)) - localTextHeight(note, {'X'}, np(3));
+                        wide = localTextExtent(note, s, np(3));
+                    end
                     need = (n + 0.5) * 1.25 * em;
                     % anchors outside the production rule: a degenerate
                     % Extent (em near 0) or a textwrap undercount would
@@ -1348,7 +1372,6 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                         '%s: em %.2f px is not the %g pt font size (%.2f px)', lbl, em, note.FontSize, fontpx));
                     testCase.verifyLessThanOrEqual(em, 1.1 * fontpx, sprintf( ...
                         '%s: em %.2f px is not the %g pt font size (%.2f px)', lbl, em, note.FontSize, fontpx));
-                    wide = localTextExtent(note, s, np(3));
                     testCase.verifyGreaterThanOrEqual(n, ceil(wide(3) / np(3)), sprintf( ...
                         '%s: textwrap reports %d lines, but the unwrapped text is %.0f px in a %.0f px box', ...
                         lbl, n, wide(3), np(3)));
@@ -1360,12 +1383,18 @@ classdef TestGammaDynrelSurfaceTarget < PsyRATTestBase
                     testCase.assertNumElements(tb, 1, lbl);
                     tp = getpixelposition(tb);
                     fp = fT.Position;
+                    if linuxNote
+                        testCase.verifyEqual(np([1 3]), tp([1 3]), 'AbsTol', 1e-9);
+                    end
                     testCase.verifyGreaterThanOrEqual(np(2), 0, sprintf('%s: the note starts below the window', lbl));
                     testCase.verifyLessThanOrEqual(np(2) + np(4), tp(2), sprintf('%s: the note overlaps the table', lbl));
                     testCase.verifyLessThanOrEqual(tp(2) + tp(4), fp(4), sprintf('%s: the table ends above the window', lbl));
                     testCase.verifyGreaterThanOrEqual(tp(4), 311, sprintf('%s: the table shrank to %.1f px', lbl, tp(4)));
                     testCase.verifyLessThanOrEqual(fp(2) + fp(4), 1117, sprintf( ...
                         '%s: the window must fit a 1728x1117 display (origin %.0f + height %.0f)', lbl, fp(2), fp(4)));
+                    if linuxNote && fs == 13 && k == size(V, 1)
+                        localVerifyNativeNoteResize(testCase, fT, note, tb, s, fs-2, lbl);
+                    end
                     close(fT, 'force');
                     close(fig, 'force');
                 end
@@ -1391,6 +1420,111 @@ end
 function t = localCapText(h)
 %The caption's text as one string (its String is a cellstr, one line each).
 t = strjoin(string(h.String), ' ');
+end
+
+function rows = localNativeNoteRows(note)
+rows = findobj(note, 'Type', 'text', 'Tag', 'psyrat_dynrel_subject_target_note_line');
+[~, order] = sort(arrayfun(@(h) h.Position(2), rows), 'descend');
+rows = rows(order);
+end
+
+function [n, em, wide] = localVerifyNativeNote(testCase, note, s, np, fontSize, lbl)
+% Measure the primitive that paints the note, independently of its layout.
+rows = localNativeNoteRows(note);
+n = numel(rows);
+testCase.assertGreaterThan(n, 1, lbl);
+testCase.verifyEqual(strjoin({rows.String}, ''), s, lbl);
+localVerifySwitchOn(testCase, note.Clipping, lbl);
+testCase.verifyEqual(note.ClippingStyle, 'rectangle', lbl);
+testCase.verifyEqual(note.PositionConstraint, 'innerposition', lbl);
+f = ancestor(note, 'figure');
+fontName = get(f, 'DefaultUicontrolFontName');
+bold = any(strcmpi(get(f, 'DefaultUicontrolFontWeight'), {'bold', 'demi'}));
+italic = any(strcmpi(get(f, 'DefaultUicontrolFontAngle'), {'italic', 'oblique'}));
+if strcmpi(fontName, 'Helvetica') && ~bold && ~italic && any(strcmpi(listfonts(), 'Bitstream Charter'))
+    fontName = 'Bitstream Charter';
+end
+weights = {'normal', 'bold'};
+angles = {'normal', 'italic'};
+for row = rows(:).'
+    localVerifySwitchOn(testCase, row.Visible, lbl);
+    testCase.verifyEqual(row.FontUnits, 'points', lbl);
+    testCase.verifyEqual(row.FontSize, fontSize, lbl);
+    testCase.verifyEqual(row.FontName, fontName, lbl);
+    testCase.verifyEqual(row.FontWeight, weights{1 + bold}, lbl);
+    testCase.verifyEqual(row.FontAngle, angles{1 + italic}, lbl);
+    testCase.verifyEqual(row.Interpreter, 'none', lbl);
+    localVerifySwitchOn(testCase, row.Clipping, lbl);
+    testCase.verifyEqual(row.Units, 'pixels', lbl);
+    testCase.verifyEqual(row.HorizontalAlignment, 'left', lbl);
+    testCase.verifyEqual(row.VerticalAlignment, 'baseline', lbl);
+    testCase.verifyEqual(row.Rotation, 0, lbl);
+    box = row.Extent;
+    testCase.assertTrue(all(isfinite(box)) && all(box(3:4) > 0), lbl);
+    testCase.verifyGreaterThanOrEqual(box(1:2), [4 4], lbl);
+    testCase.verifyLessThanOrEqual(box(1:2) + box(3:4), floor(np(3:4)) - 4, lbl);
+end
+ref = rows(1);
+probe = text('Parent',note,'Visible','off','Units','pixels','Position',[1 1 0], ...
+    'FontName',ref.FontName,'FontUnits',ref.FontUnits,'FontSize',ref.FontSize, ...
+    'FontWeight',ref.FontWeight,'FontAngle',ref.FontAngle, ...
+    'Interpreter',ref.Interpreter,'VerticalAlignment',ref.VerticalAlignment, ...
+    'HorizontalAlignment',ref.HorizontalAlignment,'String','X');
+cleanup = onCleanup(@() delete(probe)); %#ok<NASGU>
+one = probe.Extent;
+probe.String = {'X'; 'X'};
+two = probe.Extent;
+em = two(4) - one(4);
+testCase.assertTrue(isfinite(em) && em > 0, lbl);
+probe.String = s;
+wide = probe.Extent;
+testCase.assertTrue(all(isfinite(wide)) && all(wide(3:4) > 0), lbl);
+baselines = arrayfun(@(h) h.Position(2), rows);
+testCase.verifyGreaterThanOrEqual(-diff(baselines), 1.25*em, lbl);
+end
+
+function localVerifySwitchOn(testCase, actual, lbl)
+% Graphics properties can represent the same switch state as an enum or char.
+expected = 'on';
+if isa(actual, 'matlab.lang.OnOffSwitchState')
+    expected = matlab.lang.OnOffSwitchState.on;
+end
+testCase.verifyEqual(actual, expected, lbl);
+end
+
+function localVerifyNativeNoteResize(testCase, f, note, tb, s, fontSize, lbl)
+opening = f.Position;
+noteOpening = getpixelposition(note);
+tableOpening = getpixelposition(tb);
+columns = tb.ColumnWidth;
+headers = tb.ColumnName;
+data = tb.Data;
+resize = f.SizeChangedFcn;
+testCase.assertTrue(isa(resize, 'function_handle'), lbl);
+offsets = [-80 0; 0 -80; 120 64; 0 0];
+for k = 1:size(offsets, 1)
+    f.Position = opening + [0 0 offsets(k,:)];
+    % Invoke the bound callback directly because this unit fixture is hidden.
+    resize(f, []);
+    actual = f.Position;
+    expected = opening(3:4) + max(offsets(k,:), 0);
+    testCase.verifyEqual(actual(3:4), expected, lbl);
+    np = getpixelposition(note);
+    tp = getpixelposition(tb);
+    testCase.verifyEqual(np([1 3]), tp([1 3]), 'AbsTol', 1e-9);
+    testCase.verifyLessThanOrEqual(np(2) + np(4), tp(2), lbl);
+    testCase.verifyGreaterThanOrEqual(tp(4), tableOpening(4), lbl);
+    testCase.verifyLessThanOrEqual(tp(2) + tp(4), actual(4), lbl);
+    testCase.verifyEqual(tb.ColumnWidth, columns, lbl);
+    testCase.verifyEqual(tb.ColumnName, headers, lbl);
+    testCase.verifyEqual(tb.Data, data, lbl);
+    [n, em] = localVerifyNativeNote(testCase, note, s, np, fontSize, lbl);
+    testCase.verifyGreaterThanOrEqual(np(4), (n + 0.5) * 1.25 * em, lbl);
+    if all(offsets(k,:) <= 0)
+        testCase.verifyEqual(np, noteOpening, 'AbsTol', 1e-9);
+        testCase.verifyEqual(tp, tableOpening, 'AbsTol', 1e-9);
+    end
+end
 end
 
 function px = localTextHeight(ref, lines, width)

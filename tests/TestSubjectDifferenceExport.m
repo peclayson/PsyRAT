@@ -930,9 +930,9 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
 
         function testAnalysis6And25GuiExportsUnchanged(testCase)
             %(i) CONTROL. Analyses 6 (ic_sserrvar, two groups) and 25
-            %(trt_sserrvar) have no difference score, so their Save Subject
-            %Coefficients file must stay byte-identical to the shipped layout
-            %after the timestamp line.
+            %(trt_sserrvar) have no difference score. Compare the exact
+            %event-only layout after the timestamp, including the required
+            %two-occasion notice for the analysis 25 fixture.
             specs = {localAnalysis6(), localAnalysis25()};
             for k = 1:numel(specs)
                 pd = specs{k};
@@ -945,10 +945,15 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
                 testCase.assertEmpty(out.errorText, sprintf('%s: the callback threw: %s', ...
                     pd.rel.analysis, out.errorText));
                 testCase.assertTrue(isfile(target), [pd.rel.analysis ': no file written']);
-                [first, rest] = localSplitAfterDate(fileread(target));
-                testCase.verifyEqual(first, 'Table Generated on', [pd.rel.analysis ': first line']);
-                testCase.verifyEqual(rest, localExpectedEventOnlyGuiRest(pd), ...
-                    [pd.rel.analysis ': everything after the timestamp is unchanged']);
+                bytes = G107ExportFixtures.fileBytes(target);
+                nl = find(bytes == uint8(newline), 2);
+                testCase.assertNumElements(nl, 2, [pd.rel.analysis ': timestamp lines']);
+                testCase.verifyEqual(char(bytes(1:nl(1)-1).'), 'Table Generated on', ...
+                    [pd.rel.analysis ': first line']);
+                rest = bytes(nl(2)+1:end).';
+                expected = localExpectedEventOnlyGuiRest(pd);
+                testCase.verifyEqual(rest, unicode2native(expected, 'UTF-8'), ...
+                    [pd.rel.analysis ': exact bytes after the timestamp']);
                 delete(figs(isvalid(figs)));
             end
         end
@@ -1192,16 +1197,30 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
             G107ExportFixtures.plant(target, sprintf('PLANTED SENTINEL G109\n'));
             bytes0 = G107ExportFixtures.fileBytes(target);
             files0 = G107ExportFixtures.folderFiles(testCase.TmpDir);
-            args = localFailingArgs(S);
+            args = localFailingArgs(testCase, S);
             w = G107ExportFixtures.installFopenWatch(testCase.TmpDir, false);
             testCase.addTeardown(@() G107ExportFixtures.removeFopenWatch(w));
             testCase.assertTrue(startsWith(which('fopen'), w), ...
                 'the recording fopen must be the resolved fopen');
+            criterion = strcmp(Site, 'criterionTable');
+            if criterion
+                wIo = G107ExportFixtures.installIoFaults(testCase.TmpDir, ...
+                    struct('fclose', 0, 'ferror', 0, 'movefile', 0));
+                testCase.addTeardown(@() G107ExportFixtures.removeIoFaults(wIo));
+                for f = {'fclose', 'ferror', 'movefile'}
+                    testCase.assertTrue(startsWith(which(f{1}), [wIo filesep]), ...
+                        sprintf('the recording %s must be resolved', f{1}));
+                end
+            end
             fids0 = G107ExportFixtures.openFileIDs();
             G107ExportFixtures.resetDialogs({target}, 'decline');
             out = G107ExportFixtures.fire(S.button, args{:});
             opened = G107ExportFixtures.fopenWrites();
             leaked = setdiff(G107ExportFixtures.openFileIDs(), fids0);
+            if criterion
+                io = G107ExportFixtures.ioFaultLog();
+                G107ExportFixtures.removeIoFaults(wIo);
+            end
             for f = leaked(:)'
                 fclose(f);   % a leak must not outlive the test
             end
@@ -1217,6 +1236,9 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
             testCase.verifyEmpty(leaked, [Site ': every file the callback opened must be closed']);
             testCase.verifyTrue(contains([out.errorText newline out.dialogText], 'kept.csv'), ...
                 [Site ': the user must be told that kept.csv was not saved']);
+            if criterion
+                localVerifyCriterionAppendFailed(testCase, target, opened, io, out);
+            end
         end
 
         function testStageAllocationFailureKeepsTargetAndSaysSo(testCase, Site)
@@ -1385,9 +1407,10 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
         %% ============ G109, temporary-file names ==========================
 
         function testStageNameCollisionsAndStageNamedTargetSave(testCase, Site)
-            %Review F3. The temporary file is psyrat_partial_<k>.csv whatever
-            %the target, so every export in a folder competes for the same
-            %names and a crash can leave one behind.
+            %Review F3. The temporary file is psyrat_partial_<word>.csv, with a
+            %random word since G168, so a file already there under that name is
+            %unlikely but possible. TempnameDouble makes the export ask for the
+            %planted names first.
             %(1) Beside a nonempty psyrat_partial_1.csv, an EMPTY
             %psyrat_partial_2.csv and a FOLDER psyrat_partial_3.csv
             %(G107ExportFixtures.plantStageDecoys), a save onto the
@@ -1410,6 +1433,7 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
             S = localSite(testCase, Site);
             target = fullfile(testCase.TmpDir, 'kept.csv');
             G107ExportFixtures.plant(target, sprintf('PLANTED SENTINEL G109\n'));
+            testCase.addTeardown(@() TempnameDouble.disarm());
             decoys = G107ExportFixtures.plantStageDecoys(testCase.TmpDir);
             tree0 = G107ExportFixtures.folderTree(testCase.TmpDir);
             [out, io] = localObservedSave(testCase, S, target);
@@ -1438,7 +1462,9 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
             sub = fullfile(testCase.TmpDir, 'named');
             mkdir(sub);
             named = fullfile(sub, 'psyrat_partial_1.csv');
+            TempnameDouble.arm({'1', '2'});
             [out, io] = localObservedSave(testCase, S, named);
+            testCase.assertEmpty(TempnameDouble.left(), [Site ': the target''s own name came up first (seam fired)']);
             testCase.verifyEmpty(out.errorText, [Site ': the save to psyrat_partial_1.csv must not throw']);
             testCase.verifyEmpty(strtrim(out.dialogText), [Site ': no refusal for psyrat_partial_1.csv']);
             moves = localStageMoves(io);
@@ -1580,6 +1606,36 @@ classdef TestSubjectDifferenceExport < PsyRATTestBase
                 R = G107ExportFixtures.diffReference(pd, 2, 1, 0.8, 0.5, 2);
                 localVerifyGuiDiffSection(testCase, S(idx), pd, 2, R, 'CR group');
             end
+        end
+
+        function testNegativeCovarianceKeepsItsSign(testCase)
+            %G202: the window and its file print the covariance itself. Before:
+            %the root, so -0.50 CI [-2.00 0.80] appeared as 0.00 CI [0.00 0.89].
+            pd = G107ExportFixtures.icDiffViewData();
+            for f = {'bp', 'bt'}
+                pd.relsummary.group(1).diffscore.([f{1} '_cov_pt']) = -0.5;
+                pd.relsummary.group(1).diffscore.([f{1} '_cov_ll']) = -2;
+                pd.relsummary.group(1).diffscore.([f{1} '_cov_ul']) = 0.8;
+            end
+            figs = G107ExportFixtures.openWindows(testCase, ...
+                @() psyrat_variancet('psyrat_data', pd, 'gui', 1));
+            win = G107ExportFixtures.openChild(testCase, figs, 'psyrat_viewdiffcomp');
+            t = findall(win, 'Type', 'uitable');
+            testCase.verifyEqual(strtrim(t.Data{3,3}), '-0.50 CI [-2.00 0.80]');
+            testCase.verifyEqual(strtrim(t.Data{3,5}), '-0.50 CI [-2.00 0.80]');
+            names = strrep(cellstr(t.ColumnName(:)'), '|', ' ');
+            want = {'Label', 'Between-Person Std Dev', 'BP Covariance', ...
+                'Between-Trial Std Dev', 'BT Covariance', 'Error Std Dev', ...
+                'Error Covariance', 'ICC (n''=1; dependability)'};
+            testCase.verifyEqual(names, want);
+            target = fullfile(testCase.TmpDir, 'all.csv');
+            G107ExportFixtures.resetDialogs({target}, 'decline');
+            out = G107ExportFixtures.fire(G107ExportFixtures.findButton(testCase, win, 'Save Table'));
+            testCase.assertEmpty(out.errorText);
+            recs = G107ExportFixtures.parseCsv(fileread(target));
+            h = find(cellfun(@(r) numel(r) > 1 && strcmp(r{1}, 'Label'), recs), 1);
+            testCase.verifyEqual(strtrim(recs{h}), want);
+            testCase.verifyEqual(strtrim(recs{h+3}{3}), '-0.50 CI [-2.00 0.80]');
         end
 
         function testViewAllCommaLabelStaysOneField(testCase)
@@ -1727,7 +1783,7 @@ switch name
 end
 end
 
-function args = localFailingArgs(S)
+function args = localFailingArgs(testCase, S)
 %Replacement callback arguments that make each site's writer fail part-way,
 %after its output file is open (the site's own stored arguments, with one table
 %the writer cannot finish).
@@ -1745,11 +1801,65 @@ switch S.name
         vt = cb{3};
         args = {cb{2}, vt(:, 1:7)};
     case 'criterionTable'
-        %writetable appends after the header lines are written
-        args = {cb{2}, struct('not', 'a table'), cb{4}, cb{5}};
+        %Preserve the complete payload, including the reliability type.
+        args = cb(2:end);
+        % MATLAB can return a column even when Callback was assigned a row.
+        % Preserve and check both annotation fields before corrupting the table.
+        testCase.assertNumElements(args, 7, 'criterion Save callback payload');
+        % The window adds its note on who was selected (empty for a summary
+        % that was carried in); nothing else changes.
+        expected = G107ExportFixtures.criterionSingData();
+        expected.relsummary.selection_note = '';
+        testCase.assertEqual(args{1}, expected, ...
+            'criterion Save argument 1 must retain the complete sing fixture');
+        criterionTable = args{2};
+        testCase.assertTrue(istable(criterionTable), 'criterion Save argument 2 must be a table');
+        testCase.assertSize(criterionTable, [1 9], 'criterion Save table must contain one nine-column row');
+        testCase.assertEqual(criterionTable.Properties.VariableNames, ...
+            {'Label','n_Included','Criterion_Cutoff','Trials_Used','Mu', ...
+            'Dependability_PointEstimate','Dependability_LowerCI', ...
+            'Dependability_UpperCI','n_Excluded'}, 'criterion Save table schema and order');
+        testCase.assertEqual(criterionTable.Label, {'Measurement'}, 'criterion Save table row label');
+        testCase.assertEqual(criterionTable{1,[2 3 4 9]}, [3 0.5 4 1], ...
+            'criterion Save table counts and cutoff');
+        criterionMu = [0.08; 0.10; 0.12; 0.11];
+        criterionSignal = [0.40; 0.50; 0.55; 0.60].^2 + (criterionMu - 0.5).^2;
+        criterionError = ([0.90; 1.00; 1.10; 0.95].^2 + [0.50; 0.60; 0.55; 0.45].^2) / 4;
+        criterionD = criterionSignal ./ (criterionSignal + criterionError);
+        criterionTail = (1 - 0.95) / 2;
+        testCase.assertEqual(criterionTable{1,5:8}, ...
+            [mean(criterionMu), mean(criterionD), quantile(criterionD.', [criterionTail 1-criterionTail])], ...
+            'AbsTol', 1e-13, 'criterion Save table fixture Mu, D point and interval');
+        testCase.assertEqual(args{3}, 0.5, 'criterion Save argument 3 must be cutoff 0.5');
+        testCase.assertEqual(args{4}, {}, 'criterion Save argument 4 must be an empty reference cell');
+        testCase.assertEqual(args{5}, 1, 'criterion Save argument 5 must be reliability type 1');
+        testCase.assertEqual(args{6}, '', 'criterion Save argument 6 must be empty cutoff-note char');
+        testCase.assertEqual(args{7}, '', 'criterion Save argument 7 must be empty CI-note char');
+        args{2} = struct('not', 'a table');
     otherwise
         error('TestSubjectDifferenceExport:site', 'Unknown site %s.', S.name);
 end
+end
+
+function localVerifyCriterionAppendFailed(testCase, target, opened, io, out)
+testCase.assertNumElements(unique(opened(:).'), 1, 'criterion opens only the staged file');
+stage = opened{1};
+testCase.verifyTrue(startsWith(stage, fullfile(fileparts(target), 'psyrat_partial_')), stage);
+testCase.verifyTrue(any(strcmp(io.ferrorSeen, stage)), 'criterion checks the live header stream');
+testCase.verifyTrue(any(strcmp(io.fcloseSeen, stage)), 'criterion closes the header stream');
+testCase.verifyEmpty(io.ferrorFailed, 'criterion header stream passed its error check');
+testCase.verifyEmpty(localStageMoves(io), 'the failed staged file never replaces the target');
+testCase.verifyTrue(contains(out.dialogText, 'kept.csv'), 'criterion dialog names the target');
+testCase.assertNotEmpty(out.error, 'criterion append raises an error for the malformed table');
+source = which('psyrat_criterionfigures');
+lines = strtrim(splitlines(string(fileread(source))));
+append = find(startsWith(lines, 'writetable(tbl,stage,'));
+testCase.assertNumElements(append, 1, 'criterion staged table append source');
+testCase.assertEqual(lines(append + 1), "'WriteMode','append','WriteVariableNames',true);");
+stack = out.error.stack;
+testCase.verifyTrue(any(strcmp({stack.file}, source) & contains({stack.name}, 'local_save_table') & ...
+    ismember([stack.line], [append append + 1])), ...
+    ['criterion error came from the staged table append: ' out.errorText]);
 end
 
 function R = localFaultRun(testCase, site, fails)
@@ -1821,14 +1931,14 @@ G107ExportFixtures.removeIoFaults(w);
 end
 
 function moves = localStageMoves(io)
-%The watched moves whose source is a psyrat_partial_<k>.csv file (the
+%The watched moves whose source is a psyrat_partial_<word>.csv file (the
 %temporary file moved onto the target). Filtering by name keeps the check
 %independent of any move writetable might make internally on the criterion
 %path.
 moves = {};
 for k = 1:numel(io.movefileSeen)
     [~, n, e] = fileparts(io.movefileSeen{k});
-    if ~isempty(regexpi([n e], '^psyrat_partial_\d+\.csv$', 'once'))
+    if ~isempty(regexpi([n e], '^psyrat_partial_\w+\.csv$', 'once'))
         moves{end+1} = io.movefileSeen{k}; %#ok<AGROW>
     end
 end
@@ -1965,17 +2075,6 @@ catch ME
 end
 end
 
-function [first, rest] = localSplitAfterDate(txt)
-nl = find(txt == newline, 2);
-if numel(nl) < 2
-    first = txt;
-    rest = '';
-    return;
-end
-first = txt(1:nl(1) - 1);
-rest = txt(nl(2) + 1:end);
-end
-
 function rest = localExpectedEventOnlyGuiRest(pd)
 %The shipped Save Subject Coefficients file for a design with no difference
 %score, rebuilt from the callback's own format (psyrat_variancet.m,
@@ -1985,13 +2084,24 @@ function rest = localExpectedEventOnlyGuiRest(pd)
 %which writes the same bytes for a label without a line break, so the control
 %also pins that the switch left ordinary labels byte-identical.
 q = @psyrat_quote_csv_header;
-L = {sprintf('PsyRAT v%s', pd.ver); ' '; ...
+%G141: the version line names the fit stamp and the running version on one row
+%(psyrat_versionline); spelled out here so the wording is pinned independently.
+L = {sprintf(['PsyRAT v%s (fit version) / PsyRAT v%s ' ...
+    '(version that computed this summary)'], pd.ver, psyrat_defineversion()); ' '; ...
     q(sprintf('Dataset: %s', pd.rel.filename)); q(psyrat_iterline(pd.rel))};
 prov = psyrat_provenance_lines(pd);
 for k = 1:numel(prov)
     L{end+1, 1} = q(prov{k}); %#ok<AGROW>
 end
+if strcmp(pd.rel.analysis, 'trt_sserrvar')
+    %Exact analysis 25 fixture wording and placement, independent of the
+    %notice producer. Analysis 6 has no occasion notice.
+    L{end+1, 1} = ['Only two occasions were fitted. D can be sensitive to the prior for ' ...
+        'between-occasion variance. Report the interval and check plausible priors where possible.'];
+end
 L = [L; {sprintf('Reliability Cutoff: %0.4f', pd.relsummary.depcutoff); ...
+    'Cutoff Threshold used the Point Estimate'; ...
+    'Error Variance is the variance of a single trial of the participant.'; ...
     'Subject-Specific Estimates'; ' '; ' '}];
 labels = G107ExportFixtures.eventSectionLabels(pd);
 header = strjoin(G107ExportFixtures.guiEventHeader(G107ExportFixtures.eventCoefLabel(pd)), ',');

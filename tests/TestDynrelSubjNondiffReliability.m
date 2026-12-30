@@ -20,6 +20,39 @@ classdef TestDynrelSubjNondiffReliability < PsyRATTestBase
 
         % ---- one-facet (ic_dynrel_sserrvar, analysis 26) --------------------
 
+        function testReportNamesSurfaceAndParticipantEstimands(testCase)
+            panels = {PsyRATTestDataFactory.makeDynrelSubjNondiffSummaryData(), ...
+                PsyRATTestDataFactory.makeDynrelSubjNondiffTrtSummaryData()};
+            for k = 1:numel(panels)
+                typical = psyrat_report(panels{k},'marginal',0);
+                marginal = psyrat_report(panels{k},'marginal',1);
+                testCase.verifySubstring(typical.estimand_note,'surface = typical person');
+                testCase.verifySubstring(marginal.estimand_note,'surface = population average');
+                for result = {typical,marginal}
+                    testCase.verifySubstring(result{1}.estimand_note,'per-participant table = conditional on each person''s own');
+                    testCase.verifySubstring(result{1}.estimand_note,'fitted log residual SD');
+                end
+                testCase.verifyEqual(typical.tables.ssrel,marginal.tables.ssrel);
+            end
+            % G197: difference designs said 'typical person' for the whole run
+            report = psyrat_report(PsyRATTestDataFactory.makeDynrelSubjSummaryData());
+            testCase.assertTrue(isfield(report.tables,'ssrel'));
+            testCase.verifySubstring(report.estimand_note,'surface = typical person');
+            testCase.verifySubstring(report.estimand_note, ...
+                'per-participant table = conditional on each person''s own');
+            % a design without a participant table names its surface only
+            report = psyrat_report(PsyRATTestDataFactory.makeDynrelDiffSummaryData());
+            testCase.verifySubstring(report.estimand_note,'Estimand: one residual SD per event for all participants');
+            testCase.verifyFalse(contains(report.estimand_note,'per-participant'));
+            % analyses 21 and 22 also give each participant a residual correlation
+            for a = {'ic_diff_dynrel_sserrvar_rho','ic_diff_dynrel_sserrvar_trt_rho'; ...
+                    'ic_diff_dynrel_sserrvar','ic_diff_dynrel_sserrvar_trt'}
+                own = cellfun(@(x) contains(psyrat_gaussian_dynrel_estimand(struct(),true,x), ...
+                    'own residual correlation between the events'),a);
+                testCase.verifyEqual(own,[true;false]);
+            end
+        end
+
         function testOneFacetProducesSurfaceAndSsrel(testCase)
             data = PsyRATTestDataFactory.makeDynrelSubjNondiffSummaryData();
             summ = psyrat_dynrel_summary(data.rel, 'CI', 0.95);
@@ -275,8 +308,10 @@ classdef TestDynrelSubjNondiffReliability < PsyRATTestBase
                 testCase.verifyEqual(T.dep_pt, dep.dep_pt, 'AbsTol', 1e-12, scheme);
                 testCase.verifyEqual(T.iccg_pt, gen.icc_pt, 'AbsTol', 1e-12, scheme);
                 testCase.verifyEqual(T.iccd_pt, dep.icc_pt, 'AbsTol', 1e-12, scheme);
-                testCase.verifyEqual(T.sem_gen_pt, gen.sem_pt, 'AbsTol', 1e-12, scheme);
-                testCase.verifyEqual(T.sem_dep_pt, dep.sem_pt, 'AbsTol', 1e-12, scheme);
+                % the summary withholds the averages of the SEMs and keeps their limits
+                testCase.verifyTrue(all(isnan([T.sem_gen_pt; T.sem_dep_pt])), scheme);
+                testCase.verifyEqual([T.sem_gen_ll T.sem_gen_ul], [gen.sem_ll gen.sem_ul], 'AbsTol', 1e-12, scheme);
+                testCase.verifyEqual([T.sem_dep_ll T.sem_dep_ul], [dep.sem_ll dep.sem_ul], 'AbsTol', 1e-12, scheme);
                 testCase.verifyEqual(T.trls, o.ssinfo{1}.trls, scheme);
                 % RC-06 regression guard, gamma side: the absolute-error ICC must
                 % not exceed the relative-error one.

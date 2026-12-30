@@ -46,6 +46,60 @@ classdef TestDynrelReliability < PsyRATTestBase
                 'dimprep:notconstant');
         end
 
+        function testStandardizerCountsPersonsWithinTheirGroup(testCase)
+            % G207. Ids may start again in every group (owner ruling, 2026-09-07).
+            % Person 1 of two groups was one person: the run stopped when the two
+            % differed in the covariate, and counted them once when they did not.
+            T = table({'1';'1';'2';'3';'1';'2';'3'}, [10;10;20;30;40;50;60], ...
+                {'A';'A';'A';'A';'B';'B';'B'}, 'VariableNames', {'id','dim1','group'});
+            z = testCase.verifyWarningFree(@() psyrat_zscore_subjectlevel(T, 'dim1'));
+            six = (10:10:60)'; six = (six - 35) ./ std(six);
+            testCase.verifyEqual(z, six([1 1 2 3 4 5 6]), 'AbsTol', 1e-12);
+
+            % A has 1, 2 and 3, B has 1 and 4; both persons 1 have the same value.
+            T = table({'1';'2';'3';'1';'4'}, [10;20;30;10;40], {'A';'A';'A';'B';'B'}, ...
+                'VariableNames', {'id','dim1','group'});
+            z = testCase.verifyWarningFree(@() psyrat_zscore_subjectlevel(T, 'dim1'));
+            testCase.verifyEqual(z, (T.dim1 - 22) ./ std(T.dim1), 'AbsTol', 1e-12);
+
+            % With ids that are unique in the file nothing changes, to the last digit.
+            rng(1); score = randn(40,1); order = randperm(80)';
+            T = table(compose("p%02d", repmat((1:40)',2,1)), repmat(score,2,1), ...
+                repmat([repmat("B",25,1); repmat("A",15,1)],2,1), 'VariableNames', {'id','dim1','group'});
+            T = T(order,:);
+            testCase.verifyEqual(psyrat_zscore_subjectlevel(T, 'dim1'), ...
+                psyrat_zscore_subjectlevel(removevars(T,'group'), 'dim1'));
+        end
+
+        function testStandardizerRefusesAnInfiniteValueInAnyRow(testCase)
+            T = table({'a';'a';'a';'b';'c'}, [20;Inf;20;30;40], 'VariableNames', {'id','dim1'});
+            testCase.verifyError(@() psyrat_zscore_subjectlevel(T, 'dim1'), 'dimprep:missing');
+        end
+
+        function testGammaTestRetestDifferenceNamesTheParticipant(testCase)
+            % Gamma analyses 15 and 16 used to number the participants before the
+            % standardizer saw them, so the message named a number and not the id.
+            [trial, event, visit, id] = ndgrid(1:4, 1:2, 1:2, 1:12);
+            labels = {'A'; 'B'}; groups = {'b'; 'a'}; restart = mod(id(:) - 1, 6) + 1;
+            T = table(compose("s%02d", restart), 5 + trial(:)/3 + event(:) + id(:)/7, ...
+                groups(1 + (id(:) <= 6)), compose("v%d", visit(:)), labels(event(:)), id(:)/3, ...
+                'VariableNames', {'id', 'meas', 'group', 'time', 'event', 'dim1'});
+            T.id = cellstr(T.id); T.time = cellstr(T.time);
+            T.dim1(find(strcmp(T.id, 's02') & strcmp(T.group, 'b'), 1)) = Inf;
+            args = {'data', T, 'chains', 1, 'warmup', 1, 'sampling', 1, 'seed', 1, 'showgui', 0, ...
+                'verbose', 1, 'dynrel', 2, 'diffest', 2, 'family', 'gamma', ...
+                'cmdstanoutdir', testCase.applyFixture( ...
+                matlab.unittest.fixtures.TemporaryFolderFixture).Folder}; %#ok<NASGU>
+            caught = [];
+            try
+                evalc('psyrat_computevarcomp(args{:});');
+            catch caught
+            end
+            testCase.assertNotEmpty(caught);
+            testCase.verifyEqual(caught.identifier, 'dimprep:missing', caught.message);
+            testCase.verifySubstring(caught.message, '''s02'' in group ''b''');
+        end
+
         function testStandardizerErrorsOnNoVariance(testCase)
             T = localSubjTable([7 7 7 7 7], 4);  % all subjects identical
             testCase.verifyError(@() psyrat_zscore_subjectlevel(T, 'dim1'), ...

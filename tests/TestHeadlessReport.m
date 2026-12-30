@@ -5,6 +5,22 @@ classdef TestHeadlessReport < PsyRATTestBase
 
     methods (Test)
 
+        function testNativeCutoffAndOverallFilesNameThresholdAndBasis(testCase)
+            pd = PsyRATTestDataFactory.makeICSummaryData();
+            pd.rel.engine = 'fitlme';
+            pd.relsummary.depcutoff = .8;
+            pd.relsummary.meascutoff = 'Upper Limit of 95% Credible Interval';
+            dest = tempname; mkdir(dest);
+            testCase.addTeardown(@()rmdir(dest,'s'));
+            report = psyrat_report(pd,'outdir',dest,'format','.csv');
+            for path = report.files(:)'
+                text = fileread(path{1});
+                expected = endsWith(path{1},{'_cutoff.csv','_overall.csv'});
+                testCase.verifyEqual(contains(text,'Coefficient cutoff: 0.8'),expected);
+                testCase.verifyEqual(contains(text,'Cutoff measure: Upper Limit of 95% Bootstrap Interval'),expected);
+            end
+        end
+
         function testReportReturnsSingTables(testCase)
             psyrat_data = PsyRATTestDataFactory.makeICSummaryData();
 
@@ -88,6 +104,25 @@ classdef TestHeadlessReport < PsyRATTestBase
                 {'Control'; 'Clinical'});
         end
 
+        function testReportDoDWithoutGroupingColumn(testCase)
+            pd = PsyRATTestDataFactory.makeDoDRelData();
+            pd.rel.groups = 'none';      % scalar character sentinel from estimation
+            report = psyrat_report(pd);
+            testCase.verifyEqual(report.tables.dod_observed.Group, {'none'});
+            testCase.verifyEqual(unique(report.tables.dod_varcomp.Group), {'none'});
+        end
+
+        function testReportGammaDoDWithoutGroupingColumn(testCase)
+            % The same for a Gamma result, which reads the group names in its own branch. Taking
+            % the 'none' sentinel for a list there stopped the whole report with an error.
+            pd = PsyRATTestDataFactory.makeDoDRelData();
+            pd.rel.groups = 'none';
+            pd.rel.family = 'gamma';
+            report = psyrat_report(pd);
+            testCase.verifyEqual(report.tables.dod_observed.Group, {'none'});
+            testCase.verifyEqual(unique(report.tables.dod_varcomp.Group), {'none'});
+        end
+
         function testReportDoDHonorsExplicitCi(testCase)
             % G52: the DoD route dropped an explicit 'CI' on the floor -- the
             % two DoD builders carry their own .95 defaults and psyrat_report
@@ -116,11 +151,13 @@ classdef TestHeadlessReport < PsyRATTestBase
                 narrow.tables.dod_varcomp.Low_CrI;
             % precondition: the fixture's draws vary, so the .95 intervals
             % have real width for the differential below to bite on
-            testCase.assertGreaterThan(max(wWide), 0, ...
+            testCase.assertGreaterThan(max(wWide,[],'omitnan'), 0, ...
                 'fixture precondition broken: all DoD varcomp draws identical');
-            testCase.verifyTrue(all(wNarrow <= wWide + 1e-12), ...
+            supported = isfinite(wWide);
+            testCase.verifyEqual(isfinite(wNarrow),supported);
+            testCase.verifyTrue(all(wNarrow(supported) <= wWide(supported) + 1e-12), ...
                 'a .50 interval must never be wider than its .95 interval');
-            testCase.verifyLessThan(sum(wNarrow), sum(wWide), ...
+            testCase.verifyLessThan(sum(wNarrow(supported)), sum(wWide(supported)), ...
                 ['an explicit CI .50 must narrow the DoD varcomp intervals; ', ...
                 'equality means the option is still being dropped']);
 
@@ -390,6 +427,16 @@ classdef TestHeadlessReport < PsyRATTestBase
             testCase.verifySubstring(joined, 'Early-workflow Rhat/ESS check: unassessed');
         end
 
+        function testProvenancePrintsTheSeedInFull(testCase)
+            % Users archive the seed from the header of an exported table (manual, Chapter 17).
+            % With '%g' only six digits were left: 20261222 and 20261215 both read 2.02612e+07.
+            for seed = [12345 20261215 20261222 4294967295]
+                lines = psyrat_provenance_lines(struct('rel', struct('seed', seed)));
+                testCase.verifyTrue(any(strcmp(lines, sprintf('Seed: %.0f', seed))), ...
+                    sprintf('The header does not show the seed %.0f in full.', seed));
+            end
+        end
+
         function testProvenanceFamilyLineGammaOnly(testCase)
             % The gamma family adds a "Likelihood family" provenance line; the
             % Gaussian default and a legacy file (no family field) add nothing,
@@ -648,13 +695,92 @@ classdef TestHeadlessReport < PsyRATTestBase
                 any(contains(psyrat_provenance_lines(struct()), key)));
         end
 
+        function testCopulaDispersionLineFollowsTheStoredAnalysis10Program(testCase)
+            % Analysis 10 is sampled in cell coordinates since version 0.1.2-beta.
+            % The statements about the funnel and about divergent transitions belong
+            % to the earlier program, so the program stored with the result decides.
+            key = 'Gamma copula dispersion parameterization';
+            newProgram = {'parameters {'; '}'; 'real coordinate_log_density;'};
+            oldProgram = {'parameters {'; 'matrix[2,NSUB] z_p;'; '}'};
+            for d = [1 2]
+                flags = {};
+                if d == 2; flags = {'is_global_nu', true}; end
+                data = localCopulaData(d, flags);
+                data.rel.analysis = 'trt_diff';
+
+                % (1) New program, one group and two groups.
+                for programs = {{newProgram}, {newProgram, newProgram}}
+                    data.rel.stan_in = programs{1};
+                    text = strjoin(psyrat_provenance_lines(data), '|');
+                    testCase.verifySubstring(text, [key ': ']);
+                    testCase.verifySubstring(text, ...
+                        'samples cell totals instead of standardized effects');
+                    testCase.verifySubstring(text, ...
+                        'not a convergence guarantee for this dataset');
+                    testCase.verifyFalse(contains(text, 'funnel'));
+                    testCase.verifyFalse(contains(text, 'still produced divergent'));
+                    testCase.verifyFalse(contains(text, 'R-hat of about 2.5'));
+                    testCase.verifyEqual(contains(text, 'EXPERIMENTAL'), d == 1);
+                    testCase.verifyEqual(contains(text, ...
+                        'tractability, not robustness'), d == 2);
+                    testCase.verifyEqual(contains(text, 'nearly identical'), d == 1);
+                    testCase.verifySubstring(text, 'G and D across occasions were too low');
+                end
+
+                % (2) A result saved with the earlier program keeps the earlier text,
+                % also when the program was not stored or only one group has the new one.
+                for programs = {{oldProgram}, {}, {newProgram, oldProgram}}
+                    data.rel.stan_in = programs{1};
+                    text = strjoin(psyrat_provenance_lines(data), '|');
+                    testCase.verifySubstring(text, [key ': ']);
+                    testCase.verifyFalse(contains(text, 'samples cell totals'));
+                    testCase.verifyTrue(contains(text, 'funnel'));
+                end
+                data.rel = rmfield(data.rel, 'stan_in');
+                testCase.verifyFalse(contains(strjoin( ...
+                    psyrat_provenance_lines(data), '|'), 'samples cell totals'));
+
+                % (3) Analyses 7 and 8 have no such program.
+                data.rel.analysis = 'ic_diff';
+                data.rel.stan_in = {newProgram};
+                testCase.verifyFalse(contains(strjoin( ...
+                    psyrat_provenance_lines(data), '|'), 'samples cell totals'));
+            end
+        end
+
+        function testCopulaDispersionLineOfAnalyses7And8FollowsTheStoredProgram(testCase)
+            % The fit with R-hat of about 2.5 used Stan's gamma_cdf, whose slope is
+            % wrong. A result of the corrected program gets the evidence for that
+            % program. The EXPERIMENTAL label stays on both.
+            corrected = {'functions {'; '  real gamma18_normal_score(real a, real x) {'; '}'};
+            earlier = {'functions {'; '  real u1 = gamma_cdf(y1 | shape1, rate1);'; '}'};
+            for design = {'ic_diff', 'ic_diff_sserrvar'}
+                isSubjectLevel = strcmp(design{1}, 'ic_diff_sserrvar');
+                flags = {};
+                if isSubjectLevel; flags = {'is_diff_sserr', true}; end
+                data = localCopulaData(1, flags);
+                data.rel.analysis = design{1};
+                for programs = {{corrected}, {corrected, corrected}, {earlier}, {corrected, earlier}, {}}
+                    data.rel.stan_in = programs{1};
+                    isCorrected = ~isempty(programs{1}) && ...
+                        all(cellfun(@(p) isequal(p, corrected), programs{1}));
+                    text = strjoin(psyrat_provenance_lines(data), '|');
+                    testCase.verifySubstring(text, '(dispersion = 1) - EXPERIMENTAL');
+                    testCase.verifyFalse(contains(text, 'invalid', 'IgnoreCase', true));
+                    testCase.verifyEqual(contains(text, 'all 240 of its fits passed'), isCorrected);
+                    testCase.verifyEqual(contains(text, 'R-hat of about 2.5'), ~isCorrected);
+                    testCase.verifyEqual(contains(text, ...
+                        'Subject-level reliability requires per-person nu'), isSubjectLevel);
+                end
+            end
+        end
+
         function testProvenanceLabelsRestrictedGammaTwoFacetDesigns(testCase)
             % Queue row 3a (owner rulings 2-4, 2026-09-21). The six gamma
             % two-facet arms (analyses 14, 25, 27; location-scale and log-nu
             % alike) carry the RESTRICTED maturity label: with three or four
-            % occasion levels their variance components and pooled residual,
-            % reported as posterior means, are not recovered at level in any
-            % in-repo capture. The export header is the one surface every
+            % occasion levels their variance components and pooled residual
+            % were not recovered at level in any reviewed capture. The export header is the one surface every
             % table shares, so the line is pinned here; the words come from
             % psyrat_gamma_twofacet_restriction so the viewer and the Analyze
             % notice cannot drift from it. The gate is family = gamma AND an
@@ -704,6 +830,179 @@ classdef TestHeadlessReport < PsyRATTestBase
             % (4) The degenerate struct must neither error nor emit.
             testCase.verifyFalse( ...
                 any(contains(psyrat_provenance_lines(struct()), key)));
+        end
+
+        function testGamma20HeaderSaysNotToReportTheResults(testCase)
+            % G181. Gamma analysis 20 is not to be reported; every export says so
+            % once. Case matters: the headers of gamma 15 and 16 can hold the word
+            % "Development-only".
+            key = 'DEVELOPMENT-ONLY';
+            header = @(family,analysis) psyrat_provenance_lines(struct('rel', ...
+                struct('family',family,'analysis',analysis)));
+            lines = header('gamma','ic_diff_dynrel_sserrvar_trt_rescor');
+            hits = lines(contains(lines,key));
+            testCase.assertNumElements(hits,1);
+            testCase.verifySubstring(hits{1},'Design maturity: DEVELOPMENT-ONLY (gamma analysis 20)');
+            testCase.verifySubstring(hits{1},'Do not report these results');
+            others = {'gamma','ic_diff_dynrel_trt'; 'gamma','ic_diff_dynrel_sserrvar_trt'; ...
+                'gamma','ic_diff_dynrel_sserrvar_rescor'; 'gamma','ic_diff_dynrel_trt_rescor'; ...
+                'gaussian','ic_diff_dynrel_sserrvar_trt_rescor'};
+            for k = 1:size(others,1)
+                testCase.verifyFalse(any(contains(header(others{k,:}),key)),strjoin(others(k,:)));
+            end
+        end
+
+        function testPairedGammaHeaderNamesTheSimulationBehindEachDraw(testCase)
+            % G188. The sizes are read from the code that simulates, so that the
+            % text and the code stay equal.
+            sizes = @(name) localSimulationSizes(testCase,name);
+            one = sizes('psyrat_gamma_extract_diff_copula');
+            two = sizes('psyrat_gamma_extract_diff_trt_copula');
+            testCase.verifyEqual(sizes('psyrat_gamma_extract_diff_copula_fixnu'),one);
+            testCase.verifyEqual(sizes('psyrat_gamma_extract_diff_trt_copula_fixnu'),two);
+            pairs = sizes('psyrat_gamma_extract_diff_copula_sserr').M_mc;
+            cases = {'ic_diff',one,''; 'ic_diff_sserrvar',one,'pairs'; 'trt_diff',two,'occasions'};
+            for k = 1:size(cases,1)
+                data = localCopulaData(1,{});
+                data.rel.analysis = cases{k,1};
+                lines = psyrat_provenance_lines(data);
+                hit = lines(startsWith(lines,'Simulation behind the intervals:'));
+                testCase.assertNumElements(hit,1,cases{k,1});
+                n = cases{k,2};
+                testCase.verifySubstring(hit{1},sprintf('%d simulated participants by %d trials',n.nsim_p,n.nsim_i));
+                testCase.verifySubstring(hit{1},sprintf('at most %d posterior draws',n.n_use));
+                testCase.verifyEqual(contains(hit{1},'occasions'),strcmp(cases{k,3},'occasions'));
+                testCase.verifyEqual(contains(hit{1},'pairs of scores'),strcmp(cases{k,3},'pairs'));
+                if strcmp(cases{k,3},'occasions')
+                    testCase.verifySubstring(hit{1},sprintf('by %d occasions',n.nsim_o));
+                elseif strcmp(cases{k,3},'pairs')
+                    testCase.verifySubstring(hit{1},sprintf('%d simulated pairs of scores',pairs));
+                end
+            end
+            plain = localCopulaData(1,{});
+            plain.rel.analysis = 'ic_diff';
+            plain.rel.out.gamma_disp = rmfield(plain.rel.out.gamma_disp,'is_diff_copula');
+            testCase.verifyFalse(any(startsWith(psyrat_provenance_lines(plain),'Simulation behind')), ...
+                'events that are not paired need no simulation');
+        end
+
+        function testCutCopulaHeaderNamesTheNumberOfDraws(testCase)
+            % G188. Analyses 19 and 20 carry at most 500 draws of a fit into the
+            % results. The header says how many, whatever the number saved.
+            cop = struct('sel',(1:4)','settings',struct('max_draws',500));
+            rel = struct('analysis','ic_diff_dynrel_sserrvar_rescor','family','gamma', ...
+                'out',struct('copula',{{cop,cop}}));
+            lines = psyrat_provenance_lines(struct('rel',rel));
+            hit = lines(startsWith(lines,'Posterior draws used:'));
+            testCase.assertNumElements(hit,1);
+            testCase.verifySubstring(hit{1},'8 in 2 fits');
+            testCase.verifySubstring(hit{1},'at most 500 of each fit');
+        end
+
+        function testHeaderPrintsTheConvergenceExtremes(testCase)
+            % G194. A methods section reports the largest R-hat and the smallest
+            % effective sample size. Constants (NaN) are left out, and a fitlme
+            % result has no such values: its table is a placeholder.
+            pd = PsyRATTestDataFactory.makeICSummaryData();
+            head = {'name','n_eff','r_hat'};
+            pd.rel.out.conv.data = {[head; {'mu',900.7,1.0012; 'fixed',NaN,NaN}], ...
+                [head; {'mu',412.9,1.0034; 'sig_u',800,1.0001}]};
+            lines = psyrat_provenance_lines(pd);
+            testCase.verifyEqual(sum(strcmp(lines, ...
+                'Largest R-hat: 1.0034; smallest effective sample size: 412')),1);
+            pd.rel.engine = 'fitlme';
+            testCase.verifyFalse(any(startsWith(psyrat_provenance_lines(pd),'Largest R-hat')));
+            pd.rel.engine = 'cmdstan';
+            %a parameter that could not be assessed: no numbers for the rest
+            pd.rel.out.conv.data = {[head; {'mu',900.7,1.0012; 'diagnostic_parse_failure',0,Inf}]};
+            testCase.verifyFalse(any(startsWith(psyrat_provenance_lines(pd),'Largest R-hat')));
+            pd.rel.out.conv.data = {[head; {'fixed',NaN,NaN}]};
+            testCase.verifyFalse(any(startsWith(psyrat_provenance_lines(pd),'Largest R-hat')));
+        end
+
+        function testHeaderNamesMeanOrMedianBehindTheOverallCoefficient(testCase)
+            % G237. The coefficient holds at the mean or the median number of
+            % trials. The summary stores the count, not the choice.
+            key = 'Trial count behind the overall coefficient: ';
+            pd = PsyRATTestDataFactory.makeICSummaryData();
+            event = pd.relsummary.group(1).event(1);
+            event.trlinfo.mean = 40; event.trlinfo.med = 35; event.dep.meas = 40;
+            pd.relsummary.group = struct('event',event);
+            line = @(d) localLineAfter(psyrat_provenance_lines(d),key);
+            testCase.verifyEqual(line(pd),'mean across participants');
+            pd.relsummary.group.event.dep.meas = 35;
+            testCase.verifyEqual(line(pd),'median across participants');
+            pd.relsummary.group.event.trlinfo.mean = 35;
+            testCase.verifyEqual(line(pd),'mean and median across participants are the same');
+            %Analysis 8: events at the mean, the difference at the chosen measure.
+            pd.relsummary.group.event.trlinfo.mean = 40;
+            pd.relsummary.group.event.dep.meas = 40;
+            pd.rel.analysis = 'ic_diff_sserrvar';
+            pd.relsummary.group.diffscore.obsbasis.centmeas = 'median';
+            testCase.verifyEqual(line(pd), ...
+                'mean across participants for single events, median for the difference score');
+            pd.relsummary.group.diffscore.obsbasis.centmeas = 'mean';
+            testCase.verifyEqual(line(pd),'mean across participants');
+            pd.relsummary.group.event.trlinfo.med = 40;
+            pd.relsummary.group.diffscore.obsbasis.centmeas = 'median';
+            testCase.verifyEqual(line(pd),['mean and median across participants are the same ' ...
+                'for single events, median for the difference score']);
+            %Two occasions: the counts are per participant and occasion, and in the
+            %difference design per participant.
+            pd.relsummary.group = struct('event',event);
+            pd.rel.analysis = 'trt';
+            testCase.verifyEqual(line(pd),'mean across participants and occasions');
+            pd.rel.analysis = 'trt_diff';
+            testCase.verifyEqual(line(pd), ...
+                'mean across participants (each participant''s mean count per occasion)');
+            %Parallel splits run as analysis 1 with a mark.
+            pd.rel.analysis = 'ic'; pd.rel.splits = 2;
+            lines = psyrat_provenance_lines(pd);
+            testCase.verifyTrue(any(startsWith(lines,'Split count behind')));
+            pd.rel.splits = 1;
+            %Analysis 6 averages the participants' own coefficients.
+            pd.rel.analysis = 'ic_sserrvar';
+            testCase.verifyEmpty(line(pd));
+            testCase.verifyEmpty(line(struct()));
+        end
+
+        function testStaticGammaHeaderNamesTheFitBehindTheDispersion(testCase)
+            % G218 (1). The stored dispersion is that of the last fit. With more
+            % than one fit the header names it, in all four texts.
+            key = 'The dispersion values above come from the last of ';
+            for k = 1:4
+                data = localStaticGammaData(k);
+                testCase.verifyFalse(any(startsWith(psyrat_provenance_lines(data),key)),sprintf('%d',k));
+                if isfield(data.rel.out,'glabels')
+                    data.rel.out.glabels = {'groupA','groupB'};
+                else
+                    data.rel.out.labels = {'err_;_groupA','err_;_groupB'};
+                end
+                lines = psyrat_provenance_lines(data);
+                hit = lines(startsWith(lines,key));
+                testCase.assertNumElements(hit,1,sprintf('%d',k));
+                testCase.verifySubstring(hit{1},'2 separate fits');
+                testCase.verifySubstring(hit{1},'groupB');
+                testCase.verifyFalse(contains(hit{1},'_;_') || contains(hit{1},'groupA'));
+            end
+        end
+
+        function testUnpairedGammaNotesDoNotClaimHowEventsWereMeasured(testCase)
+            % G218 (2) and (5). PsyRAT does not know how the events were measured,
+            % and log-nu is no longer the default.
+            twelve = localConcurrentGammaData('ic_diff_dynrel',false);
+            thirteen = localConcurrentGammaData('ic_diff_dynrel_sserrvar',false);
+            for data = {localStaticGammaData(2),localStaticGammaData(3),twelve,thirteen}
+                text = strjoin(psyrat_provenance_lines(data{1}),'|');
+                name = data{1}.rel.analysis;
+                testCase.verifySubstring(text, ...
+                    'set to zero because the events are treated as not measured together',name);
+                for bad = {'were not measured together','structurally zero','different physical trials','default log-nu'}
+                    testCase.verifyFalse(contains(text,bad{1}),[name ': ' bad{1}]);
+                end
+            end
+            testCase.verifySubstring(strjoin(psyrat_provenance_lines(localStaticGammaData(4)),'|'), ...
+                'older log-nu parameterization');
         end
 
         function testTrtCoefLabelNamesTheEstimand(testCase)
@@ -853,7 +1152,7 @@ classdef TestHeadlessReport < PsyRATTestBase
                 round(summ.strata(1).coef(1).D(2), 3));
             % The generalizability lower-bound caveat is surfaced.
             testCase.verifyFalse(isempty(report.gbias_note));
-            testCase.verifySubstring(report.gbias_note, 'downward-biased');
+            testCase.verifySubstring(report.gbias_note, 'common ordinal split weights');
             % Provenance lines are present.
             testCase.verifyFalse(isempty(report.provenance));
         end
@@ -883,7 +1182,7 @@ classdef TestHeadlessReport < PsyRATTestBase
             txt = fileread(report.files{1});
             testCase.verifySubstring(txt, 'Seed:');
             testCase.verifySubstring(txt, 'PsyRAT v');
-            testCase.verifySubstring(txt, 'downward-biased');
+            testCase.verifySubstring(txt, 'common ordinal split weights');
         end
 
         function testReportSplitsTRT(testCase)
@@ -922,8 +1221,8 @@ classdef TestHeadlessReport < PsyRATTestBase
                 round(summ.strata(1).D.pt(end), 4));
             % The raw surface struct is returned for programmatic use.
             testCase.verifyTrue(isfield(report, 'strata'));
-            % Estimand note is surfaced (typical person for the default marginal).
-            testCase.verifySubstring(report.estimand_note, 'typical person');
+            % The estimand note is surfaced.
+            testCase.verifySubstring(report.estimand_note, 'one residual SD per event');
             testCase.verifyFalse(isempty(report.provenance));
         end
 
@@ -979,6 +1278,62 @@ classdef TestHeadlessReport < PsyRATTestBase
             psyrat_data = PsyRATTestDataFactory.makeDynrelDiffSummaryData();
             report = psyrat_report(psyrat_data);
             testCase.verifyFalse(isfield(report.tables, 'ssrel'));
+        end
+
+        function testUnknownOptionNameIsRefused(testCase)
+            % G227: a misspelled name left the default in force, silently.
+            pd = PsyRATTestDataFactory.makeDynrelTrtSummaryData();
+            testCase.verifyError(@() psyrat_report(pd, 'noc', 2), 'psyrat_report:unknownOption');
+            testCase.verifyError(@() psyrat_report(pd, 'nocc'), 'psyrat_report:unknownOption');
+            testCase.verifyError(@() psyrat_report(pd, 5, 2), 'psyrat_report:unknownOption');
+            testCase.verifyWarningFree(@() psyrat_report(pd, 'NOCC', 2, "ngrid", 3));
+        end
+
+        function testOptionsWithoutEffectAreNamed(testCase)
+            % G157: the option is right but the design does not use it.
+            cases = { ...
+                PsyRATTestDataFactory.makeDoDRelData(), {'nocc','reltype','marginal','ngrid','ntrials'}, {}; ...
+                PsyRATTestDataFactory.makeSplitsSummaryData(), {'nocc','reltype','ngrid','ntrials'}, {}; ...
+                PsyRATTestDataFactory.makeDynrelDiffSummaryData(), {'nocc','reltype','ntrials'}, {'ngrid'}; ...
+                PsyRATTestDataFactory.makeDynrelTrtSummaryData(), {'ntrials'}, {'nocc','reltype','ngrid'}};
+            for c = 1:size(cases, 1)
+                for name = [cases{c,2} cases{c,3}]
+                    %as an error, because a later warning of the summary would hide it
+                    w = warning('error', 'psyrat_report:optionNotUsed');
+                    restore = onCleanup(@() warning(w));
+                    named = false;
+                    try
+                        psyrat_report(cases{c,1}, name{1}, 3 - 2*strcmp(name{1},'marginal'));
+                    catch err
+                        testCase.verifyEqual(err.identifier,'psyrat_report:optionNotUsed');
+                        named = contains(err.message, ['''' name{1} '''']);
+                    end
+                    clear restore
+                    testCase.verifyEqual(named, any(strcmp(name{1}, cases{c,2})), ...
+                        [cases{c,1}.rel.analysis ' ' name{1}]);
+                end
+            end
+        end
+
+        function testDOccasionWarningFollowsTheExportedCoefficient(t)
+            pd = PsyRATTestDataFactory.makeDynrelTrtSummaryData();
+            pd.rel.engine = 'hmc';
+            pd.rel.out.nocc = 2;
+            folder = localTempDir(t);
+            report = psyrat_report(pd,'reltype',3,'nocc',5,'ngrid',3, ...
+                'outdir',folder,'format','.csv');
+            t.verifyEqual(fieldnames(report.d_occasion_notes),{'surface'});
+            note = report.d_occasion_notes.surface;
+            t.verifySubstring(note,'two occasions');
+            for k=1:numel(report.files)
+                text = fileread(report.files{k});
+                t.verifyEqual(count(text,note),double(endsWith(report.files{k},'_surface.csv')));
+            end
+            fixed = psyrat_report(pd,'reltype',1,'ngrid',3);
+            t.verifyEmpty(fieldnames(fixed.d_occasion_notes));
+            pd.rel.engine = 'fitlme';
+            reml = psyrat_report(pd,'reltype',3,'ngrid',3);
+            t.verifyEmpty(fieldnames(reml.d_occasion_notes));
         end
 
         function testReportDynrelTrtReltypePassthrough(testCase)
@@ -1211,6 +1566,236 @@ classdef TestHeadlessReport < PsyRATTestBase
             end
         end
 
+        % ---------- G141: the export header names both versions ----------
+
+        function testReportVersionLineNamesFitAndRunningVersions(testCase)
+            % A stored result is often viewed or re-summarized under a later
+            % toolbox version. The exported header must then say which version
+            % fit the model AND which version computed the summary in the file.
+            % The fit stamp below is deliberately different from the running
+            % version, so a header that prints only one of them fails.
+            psyrat_data = PsyRATTestDataFactory.makeICSummaryData();
+            psyrat_data.ver = '0.0.1-fitstamp';
+            runver = psyrat_defineversion();
+            testCase.assertNotEqual(runver, psyrat_data.ver, ...
+                'the fixture fit stamp must differ from the running version');
+            tdir = localTempDir(testCase);
+
+            report = psyrat_report(psyrat_data, 'outdir', tdir, 'format', '.csv');
+
+            % The expected line is spelled out here rather than built by the
+            % production helper, so this test pins the wording independently.
+            expected = sprintf(['PsyRAT v%s (fit version) / PsyRAT v%s ' ...
+                '(version that computed this summary)'], psyrat_data.ver, runver);
+            testCase.assertNotEmpty(report.files, 'the report wrote no file');
+            for k = 1:numel(report.files)
+                txt = fileread(report.files{k});
+                testCase.verifySubstring(txt, expected);
+            end
+        end
+
+        function testReportVersionLineLabelsAnAbsentFitStamp(testCase)
+            % Before G141 the report printed the RUNNING version, unlabeled, when
+            % the result carried no fit stamp, so a reader could take it for
+            % the fit version. The fallback must now say the fit version was
+            % not recorded and label the running version as such.
+            psyrat_data = PsyRATTestDataFactory.makeICSummaryData();
+            if isfield(psyrat_data, 'ver')
+                psyrat_data = rmfield(psyrat_data, 'ver');
+            end
+            tdir = localTempDir(testCase);
+
+            report = psyrat_report(psyrat_data, 'outdir', tdir, 'format', '.csv');
+
+            expected = sprintf(['PsyRAT fit version not recorded / PsyRAT v%s ' ...
+                '(version that computed this summary)'], psyrat_defineversion());
+            txt = fileread(report.files{1});
+            testCase.verifySubstring(txt, expected);
+        end
+
+        % ---------- G142: 'obs' is refused where the report does not use it ---
+
+        function testReportRefusesObsOnDoDResult(testCase)
+            % The difference-of-differences route builds its tables at the
+            % default trial counts and never read 'obs', so a scripted call
+            % that passed counts got default-count tables with no message.
+            % The report must refuse instead, and name the public call that
+            % does take counts.
+            psyrat_data = PsyRATTestDataFactory.makeDoDRelData();
+            testCase.verifyError(@() psyrat_report(psyrat_data, ...
+                'obs', [10 10 10 10]), 'psyrat_report:obsNotUsed');
+            msg = localErrorMessage(@() psyrat_report(psyrat_data, ...
+                'obs', [10 10 10 10]));
+            testCase.verifySubstring(msg, 'psyrat_dod_varcompt');
+            testCase.verifySubstring(msg, 'psyrat_dynrel_summary');
+            % control: an explicit EMPTY 'obs' is "unset" and still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'dod');
+        end
+
+        function testReportRefusesObsOnDynrelResult(testCase)
+            % Same silent no-op on the dynamic-reliability route.
+            psyrat_data = PsyRATTestDataFactory.makeDynrelDiffSummaryData();
+            testCase.verifyError(@() psyrat_report(psyrat_data, 'obs', 10), ...
+                'psyrat_report:obsNotUsed');
+            msg = localErrorMessage(@() psyrat_report(psyrat_data, 'obs', 10));
+            testCase.verifySubstring(msg, 'psyrat_dod_varcompt');
+            testCase.verifySubstring(msg, 'psyrat_dynrel_summary');
+            % control: an explicit EMPTY 'obs' still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'dynrel');
+        end
+
+        % ---------- G152: the refusal also covers the summary-based families ---
+
+        function testReportRefusesObsOnOneFacetResult(testCase)
+            % The one-facet route reads its tables from the stored summary and
+            % takes the curve length from 'ntrials', so before G152 a non-empty
+            % 'obs' was dropped with no message. It must now be refused, and the
+            % message must point to the report's own curve table.
+            psyrat_data = PsyRATTestDataFactory.makeICSummaryData();
+            testCase.verifyError(@() psyrat_report(psyrat_data, 'obs', 20), ...
+                'psyrat_report:obsNotUsed');
+            msg = localErrorMessage(@() psyrat_report(psyrat_data, 'obs', 20));
+            testCase.verifySubstring(msg, 'stored summary');
+            testCase.verifySubstring(msg, '''ntrials''');
+            testCase.verifySubstring(msg, 'report.tables.curve');
+            % the instructions for the other two families do not belong in
+            % the message for a one-facet result
+            testCase.verifyFalse(contains(msg, 'psyrat_dod_varcompt'));
+            % control: an explicit EMPTY 'obs' is "unset" and still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'sing');
+        end
+
+        function testReportRefusesObsOnTestRetestResult(testCase)
+            % Same silent no-op on the test-retest route.
+            psyrat_data = PsyRATTestDataFactory.makeTRTSummaryData();
+            testCase.verifyError(@() psyrat_report(psyrat_data, 'obs', 20), ...
+                'psyrat_report:obsNotUsed');
+            msg = localErrorMessage(@() psyrat_report(psyrat_data, 'obs', 20));
+            testCase.verifySubstring(msg, 'report.tables.curve');
+            % control: an explicit EMPTY 'obs' still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'trt');
+        end
+
+        function testReportRefusesObsOnParallelSplitsResult(testCase)
+            % PARALLEL data splits are stored under the plain label 'ic' with
+            % rel.splits = 2 (the engine sets 'ic_splits' only for nonparallel
+            % splits), so they take the one-facet route and never read 'obs'.
+            % They must be refused like any one-facet result; only the
+            % nonparallel route (testReportSplitsStillUsesObs) accepts it.
+            % LIMIT: this fixture is the one-facet fixture relabeled with
+            % rel.splits = 2, a field psyrat_report does not read, so this
+            % test passes or fails together with the one-facet test. It
+            % records the expectation; it is not a real parallel-splits fit.
+            psyrat_data = PsyRATTestDataFactory.makeICSummaryData();
+            psyrat_data.rel.splits = 2;
+            testCase.verifyError(@() psyrat_report(psyrat_data, 'obs', 6), ...
+                'psyrat_report:obsNotUsed');
+            % control: an explicit EMPTY 'obs' still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'sing');
+        end
+
+        function testReportRefusesObsOnSubjectLevelResult(testCase)
+            % The subject-level route (classified with the one-facet family)
+            % builds per-participant tables from the stored summary and has no
+            % trial-count projection at all.
+            psyrat_data = localMakeSserrData();
+            testCase.verifyError(@() psyrat_report(psyrat_data, 'obs', 20), ...
+                'psyrat_report:obsNotUsed');
+            % control: an explicit EMPTY 'obs' still reports
+            report = psyrat_report(psyrat_data, 'obs', []);
+            testCase.verifyEqual(report.analysis, 'sserr');
+        end
+
+        function testReportSplitsStillUsesObs(testCase)
+            % Control for the refusal: besides gamma analyses 17 and 18, only the
+            % nonparallel splits route uses 'obs' (a balanced projection to that
+            % many splits). It must still accept it, and the projection must move
+            % the coefficient, which shows the option reached the summary.
+            psyrat_data = PsyRATTestDataFactory.makeSplitsSummaryData();
+            observed  = psyrat_report(psyrat_data);
+            projected = psyrat_report(psyrat_data, 'obs', 40);
+            summ = psyrat_splits_summary(psyrat_data.rel, 'CI', .95, ...
+                'obs', 40, 'nocc', []);
+            testCase.verifyEqual(projected.tables.coefficients.Dependability(1), ...
+                round(summ.strata(1).coef(1).D(2), 3));
+            testCase.verifyNotEqual(projected.tables.coefficients.Dependability(1), ...
+                observed.tables.coefficients.Dependability(1), ...
+                'a projection to 40 splits must change the dependability');
+        end
+
+        % ---------- G139: concurrent gamma estimand note ----------
+
+        function testConcurrentGammaNoteNamesCovarianceEvaluationPoint(testCase)
+            % Gamma analysis 19 (concurrent, cut-copula location-scale
+            % difference). The kernel marginalizes the variance terms over the
+            % person residual-SD heterogeneity and, since G150, averages the
+            % copula part of the cross-event residual covariance over the
+            % person location, person scale and other location effects
+            % (psyrat_rel_diffdynrel_gamma_ls calling
+            % psyrat_gamma_copula_rescov_popavg). The note must say what each
+            % term averages over, must call the surface a population average,
+            % and must no longer name the typical person for the surface.
+            psyrat_data = localConcurrentGammaData('ic_diff_dynrel_sserrvar_rescor', true);
+            report = psyrat_report(psyrat_data, 'ngrid', 3);
+            note = report.estimand_note;
+            testCase.verifySubstring(note, ...
+                'observation part averaged over person residual-SD heterogeneity');
+            testCase.verifySubstring(note, 'surface = population average (gamma');
+            testCase.verifySubstring(note, ['copula part averaged over the person ' ...
+                'location effects, the person scale effects and the other location effects']);
+            testCase.verifySubstring(note, ...
+                'plus the mean-surface interaction cross term (a population quantity)');
+            testCase.verifyFalse(contains(note, 'typical person'), ...
+                'the group surface no longer evaluates any term at the typical person');
+            testCase.verifyFalse(contains(note, 'mixed evaluation point'));
+            testCase.verifyFalse(contains(note, ...
+                'surface = population average over person residual-SD heterogeneity'), ...
+                'the nonconcurrent wording must not be reused for this design');
+            % per-participant clause: analysis 19 evaluates the covariance at
+            % each participant's own expected means and own residual SD
+            % (psyrat_ssrel_diffdynrel_rescor_gamma_ls: mu_ss and er_ss)
+            testCase.verifySubstring(note, ...
+                'per-participant table = conditional on each person''s own log residual SD');
+            testCase.verifySubstring(note, ...
+                'copula part at each person''s own expected means and own residual SD');
+
+            % The dynamic viewer writes the same note from its own copy of
+            % the text. Tie the two copies: the report's note must appear,
+            % character for character once line continuations are joined,
+            % in the viewer source. LIMITS: the check runs one way (viewer
+            % text that continued past the report's would still pass), and it
+            % runs on this one-facet fixture (analysis 19) only.
+            vsrc = fileread(fullfile(testCase.projectRoot(), 'subroutines', ...
+                'guis', 'psyrat_startview_dynrel.m'));
+            vflat = regexprep(vsrc, '''\.\.\.\s*''', '');
+            vflat = strrep(vflat, '''''', '''');
+            parts = strsplit(note, '; per-participant table = ');
+            testCase.assertNumElements(parts, 2);
+            testCase.verifySubstring(vflat, parts{1}, ...
+                'the viewer''s surface note differs from the report''s');
+            testCase.verifySubstring(vflat, ['per-participant table = ' parts{2}], ...
+                'the viewer''s per-participant note differs from the report''s');
+        end
+
+        function testNonconcurrentGammaNoteIsUnchanged(testCase)
+            % Control: the nonconcurrent gamma location-scale difference design
+            % (analysis 13) shares the label branch but carries no copula and no
+            % residual covariance, so its existing wording is correct and must
+            % stay byte-identical.
+            psyrat_data = localConcurrentGammaData('ic_diff_dynrel_sserrvar', false);
+            report = psyrat_report(psyrat_data, 'ngrid', 3);
+            testCase.verifyEqual(report.estimand_note, ...
+                ['Estimand: surface = population average over person ' ...
+                'residual-SD heterogeneity (gamma location-scale); ' ...
+                'per-participant table = conditional on each person''s own ' ...
+                'log residual SD']);
+        end
+
     end
 
     methods (Access = private)
@@ -1221,6 +1806,85 @@ classdef TestHeadlessReport < PsyRATTestBase
         end
     end
 
+end
+
+function msg = localErrorMessage(fn)
+%Run fn and return the message of the error it raises ('' if none).
+msg = '';
+try
+    fn();
+catch ME
+    msg = ME.message;
+end
+end
+
+function psyrat_data = localConcurrentGammaData(analysis, withCopula)
+%A minimal gamma location-scale two-event dynamic difference result, built here
+%(not in the shared data factory) for the G139 estimand-note tests. The layout
+%follows the analysis-19 REL.out the case-19 gamma arm writes, and the draw
+%values follow the synthetic fixture in TestModularCutCopulaReliability, so the
+%quadrature stays well conditioned. withCopula = true adds the per-participant
+%expected means and the cut-copula stage record (analysis 19); false leaves
+%them out (analysis 13, nonconcurrent). Only the routing and the note text are
+%under test here, not the numbers.
+rng(2718, 'twister');
+nd = 12; nsub = 4;
+b = [log(6.1) + 0.02*randn(nd,1), log(5.6) + 0.02*randn(nd,1)];
+b_sigma = [log(1.8) + 0.02*randn(nd,1), log(1.6) + 0.02*randn(nd,1)];
+b_dim = [0.10 + 0.01*randn(nd,1), -0.06 + 0.01*randn(nd,1)];
+b_sigma_dim = [0.05 + 0.01*randn(nd,1), -0.03 + 0.01*randn(nd,1)];
+sd_id = [0.30*ones(nd,1), 0.34*ones(nd,1), 0.20*ones(nd,1), 0.22*ones(nd,1)];
+sd_trl = [0.12*ones(nd,1), 0.14*ones(nd,1)];
+cor_id = repmat(reshape(eye(4),1,4,4), nd, 1, 1);
+cor_id(:,1,2) = 0.45; cor_id(:,2,1) = 0.45;
+cor_i = 0.25*ones(nd,1);
+er_ss1 = log(1.8) + 0.15*repmat(1:nsub, nd, 1)/nsub;
+er_ss2 = log(1.6) + 0.12*repmat(1:nsub, nd, 1)/nsub;
+idtable = table((1:nsub)', (1:nsub)', linspace(-1.2, 1.2, nsub)', ...
+    repmat(9, nsub, 1), repmat(9, nsub, 1), repmat(9, nsub, 1), ...
+    'VariableNames', {'id','id2','z1','trls1','trls2','trls'});
+
+REL = struct();
+REL.analysis = analysis;
+REL.family = 'gamma';
+REL.gammascale = 2;
+REL.ndim = 1;
+REL.dim_names = {'dim1'};
+REL.filename = 'gamma_ls_difference_fixture.psyrat';
+REL.out = struct();
+REL.out.labels = {'none'};
+REL.out.b           = {num2cell(b)};
+REL.out.b_sigma     = {num2cell(b_sigma)};
+REL.out.b_dim       = {num2cell(b_dim)};
+REL.out.b_sigma_dim = {num2cell(b_sigma_dim)};
+REL.out.sd_id       = {num2cell(sd_id)};
+REL.out.sd_trl      = {num2cell(sd_trl)};
+REL.out.cor_id      = {num2cell(cor_id)};
+REL.out.cor_i       = {num2cell(cor_i)};
+REL.out.er_var_ss1  = {num2cell(er_ss1)};
+REL.out.er_var_ss2  = {num2cell(er_ss2)};
+if withCopula
+    REL.out.mu_ss1 = {num2cell(log(6.1) + 0.20*repmat(1:nsub, nd, 1)/nsub)};
+    REL.out.mu_ss2 = {num2cell(log(5.6) + 0.18*repmat(1:nsub, nd, 1)/nsub)};
+    sel = (1:2:nd)';
+    REL.out.copula = {struct( ...
+        'sel', sel, ...
+        'rho_e', 0.30 + (0:numel(sel)-1)' * 0.01, ...
+        'labels', struct( ...
+            'inference_framework', 'modular_cut_two_stage_gamma_margins_gaussian_copula_v1', ...
+            'copula_feedback_to_margins', false, ...
+            'joint_posterior_status', 'not_a_full_joint_bayesian_posterior'))};
+end
+REL.out.ssinfo  = {idtable};
+REL.out.dimz    = {idtable.z1};
+REL.out.ntrials = 9;
+REL.out.elabels = {'e1';'e2'};
+REL.out.glabels = {'none'};
+
+psyrat_data = struct();
+psyrat_data.rel = REL;
+psyrat_data.proc = struct('savename', 'gamma_ls_difference_fixture.psyrat');
+psyrat_data.ver = 'test';
 end
 
 function psyrat_data = localCopulaData(dispersion, extraFlags)
@@ -1277,4 +1941,45 @@ psyrat_data = PsyRATTestDataFactory.makeTRTSSErrRelData();
     'depcutoff', 0.5, ...
     'meascutoff', 2, ...
     'CI', 0.95);
+end
+
+function sizes = localSimulationSizes(testCase,name)
+%The simulation sizes assigned in the body of one local function of the engine.
+text = fileread(which('psyrat_computevarcomp.m'));
+body = regexp(text,['(?<=\nfunction out = ' name '\().*?(?=\nfunction )'],'match','once');
+testCase.assertNotEmpty(body,name);
+hits = regexp(body,'\n(nsim_p|nsim_i|nsim_o|n_use|M_mc)\s*=\s*(\d+);','tokens');
+sizes = struct();
+for k = 1:numel(hits), sizes.(hits{k}{1}) = str2double(hits{k}{2}); end
+end
+
+function text = localLineAfter(lines,key)
+hit = lines(startsWith(lines,key));
+text = '';
+if ~isempty(hit), text = extractAfter(hit{1},key); end
+end
+
+function data = localStaticGammaData(k)
+%One fit of a static gamma design for each of the four dispersion texts: log-nu
+%(analysis 6), location-scale analyses 9, 7 and 6.
+draws = @(c) repmat([.30;.35],1,c);
+ls = @(c) struct('s_sd',draws(c),'rho_ps',draws(c),'disp_factor',1+draws(c),'is_ls',true);
+switch k
+    case 1
+        disp = struct('s_v',draws(1),'rho_pv',draws(1),'disp_factor',1+draws(1));
+        out = struct('gamma_disp',disp,'labels',{{'err_;_groupA'}});
+        analysis = 'ic_sserrvar';
+    case 2
+        disp = ls(4); disp.is_dod = true;
+        out = struct('gamma_disp',disp,'glabels',{{'groupA'}});
+        analysis = 'ic_dodiff';
+    case 3
+        disp = ls(2); disp.is_diff = true;
+        out = struct('gamma_disp',disp,'glabels',{{'groupA'}});
+        analysis = 'ic_diff';
+    case 4
+        out = struct('gamma_disp',ls(1),'labels',{{'err_;_groupA'}});
+        analysis = 'ic_sserrvar';
+end
+data = struct('rel',struct('family','gamma','analysis',analysis,'out',out));
 end

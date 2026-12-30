@@ -1,5 +1,76 @@
-function idtable = psyrat_ssrel_diff(varargin)
+function [idtable,adm_all] = psyrat_ssrel_diff(varargin)
 %Calculate subject-level difference-score reliability summaries.
+%
+%idtable = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,...
+%  'er_var',b_sigma,'idtable',idtable,'CI',.95,'est','dep')
+%
+%One row of idtable is one participant. For each row the function calls
+%psyrat_diffrel at that participant's own trial counts and, when the three
+%subject-level inputs are given, at that participant's own residual terms.
+%Inputs are name-value pairs; the names are matched without regard to case.
+%
+%ARGUMENT CONTRACT. The inputs sit on THREE different scales, and two names
+%say "var" for a quantity that is not a variance:
+%
+%  (co)variances       bp, bt, wp_cov, wp_cov_ss   used as passed
+%  log residual SDs    er_var, er_var_ss1, er_var_ss2   exp() and squared here
+%  counts              idtable.trls, trls1, trls2
+%
+%Required Inputs
+% bp - between-person (co)variance draws, draws-by-2-by-2 (id_varcov):
+%  (:,1,1) and (:,2,2) are the variances of events 1 and 2, (:,2,1) is their
+%  covariance. Variances, not SDs.
+% bt - between-trial (co)variance draws, same layout (trl_varcov).
+% er_var - LOG residual SD draws, draws-by-2, one column per event
+%  (b_sigma). Not a variance despite the name: exponentiated and squared
+%  internally, as in psyrat_diffrel.
+% idtable - table with one row per participant. Must contain trls. trls1 and
+%  trls2 (trials retained for events 1 and 2) are used when present and
+%  otherwise both default to trls. A count below 1 is treated as 1. The
+%  column id2 (the participant's column index in the subject-level inputs)
+%  is needed only for the subject-level inputs below.
+% CI - size of the credible interval in decimal format: .95 = 95%
+%
+%Optional Inputs
+% wp_cov - within-person (residual) covariance between the two events, a
+%  scalar or one value per draw. Pass the covariance itself, NOT twice it:
+%  the factor of 2 is applied internally. Default: 0 (non-concurrent
+%  events).
+% er_var_ss1, er_var_ss2 - subject-level LOG residual SD draws for events 1
+%  and 2, draws-by-participants. Each column is that participant's log
+%  residual SD itself, not an offset from the population value (psyrat_ssrel
+%  takes an offset in wp_ss; this function does not).
+% wp_cov_ss - subject-level residual covariance draws,
+%  draws-by-participants. A covariance; the factor of 2 is applied
+%  internally.
+%  The three subject-level inputs are used only when ALL three are supplied
+%  and idtable has an id2 column. Otherwise every row uses er_var and
+%  wp_cov. When they are in use, a row whose id2 lies outside 1..number of
+%  columns of all three (a non-integer inside the range is rounded) keeps
+%  er_var and wp_cov for that row, with no message.
+% est - 'dep' (dependability, absolute error; default) or 'gen'
+%  (generalizability, relative error). Pass it in lower case.
+%
+%Outputs
+% idtable - the input table with these columns added, one value per row:
+%  rel_ll/pt/ul - difference-score coefficient of the type named by est
+%  dep_ll/pt/ul - copies of rel_ll/pt/ul, kept for the plotting and table
+%   functions (they hold the generalizability coefficient when est = 'gen')
+%  icc_ll/pt/ul - ICC from psyrat_diffrel
+%  sem_ll/pt/ul - standard error of measurement, from the error variance of
+%   the type named by est. The SEM of a draw whose error variance is
+%   negative is NaN, not 0 (see the comment at the SEM computation below).
+%   sem_pt is then NaN, because it is the mean over all draws; sem_ll and
+%   sem_ul are quantiles over the defined draws.
+%  bp_var - posterior mean of the between-person variance of the difference
+%  ss_errvar - posterior mean of the RELATIVE error variance at this row's
+%   trial counts, whatever est is
+%  pop_errvar - posterior mean of the two events' residual variances
+%   averaged (the same value on every row). When the subject-level inputs
+%   are in use it is the mean over every column of er_var_ss1 and er_var_ss2.
+% adm_all - optional: the records behind the warning on negative variances, one
+%  per participant (psyrat_admissibility). A caller that asks for one
+%  participant at a time silences the warning and reports them together.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -115,6 +186,7 @@ end
 %Per-participant trial counts are essentially never equal between two
 %conditions, so this path is the most exposed one in the toolbox.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for r = 1:height(idtable)
@@ -190,7 +262,7 @@ for r = 1:height(idtable)
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 %aliases for compatibility with existing plotting/table functions

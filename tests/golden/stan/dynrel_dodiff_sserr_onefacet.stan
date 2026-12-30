@@ -44,7 +44,7 @@ for (n in 1:NOBS) {
 }
 sigma = exp(sigma);
 // priors including all constants
-target += normal_lpdf(b | 0,5);
+target += normal_lpdf(b | 0,100);
 target += student_t_lpdf(b_sigma | 3, 0, 10);
 target += student_t_lpdf(sd_id[1:4] | 3, 0, 10)
 - 4 * student_t_lccdf(0 | 3, 0, 10);

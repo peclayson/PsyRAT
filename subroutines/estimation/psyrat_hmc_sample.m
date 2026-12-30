@@ -72,6 +72,8 @@ end
 D = numel(start);
 percnt = zeros(nsampling,D,nchains);   % per-chain draws for R-hat
 accratios = zeros(1,nchains);
+rngstate = rng;
+restorerng = onCleanup(@() rng(rngstate)); %#ok<NASGU> the caller's stream (G4)
 for c = 1:nchains
     rng(double(seed)+c-1,'twister');
     %a small random jitter of the start point decorrelates the chains so

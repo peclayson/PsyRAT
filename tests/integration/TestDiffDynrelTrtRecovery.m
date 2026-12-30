@@ -82,6 +82,7 @@ classdef TestDiffDynrelTrtRecovery < PsyRATTestBase
 
             rel = localRunDiffDynrelTrt(testCase, T, 'diffdyntrtrecov');
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel_trt');
+            psyrat_assume_converged(testCase, rel, 'diff dynrel trt');
 
             idvc  = cell2mat(rel.out.id_varcov{1});
             tidvc = cell2mat(rel.out.tid_varcov{1});

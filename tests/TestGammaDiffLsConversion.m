@@ -266,7 +266,7 @@ classdef TestGammaDiffLsConversion < matlab.unittest.TestCase
             % reference, so it tests the assembled contract rather than restating
             % the formula.
             %
-            % Structurally zero, not merely assumed: correlating the two events'
+            % Zero by the ruling of 2026-11-09 (S14): correlating the two events'
             % person SCALE effects correlates the residual VARIANCES, not the
             % residuals, since E[e1*e2] = E[E[e1|p]*E[e2|p]] = 0. The inputs below
             % therefore use CORRELATED per-subject residual variances with

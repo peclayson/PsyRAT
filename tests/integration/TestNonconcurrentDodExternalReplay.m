@@ -20,8 +20,8 @@ classdef TestNonconcurrentDodExternalReplay < PsyRATTestBase
     %
     % It validates the ONE-FACET path only: the bundle's two-facet runs are
     % synthetic-occasion development artifacts (publishable = FALSE), so
-    % analysis 29's external grounding is the frozen two-facet fixture lane
-    % plus live CmdStan recovery.
+    % analysis 29's external grounding is the frozen two-facet fixture lane.
+    % Its live recovery test runs only when asked.
     %
     % THE RECORDED TRAPS, and where each is handled:
     %  (1) mu_offset / log_sigma_offset are DATA-DERIVED centres; the fitted
@@ -35,6 +35,12 @@ classdef TestNonconcurrentDodExternalReplay < PsyRATTestBase
     %      count rule only. The reference summary also carries exact-shared
     %      (*_exact_shared) rows; those quantities are deliberately not
     %      compared.
+    %
+    % THE ERROR COVARIANCE. The reference keeps the covariance that the log link
+    % adds between the error terms of two events. PsyRAT sets it to zero, because
+    % the events were not measured together (owner ruling, 2026-11-09).
+    % localAddErrorCovariance puts the term back into PsyRAT's error variances,
+    % so that everything else is still compared with the reference.
     %
     % SUMMARY CONVENTIONS. Point estimates are means over draws and match
     % the reference's `mean` column sharply (the comparisons that matter).
@@ -78,6 +84,7 @@ classdef TestNonconcurrentDodExternalReplay < PsyRATTestBase
             data = localLoadRun(run);
             args = localStageThreeArgs(data);
             [~, dl] = psyrat_ssrel_dodiffdynrel_gamma_ls(args{:});
+            dl = localAddErrorCovariance(dl, args);
 
             % Comparison map: drawlevel field (or per-cell slice) against the
             % reference summary quantity, per design. Means sharp; intervals
@@ -133,6 +140,51 @@ end
 
 % ---------------------------------------------------------------------------
 
+function dl = localAddErrorCovariance(dl, args)
+%Add 2*sum(w_a*w_b*cov_ab/h_ab) over the six pairs to the error variances, with
+%cov_ab from the converter that analysis 19 uses and h_ab the harmonic mean of
+%the two trial counts, and form the coefficients again.
+in = struct();
+for k = 1:2:numel(args), in.(args{k}) = args{k + 1}; end
+w = [1 -1 -1 1];
+nd = size(in.b, 1);
+one = zeros(size(dl.u)); actual = one; standard = one;
+for p = 1:height(in.idtable)
+    z = in.idtable.z1(p);
+    if in.ndim == 2
+        z = [z; in.idtable.z2(p); z * in.idtable.z2(p)]; %#ok<AGROW>
+    end
+    n = in.idtable{p, {'trls1', 'trls2', 'trls3', 'trls4'}};
+    for a = 1:3
+        for b = (a + 1):4
+            mu = @(q) in.b(:, q) + reshape(in.b_dim(:, q, :), nd, []) * z;
+            cv = psyrat_gamma_crosscov_rescor(mu(a), in.sd_id(:, a), in.sd_trl(:, a), ...
+                mu(b), in.sd_id(:, b), in.sd_trl(:, b), ...
+                in.cor_id(:, a, b), in.cor_trl(:, a, b), 0);
+            term = 2 * w(a) * w(b) * cv.cov_pi_e_obs;
+            one(:, p) = one(:, p) + term;
+            actual(:, p) = actual(:, p) + term * (1/n(a) + 1/n(b)) / 2;
+            standard(:, p) = standard(:, p) + ...
+                term * (1/in.nprime(a) + 1/in.nprime(b)) / 2;
+        end
+    end
+end
+%the ICCs are formed from the variances of single trials, which are not stored
+single = dl.u ./ dl.iccg;
+total = dl.u ./ dl.iccd;
+dl.iccg = dl.u ./ (single + one);
+dl.iccd = dl.u ./ (total + one);
+dl.rel = dl.rel + actual;
+dl.abs_ = dl.abs_ + actual;
+dl.rel_std = dl.rel_std + standard;
+dl.abs_std = dl.abs_std + standard;
+keep = @(new, old) new + 0 * old;   %a draw without a coefficient stays without one
+dl.G = keep(dl.u ./ (dl.u + dl.rel), dl.G);
+dl.D = keep(dl.u ./ (dl.u + dl.abs_), dl.D);
+dl.G_std = keep(dl.u ./ (dl.u + dl.rel_std), dl.G_std);
+dl.D_std = keep(dl.u ./ (dl.u + dl.abs_std), dl.D_std);
+end
+
 function localCompare(testCase, data, design, quantity, drawmat, meanTol, ciTol, P)
 %DRAWMAT is ndraws x P in p_index order. The reference summary is long format
 %keyed by (ID, design, quantity) with mean/q025/q975 columns.
@@ -144,6 +196,11 @@ testCase.assertEqual(height(ref), P, sprintf( ...
 %order reference rows by p_index so column p of drawmat pairs with row p
 ref = sortrows(ref, 'p_index');
 got_mean = mean(drawmat, 1, 'omitnan')';
+%max() skips NaN, so a partly NaN mean or limit would pass the checks below.
+%Require finite values first.
+testCase.verifyTrue(all(isfinite(got_mean)) && all(isfinite(ref.mean)), ...
+  sprintf('%s (%s): a posterior mean or reference mean is not finite.', ...
+  quantity, design));
 scale = max(1, abs(ref.mean));
 testCase.verifyLessThanOrEqual(max(abs(got_mean - ref.mean) ./ scale), ...
     meanTol, sprintf(['%s (%s): posterior means diverge from the ', ...
@@ -151,6 +208,8 @@ testCase.verifyLessThanOrEqual(max(abs(got_mean - ref.mean) ./ scale), ...
 if isfinite(ciTol)
     got_lo = quantile(drawmat, 0.025, 1)';
     got_hi = quantile(drawmat, 0.975, 1)';
+    testCase.verifyTrue(all(isfinite([got_lo(:); got_hi(:); ref.q025(:); ref.q975(:)])), ...
+        sprintf('%s (%s): an interval limit is not finite.', quantity, design));
     testCase.verifyLessThanOrEqual(max(abs(got_lo - ref.q025)), ciTol, ...
         sprintf('%s (%s): q025 beyond the quantile-method ceiling.', ...
         quantity, design));

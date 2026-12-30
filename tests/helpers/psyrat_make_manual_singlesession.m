@@ -51,8 +51,7 @@ function [T, P] = psyrat_make_manual_singlesession(outfile, seed)
 %     mean zero, per-event SDs sigma_p (below), and a common correlation of
 %     r = 0.75 between every pair of events. The correlation matters: the
 %     two-event difference tutorial teaches that difference scores lose the
-%     variance the two events share, and 0.75 is a realistic value for
-%     correct/error ERN person effects.
+%     variance the two events share. 0.75 is an assumed high value.
 %   * trial(g, e, :): a TRIAL MAIN EFFECT, SD sigma_i = 1.0, drawn once per
 %     group x event cell over the cell's trial indices and shared by every
 %     participant at the same index (persons crossed with trials). It is what

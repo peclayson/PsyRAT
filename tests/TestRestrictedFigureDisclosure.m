@@ -281,7 +281,7 @@ classdef TestRestrictedFigureDisclosure < PsyRATTestBase
                 testCase.verifyEqual(LS27FigureFixture.textOf(cap2), capText);
             end
             ud = get(fh2, 'UserData');
-            testCase.verifyTrue(isstruct(ud) && isfield(ud, 'summary') && isequal(ud.summary, summ), ...
+            testCase.verifyTrue(isstruct(ud) && isfield(ud, 'summary') && isequaln(ud.summary, summ), ...
                 'reopened FIG: the stored summary must be unchanged');
 
             fig = LS27FigureFixture.subjectPlot(LS27FigureFixture.trt25Summary('ls'), 'icc');
@@ -448,8 +448,10 @@ classdef TestRestrictedFigureDisclosure < PsyRATTestBase
             %(axes plus title and axis labels), no other annotation, no
             %visible uicontrol and no colorbar with its tick labels. drawnow
             %first, so the colorbars MATLAB places during layout are where a
-            %saved figure shows them.
+            %saved figure shows them. settle, because a fresh window can report
+            %a wrong height for a moment (G155).
             drawnow;
+            LS27FigureFixture.settle();
             h = LS27FigureFixture.disclosure(fig);
             testCase.verifyNumElements(h, 1, [what ': no disclosure to place']);
             if numel(h) ~= 1; return; end
@@ -488,7 +490,8 @@ classdef TestRestrictedFigureDisclosure < PsyRATTestBase
 
         function verifyKeepsTwinGeometry(testCase, fr, ft, what)
             %Review N3. FR is a Restricted figure and FT its silent twin. After
-            %both are laid out (drawnow, so the colorbars have been placed),
+            %both are laid out (drawnow, so the colorbars have been placed) and
+            %their windows have settled (G155),
             %measured in pixels from each figure's lower-left corner: FR is as
             %wide as FT and taller by exactly the band holding the disclosure
             %(the note starts at least CLEAR_PX above FT's height, ends at
@@ -497,6 +500,7 @@ classdef TestRestrictedFigureDisclosure < PsyRATTestBase
             %existing caption and button of FR sits at the box of its twin,
             %matched in creation order, within GEOM_TOL_PX.
             drawnow;
+            LS27FigureFixture.settle();
             tol = LS27FigureFixture.GEOM_TOL_PX;
             pad = LS27FigureFixture.CLEAR_PX;
             testCase.verifyEmpty(LS27FigureFixture.disclosure(ft), [what ': the twin must be silent']);

@@ -7,9 +7,10 @@ classdef TestDiffDynrelTrtReliability < PsyRATTestBase
     % psyrat_diffrel_trt, every component a gain-minus-loss contrast variance,
     % with the per-event residual sigma_e,event(z) = exp(b_sigma[event] +
     % b_sigma_dim[event].z)) for all three reltypes, using single-draw inputs so
-    % the credible interval collapses to the point estimate. Events are balanced
-    % (obs1=obs2, nocc1=nocc2), so the D-study harmonic means reduce to the per-
-    % facet contrast variance divided by the per-facet n'. The live known-truth
+    % the credible interval collapses to the point estimate. In most tests the
+    % events are balanced (obs1=obs2, nocc1=nocc2), so the D-study harmonic means
+    % reduce to the per-facet contrast variance divided by the per-facet n'. The
+    % tests on G214 give each event a trial count of its own. The live known-truth
     % recovery is a separate slow test (TestDiffDynrelTrtRecovery).
 
     methods (Test)
@@ -114,6 +115,112 @@ classdef TestDiffDynrelTrtReliability < PsyRATTestBase
             testCase.verifyError(@() localCalc(p, 1, 0, [], 4), 'varargin:reltype');
         end
 
+        % ---- one trial count for each event (G214) --------------------------
+
+        function testAPairOfTrialCountsByHand(testCase)
+            % Only persons (difference variance 4) and residuals (variance 25 in
+            % each event) differ from zero, one occasion: G = 4/(4 + 25/n1 + 25/n2).
+            p = localPars(); none = localBlock(0, 0, 0);
+            p.idvc = localBlock(4, 0, 0); p.trvc = none; p.ocvc = none;
+            p.tidvc = none; p.oidvc = none; p.tovc = none;
+            p.ls1 = log(5); p.ls2 = log(5); p.nocc = 1;
+            p.nt = [10 40]; unequal = localCalc(p, 1, 0, [], 3);
+            p.nt = [25 25]; equal = localCalc(p, 1, 0, [], 3);
+            p.nt = 25;      single = localCalc(p, 1, 0, [], 3);
+            testCase.verifyEqual(unequal.G.pt, 4/(4 + 25/10 + 25/40), 'AbsTol', 1e-12);
+            testCase.verifyEqual(unequal.obs, [10 40]);
+            testCase.verifyEqual(equal.G.pt, 2/3, 'AbsTol', 1e-12);
+            testCase.verifyEqual(single.G.pt, equal.G.pt, 'AbsTol', 1e-12);
+            testCase.verifyEqual(single.obs, 25);
+            % Person by trial variances of 8 and 8 with covariance 4 add, at 10 and
+            % 40 trials, 8/10 + 8/40 - 2*4/16 = .5: PsyRAT divides the covariance by
+            % the harmonic mean of the two counts, here 16.
+            p.nt = [10 40]; p.tidvc = localBlock(8, 8, 4);
+            testCase.verifyEqual(localCalc(p, 1, 0, [], 3).G.pt, 4/(4 + .5 + 3.125), 'AbsTol', 1e-12);
+        end
+
+        function testAPairMatchesTheClosedForm(testCase)
+            % All variance components, all three coefficients, 6 and 14 trials.
+            p = localPars(); p.nt = [6 14]; z1 = [-1 0 1];
+            for rt = 1:3
+                out = localCalc(p, 1, z1, [], rt);
+                for a = 1:numel(z1)
+                    [wp1, wp2] = localResid(p, z1(a), []);
+                    testCase.verifyEqual(out.G.pt(a), ...
+                        localClosed(rt, 'gen', p, wp1, wp2), 'AbsTol', 1e-10);
+                    testCase.verifyEqual(out.D.pt(a), ...
+                        localClosed(rt, 'dep', p, wp1, wp2), 'AbsTol', 1e-10);
+                end
+            end
+        end
+
+        function testRefusesOtherTrialCounts(testCase)
+            p = localPars();
+            for bad = {[10 20 30], [10 0], [10 NaN], 0, []}
+                p.nt = bad{1};
+                testCase.verifyError(@() localCalc(p, 1, 0, [], 3), 'varargin:obs');
+            end
+            % With a residual correlation the events are paired trial by trial.
+            ba = localBlockArgs(p);
+            paired = @(obs) psyrat_rel_diffdynrel_trt(ba{:}, ...
+                'b_sigma', [p.ls1 p.ls2], 'b_sigma_dim', [p.bg p.bl], 'ndim', 1, ...
+                'z1', 0, 'obs', obs, 'reltype', 3, 'CI', .95, 'rescor', .3);
+            testCase.verifyError(@() paired([10 20]), 'varargin:obsrescor');
+            testCase.verifyError(@() paired([10 10]), 'varargin:obsrescor');
+            testCase.verifyEqual(paired(10).obs, 10);
+        end
+
+        function testSummaryUsesTheStoredPair(testCase)
+            % Analysis 15 by default, with a count typed by the user, and with a
+            % typed pair. The typed single count applies to both events.
+            p = localPars(); REL = localFabricateRel(p, 1);
+            REL.out.ntrials = 10; REL.out.ntrials_ev = [6; 14];
+            testCase.verifySurface(REL, {}, p, [6 14], [6 14], 10);
+            testCase.verifySurface(REL, {'obs', 9}, p, [9 9], [], 9);
+            testCase.verifySurface(REL, {'obs', [20 5]}, p, [20 5], [20 5], 13);
+        end
+
+        function testAResultWithoutThePairSaysSo(testCase)
+            % A fit saved before this change keeps its numbers and shows a notice.
+            p = localPars(); p.nocc = 1; REL = localFabricateRel(p, 1);
+            S = testCase.verifyWarning(@() psyrat_dynrel_summary(REL, ...
+                'reltype', 3), 'dynrel:noPerEventCounts');
+            testCase.verifyEmpty(S.strata.obs_ev);
+            testCase.verifyEqual(S.strata.obs, p.nt);
+            testCase.verifyWarningFree(@() psyrat_dynrel_summary(REL, ...
+                'reltype', 3, 'obs', 8));
+        end
+
+        function testTheFigureNamesBothCountsAndTheVisits(testCase)
+            p = localPars(); REL = localFabricateRel(p, 1);
+            REL.out.ntrials_ev = [6; 14];
+            S = psyrat_dynrel_summary(REL, 'reltype', 3, 'nocc', 2);
+            f = psyrat_dynrelplot(S);
+            testCase.addTeardown(@() close(f(isvalid(f))));
+            shown = findall(f, '-property', 'String');
+            text = strjoin(string(arrayfun(@(h) strjoin(string(h.String)), shown, ...
+                'UniformOutput', false)));
+            testCase.verifySubstring(char(text), 'n''=6/14, occ=2');
+        end
+
+        function testTheEngineStoresThePair(testCase)
+            % Source pin on wiring that only a fit reaches: analyses 15 and 16
+            % take the pair for the Gaussian family from the function that serves
+            % analyses 12 and 13, with one count per participant and visit.
+            file = fullfile(testCase.projectRoot(), 'subroutines', 'estimation', ...
+                'psyrat_computevarcomp.m');
+            code = regexprep(fileread(file), '%[^\n]*', '');
+            for c = [15 16]
+                block = extractBetween(code, sprintf('\n    case %d ', c), ...
+                    sprintf('\n    case %d ', c + 1));
+                testCase.assertNumElements(block, 1);
+                testCase.verifyEqual(count(block{1}, ...
+                    'nev_group = psyrat_diff_event_counts(darray.data{i}.oid2'), 1);
+                testCase.verifyEqual(count(block{1}, ...
+                    'REL.out.ntrials_ev(:,end+1) = nev_group;'), 1);
+            end
+        end
+
         % ---- summary isdifftrt branch (end to end, fabricated REL) ----------
 
         function testSummaryTrtDiffSurfaceMatchesClosedForm(testCase)
@@ -155,6 +262,23 @@ classdef TestDiffDynrelTrtReliability < PsyRATTestBase
             testCase.verifyTrue(any(strcmp(vc.symbol, 'sigma^2_o_delta')));
         end
 
+    end
+
+    methods
+        function verifySurface(testCase, REL, options, p, counts, pair, single)
+            % The surface at the given counts, and the counts the summary reports.
+            S = psyrat_dynrel_summary(REL, 'reltype', 3, 'ngrid', 5, options{:});
+            st = S.strata; p.nt = counts; p.nocc = 1;
+            testCase.verifyEqual(st.obs_ev, pair);
+            testCase.verifyEqual(st.obs, single);
+            for a = 1:numel(st.z1)
+                [wp1, wp2] = localResid(p, st.z1(a), []);
+                testCase.verifyEqual(st.G.pt(a), ...
+                    localClosed(3, 'gen', p, wp1, wp2), 'AbsTol', 1e-10);
+                testCase.verifyEqual(st.D.pt(a), ...
+                    localClosed(3, 'dep', p, wp1, wp2), 'AbsTol', 1e-10);
+            end
+        end
     end
 end
 
@@ -215,30 +339,26 @@ out = psyrat_rel_diffdynrel_trt(args{:});
 end
 
 function rel = localClosed(reltype, est, p, wp1, wp2)
-% Closed-form two-facet gain-minus-loss coefficient, mirroring psyrat_diffrel_trt
-% for balanced events (obs1=obs2=nt, nocc1=nocc2=no -> harmonic means = nt/no).
-% Every component is the gain-minus-loss contrast variance / per-facet n'.
+% Closed-form two-facet gain-minus-loss coefficient, mirroring psyrat_diffrel_trt.
+% Each block is divided event by event; its covariance by the harmonic mean of the
+% two trial counts. With one count this is the contrast variance / n'.
+nt = p.nt; if isscalar(nt); nt = [nt nt]; end
+no = p.nocc; hm = 2/(1/nt(1) + 1/nt(2));
+over = @(M) M(1,1,1)/nt(1) + M(1,2,2)/nt(2) - 2*M(1,2,1)/hm;
 bp  = localDelta(p.idvc);
-bpi = localDelta(p.tidvc);   % person x trial
-bpo = localDelta(p.oidvc);   % person x occasion
-bt  = localDelta(p.trvc);    % trial
-bo  = localDelta(p.ocvc);    % occasion
-boi = localDelta(p.tovc);    % trial x occasion
-bpoi = wp1 + wp2;            % residual difference variance (er_cov = 0)
-nt = p.nt; no = p.nocc;
+bpi = over(p.tidvc);                 % person x trial
+bpo = localDelta(p.oidvc)/no;        % person x occasion
+bt  = over(p.trvc);                  % trial
+bo  = localDelta(p.ocvc)/no;         % occasion
+boi = over(p.tovc)/no;               % trial x occasion
+res = (wp1/nt(1) + wp2/nt(2))/no;    % residual (er_cov = 0)
 switch reltype
     case 1 % equivalence (occasion fixed)
-        uni = bp + bpo/no;
-        rel_err = bpi/nt + bpoi/(nt*no);
-        abs_err = rel_err + bt/nt + boi/(nt*no);
+        uni = bp + bpo; rel_err = bpi + res; abs_err = rel_err + bt + boi;
     case 2 % stability (trial fixed)
-        uni = bp + bpi/nt;
-        rel_err = bpo/no + bpoi/(nt*no);
-        abs_err = rel_err + bo/no + boi/(nt*no);
+        uni = bp + bpi; rel_err = bpo + res; abs_err = rel_err + bo + boi;
     case 3 % equivalence and stability (both random)
-        uni = bp;
-        rel_err = bpi/nt + bpo/no + bpoi/(nt*no);
-        abs_err = rel_err + bt/nt + bo/no + boi/(nt*no);
+        uni = bp; rel_err = bpi + bpo + res; abs_err = rel_err + bt + bo + boi;
 end
 switch est
     case 'gen'; rel = uni / (uni + rel_err);

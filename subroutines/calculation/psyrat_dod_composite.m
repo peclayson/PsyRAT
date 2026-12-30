@@ -33,15 +33,15 @@ function comp = psyrat_dod_composite(varargin)
 % serves the STATIC DoD design (analysis 9): its residual channel is
 % diagonal-only (er_var * (c.^2./obs)), and its admissibility commentary is
 % load-bearing precisely BECAUSE that channel carries no signed off-diagonals.
-% The dynamic nonconcurrent designs need a residual channel with signed
-% off-diagonals (the mean-surface person-by-trial cross terms survive even
-% though the six OBSERVATION-level residual covariances are fixed to zero), so
-% the shipped kernel cannot be reused without rewriting its audited
-% reachability arguments. This kernel is pinned AGAINST it instead: on the
-% shared subspace (harmonic rule, a covariance matrix with the static kernel's
-% structure) the two must agree to 1e-12, and TestGammaDodDynrelLsConversion
-% asserts exactly that. Same construction as PSYRAT_GAMMA_CROSSCOV_RESCOR
-% versus PSYRAT_GAMMA_CROSSCOV: never move shipped numbers.
+% The two-facet dynamic nonconcurrent design needs relative-error terms with
+% signed off-diagonals (person x trial and person x occasion; the error
+% covariances themselves are zero), so the shipped kernel cannot be reused
+% without rewriting its audited reachability arguments. This kernel is pinned
+% AGAINST it instead: on the shared subspace (harmonic rule, a covariance
+% matrix with the static kernel's structure) the two must agree to 1e-12, and
+% TestGammaDodDynrelLsConversion asserts exactly that. Same construction as
+% PSYRAT_GAMMA_CROSSCOV_RESCOR versus PSYRAT_GAMMA_CROSSCOV: never move shipped
+% numbers.
 %
 % THE FLAGGING CONVENTION (reference: reliability.R, composite_component and
 % scaled_composite_component; provenance in tests/baselines/nonconcurrent_dod).

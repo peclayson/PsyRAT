@@ -4,8 +4,8 @@ classdef TestStansummaryCsvParse < matlab.unittest.TestCase
     %
     % The text parser inside psyrat_storeconv read the third-from-last token of
     % each printed row as n_eff and the last as R-hat, at the two significant
-    % figures print(fit) requests. That token is N_Eff on CmdStan < 2.33 and
-    % ESS_tail on >= 2.33 (the tested 2.38 layout ends
+    % figures print(fit) requests. That token is N_Eff on CmdStan < 2.36 and
+    % ESS_tail on >= 2.36 (the tested 2.38 layout ends
     % "ESS_bulk ESS_tail ESS_bulk/s R_hat"), so the stored n_eff silently
     % changed meaning with the CmdStan version and bulk ESS was lost.
     % psyrat_parse_stansummary_csv reads the CSV that
@@ -13,7 +13,7 @@ classdef TestStansummaryCsvParse < matlab.unittest.TestCase
     % min(ESS_bulk, ESS_tail) as the gate's n_eff and keeps bulk ESS, tail ESS
     % and MCSE beside it. The modern fixture below is copied from a real
     % stansummary 2.39.0 run on tests/integration/cmdstan_artifacts/output-1.csv
-    % (--sig_figs=8); the legacy fixture is the pre-2.33 column set.
+    % (--sig_figs=8); the legacy fixture is the pre-2.36 column set.
 
     methods (Test)
 

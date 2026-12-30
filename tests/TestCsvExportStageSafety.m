@@ -9,7 +9,8 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
     %  - the final move failing by status 0 and by an exception;
     %  - a temporary file that cannot be removed after a failure;
     %  - a folder created with the target's name between open and commit;
-    %  - a target named like a temporary file, in either letter case.
+    %  - a target named like a temporary file, in either letter case;
+    %  - a new temporary name for every save, whatever the folder holds (G168).
     %
     %SEAMS (G107ExportFixtures). installIoFaults puts recording fclose,
     %ferror, movefile and delete doubles first on the path. Each forwards to
@@ -50,6 +51,7 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
     methods (TestMethodTeardown)
         function teardownFolderAndRecorder(testCase)
             delete(findall(groot, 'Type', 'figure'));
+            TempnameDouble.disarm();
             G107ExportFixtures.removeErrordlgRecorder(testCase.DialogDir);
             if isfolder(testCase.TmpDir)
                 rmdir(testCase.TmpDir, 's');
@@ -118,7 +120,7 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
             %second, contradictory dialog (F2). Passes on the phase-5 helper.
             target = fullfile(testCase.TmpDir, 'kept.csv');
             G107ExportFixtures.plant(target, sprintf('PLANTED SENTINEL G109\n'));
-            decoys = G107ExportFixtures.plantStageDecoys(testCase.TmpDir);
+            G107ExportFixtures.plantStageDecoys(testCase.TmpDir);
             tree0 = G107ExportFixtures.folderTree(testCase.TmpDir);
             switch CleanupAfter
                 case 'refusedMove'
@@ -140,9 +142,8 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
             added = setdiff(tree1.paths, tree0.paths);
             testCase.assertNumElements(added, 1, 'exactly one file is left over');
             leftover = added{1};
-            testCase.verifyTrue(~isempty(regexp(leftover, '^psyrat_partial_\d+\.csv$', 'once')) && ...
-                ~any(strcmp(leftover, decoys)), sprintf(['the leftover (%s) is a temporary ' ...
-                'file of this export, not a decoy'], leftover));
+            testCase.verifyEqual(leftover, 'psyrat_partial_4.csv', ...
+                'the leftover is this export''s own temporary file, named after the three decoys');
             if ~isempty(R.io.deleteFailed)
                 [~, n, e] = fileparts(R.io.deleteFailed{1});
                 testCase.verifyEqual([n e], leftover, 'the declined delete was of the leftover file');
@@ -217,7 +218,8 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
             %zero-budget movefile double shows that the file moved onto the
             %target was not the target itself (compared without regard to
             %case).
-            %This pins the target-equality skip in 'open'. Without it the
+            %This pins the target-equality skip in 'open', which is made to ask
+            %for the target's own name first (TempnameDouble). Without it the
             %lower-case target becomes its own temporary file: the move onto
             %itself fails and the cleanup deletes the new file. The
             %upper-case target matters on a volume that ignores letter case
@@ -231,8 +233,11 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
                 sub = fullfile(testCase.TmpDir, sprintf('named_%d', k));
                 mkdir(sub);
                 target = fullfile(sub, names{k});
+                TempnameDouble.arm({'1', '2'});
                 R = localRun(testCase, target, @localNoHook, ...
                     struct('fclose', 0, 'ferror', 0, 'movefile', 0));
+                testCase.assertEmpty(TempnameDouble.left(), ...
+                    [what ': the target''s own name came up first (seam fired)']);
                 testCase.verifyEmpty(R.out.errorText, [what ': the save must not throw']);
                 testCase.verifyEmpty(R.dialogCalls, [what ': no dialog']);
                 testCase.assertNumElements(R.io.movefileSeen, 1, [what ': one finished ' ...
@@ -246,6 +251,23 @@ classdef TestCsvExportStageSafety < PsyRATTestBase
                     'G109 STAGE CONTENT'), [what ': the target holds the content']);
                 testCase.verifyEmpty(R.leaked, [what ': nothing is left open']);
             end
+        end
+
+        function testEverySaveUsesANewTemporaryName(testCase)
+            %Two sessions that save into one folder at the same moment both look
+            %for a free name before either has made its file. While the names were
+            %numbered, both took psyrat_partial_1.csv, and a file could end up
+            %with the lines of both tables in it. Two saves that each find an
+            %empty folder stand in for the two sessions: their names must differ.
+            target = fullfile(testCase.TmpDir, 'kept.csv');
+            names = cell(1, 2);
+            for k = 1:2
+                testCase.assertEmpty(G107ExportFixtures.folderTree(testCase.TmpDir).paths);
+                [fid, names{k}] = psyrat_export_stage('open', target);
+                testCase.assertGreaterThan(fid, 2);
+                psyrat_export_stage('abort', fid, names{k}, target);
+            end
+            testCase.verifyNotEqual(names{1}, names{2});
         end
 
     end

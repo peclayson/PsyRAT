@@ -104,8 +104,9 @@ function [gen,dep] = psyrat_ssrel_diffdynrel_gamma_ls(varargin)
 %         Either difference alone flips the comparison, so per-subject points
 %         legitimately fall on both sides of the curve.
 %
-%     The cross-event half of the mean-surface term (the per-person instance of
-%     S14) stays at ZERO by separate owner decision - the pooling is the
+%     The cross-event half of the mean-surface term belongs to the error
+%     covariance, which is zero in the coefficient when the events are not
+%     measured together (owner ruling, 2026-11-09, S14) - the pooling is the
 %     DIAGONAL only, per event. The two-facet designs 25/27 are structurally
 %     different (person x trial is separately estimable there) and take no
 %     analog of this pooling.
@@ -232,9 +233,10 @@ depRows = cell(nsub,1);
 
 %One warning per table, not one per participant: psyrat_diffrel warns on every
 %call and this loop calls it 2*nsub times with deliberately unequal per-event
-%trial counts. Suppress here and let the caller's surface pass report it.
+%trial counts. Suppress here, collect the records, and report once (G239).
 adm_ws = warning('off','psyrat:negerrvar');
 cleanupWs = onCleanup(@() warning(adm_ws));
+adm_all = [];
 
 for c = 1:nsub
 
@@ -308,18 +310,22 @@ for c = 1:nsub
     row = idtable(c,:);
     row.id2 = 1;
 
-    g = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
+    [g,adm] = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
         'idtable',row,'CI',ciperc,'est','gen',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,'wp_cov_ss',zc,'wp_cov',0);
     d = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
         'idtable',row,'CI',ciperc,'est','dep',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,'wp_cov_ss',zc,'wp_cov',0);
+    adm_all = [adm_all, adm]; %#ok<AGROW> either call records both error variances
 
     g.id2(:) = idtable.id2(c);
     d.id2(:) = idtable.id2(c);
     genRows{c} = g;
     depRows{c} = d;
 end
+
+clear cleanupWs
+psyrat_admissibility_warn(adm_all);
 
 gen = vertcat(genRows{:});
 dep = vertcat(depRows{:});

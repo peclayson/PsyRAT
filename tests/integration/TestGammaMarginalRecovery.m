@@ -67,6 +67,7 @@ classdef TestGammaMarginalRecovery < PsyRATTestBase
 
             % ---- Fit ----
             rel = localRunSingGamma(testCase, dataTbl, 'recov_gamma_marg');
+            psyrat_assume_converged(testCase, rel, 'gamma marginal');
 
             testCase.verifyEqual(rel.analysis, 'ic');
             testCase.verifyEqual(rel.family, 'gamma');

@@ -25,7 +25,7 @@ body:
       options:
         - Release zip (PsyRAT.zip from the Releases page)
         - Clone of this repository
-        - Updated in place by the PsyRAT updater
+        - Installed by the PsyRAT updater (new folder PsyRAT_v...)
         - Other
     validations:
       required: true

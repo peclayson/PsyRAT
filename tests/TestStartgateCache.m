@@ -2,37 +2,12 @@ classdef TestStartgateCache < PsyRATTestBase
     %TESTSTARTGATECACHE The launcher reuses its dependency and release
     %verdicts within one MATLAB session (G91, owner ruling 2026-09-15).
     %
-    % psyrat_start used to spawn `stanc --version` two or three times and ask
-    % the GitHub releases API once on EVERY launch, and it is relaunched from
-    % 23 bare `psyrat_start;` sites (viewer Back buttons, cancelled dialogs,
-    % installer arms). The fix keeps those verdicts in a `persistent` store
-    % inside subroutines/installation/psyrat_startgate_cache.m, keyed by a
-    % cheap fingerprint of what the checks read (toolbox location and
-    % version, the resolved CmdStan home and its stanc file, the MatlabStan
-    % and MatlabProcessManager copies on the path), and the launcher skips
-    % the three expensive calls on a hit.
-    %
-    % Three layers, each RED before the helper existed:
-    %  1. the helper contract, executed headlessly with fake CmdStan roots and
-    %     path shadows (no stanc, no network);
-    %  2. the launcher end to end -- the first tests in the suite to EXECUTE
-    %     psyrat_start -- with counting shadows on the three expensive calls
-    %     (the version check, the minimum-version check, the release check)
-    %     and a no-op psyrat_savepath_safe so no test can write pathdef.m;
-    %  3. source welds on psyrat_start.m, because the wiring (one lookup
-    %     before the version check, one store after the release check, one
-    %     clear in each installer/updater callback) is what the runtime tests
-    %     cannot distinguish from a coincidence.
-    % Every forbid pin is paired with a positive control (an empty file
-    % satisfies a prohibition).
-    %
-    % The leaf functions (psyrat_locate_cmdstan, psyrat_checkversionsofdeps,
-    % psyrat_detect_cmdstan_version, psyrat_require_min_cmdstan,
-    % psyrat_checkgithubreleases, psyrat_updatecheck) must stay stateless:
-    % TestCmdstanDiscovery and TestInstallationAndWorkflowValidation call them
-    % live under changing env/path state in the same process and expect fresh
-    % answers, and the updater and estimation consult them live too. The last
-    % test here pins that.
+    % Each launch verifies live managed CmdStan readiness. The session
+    % store reuses other dependency and release verdicts when the verified
+    % root, compiler stamp, toolbox and active providers are unchanged.
+    % Cache mechanics use explicitly supplied roots at the post-readiness
+    % boundary. The launcher controls count readiness separately and shadow
+    % the release request and saved-path writer to keep the test offline.
 
     properties (Access = private)
         SavedEnv
@@ -58,7 +33,7 @@ classdef TestStartgateCache < PsyRATTestBase
             if exist([testCase.HelperName '.m'], 'file') == 2
                 psyrat_startgate_cache('clear');
             end
-            setappdata(0, testCase.CounterKey, struct('deps', 0, 'release', 0, 'detect', 0, 'minver', 0));
+            setappdata(0, testCase.CounterKey, struct('deps', 0, 'release', 0, 'detect', 0, 'passive', 0, 'ready', 0));
         end
     end
 
@@ -83,8 +58,8 @@ classdef TestStartgateCache < PsyRATTestBase
         % ---------------------------------------------------------------
 
         function testLookupMissesOnAFreshStore(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-fresh');
-            [hit, cached, key, why] = psyrat_startgate_cache('lookup');
+            root = testCase.makeCacheRoot('cmdstan-fresh');
+            [hit, cached, key, why] = psyrat_startgate_cache('lookup',root);
             testCase.verifyFalse(hit, 'an empty store must miss');
             testCase.verifyEmpty(cached);
             testCase.verifyTrue(isstruct(key) && ~isempty(fieldnames(key)), ...
@@ -94,13 +69,13 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function testStoreThenLookupHitsAndIsInspectable(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-hit');
+            root = testCase.makeCacheRoot('cmdstan-hit');
             dv = struct('cmdstan', 1, 'matlabstan', 3, 'matlabprocessmanager', 1);
-            [~, ~, key] = psyrat_startgate_cache('lookup');
+            [~, ~, key] = psyrat_startgate_cache('lookup',root);
             psyrat_startgate_cache('store', key, dv, true, 1, 'current_stable');
 
-            [hit, cached, key2, why] = psyrat_startgate_cache('lookup');
-            testCase.verifyTrue(hit, 'the same machine state must hit');
+            [hit, cached, key2, why] = psyrat_startgate_cache('lookup',root);
+            testCase.assertTrue(hit, 'the same machine state must hit');
             testCase.verifyEqual(cached.depvercheck, dv);
             testCase.verifyTrue(cached.mincmdstan_ok);
             testCase.verifyEqual(cached.psyratvercheck, 1);
@@ -118,44 +93,61 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function testKeyFollowsTheResolvedCmdstanHome(testCase)
-            fakeA = testCase.pointResolverAtFakeRoot('cmdstan-a');
-            testCase.storeAllCurrent();
-            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: same root hits');
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            rootA = fixture.makeRoot(fullfile(fixture.Work,'cmdstan-a'),'ready');
+            rootB = fixture.makeRoot(fullfile(fixture.Work,'cmdstan-b'),'ready');
+            setenv('STAN_HOME',rootA);
+            testCase.assertEqual(psyrat_locate_ready_cmdstan(),rootA);
+            testCase.storeAllCurrent(rootA);
+            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: same resolved root hits');
 
-            fakeB = localMakeFakeCmdstanRootAt(testCase.sandbox(), 'cmdstan-b');
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fakeB);
-            [hit, ~, ~, why] = psyrat_startgate_cache('lookup');
+            setenv('STAN_HOME',rootB);
+            testCase.assertEqual(psyrat_locate_ready_cmdstan(),rootB);
+            [hit, ~, key, why] = psyrat_startgate_cache('lookup');
             testCase.verifyFalse(hit, 'a different resolved CmdStan home must miss');
-            testCase.verifyTrue(contains(why, 'CmdStan location'), ...
-                sprintf('why must name the CmdStan location, got "%s"', why));
+            testCase.assertNotEmpty(key);
+            testCase.verifyEqual(key.cmdstanhome,rootB);
+            testCase.verifyTrue(contains(why,'CmdStan location'));
 
-            %anti-vacuity: the miss is about the root, not a permanent failure
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fakeA);
-            testCase.storeAllCurrent();
+            setenv('STAN_HOME',rootA);
+            testCase.storeAllCurrent(rootA);
             testCase.verifyTrue(psyrat_startgate_cache('lookup'), ...
                 'after a fresh store under root A the lookup must hit again');
         end
 
         function testKeyFollowsTheStancBytes(testCase)
-            fake = testCase.pointResolverAtFakeRoot('cmdstan-stanc');
-            stanc = fullfile(fake, 'bin', 'stanc');
-            localWriteText(stanc, 'stanc');
-            testCase.storeAllCurrent();
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            root = fixture.makeRoot(fullfile(fixture.Work,'cmdstan-stanc'),'ready');
+            setenv('STAN_HOME',root);
+            testCase.assertEqual(psyrat_locate_ready_cmdstan(),root);
+            testCase.storeAllCurrent(root);
             testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: unchanged stanc hits');
 
-            %a different byte length, so the outcome does not depend on the
-            %file system's mtime resolution
-            localWriteText(stanc, 'stanc-rebuilt');
-            [hit, ~, ~, why] = psyrat_startgate_cache('lookup');
+            % A different byte length also invalidates the fingerprint when
+            % exercising the root-bearing cache API in isolation.
+            pin = mstan.cmdstan_release_pin();
+            fixture.write(fullfile(root,pin.stanc),'stanc-rebuilt');
+            [hit, ~, ~, why] = psyrat_startgate_cache('lookup',root);
             testCase.verifyFalse(hit, 'an in-place stanc rebuild must miss');
-            testCase.verifyTrue(contains(why, 'CmdStan compiler'), ...
-                sprintf('why must name the compiler, got "%s"', why));
+            testCase.verifyTrue(contains(why,'CmdStan compiler'));
+
+            probes = fileread(fixture.ProbeLog);
+            [selected,~,~,~,selector,state] = psyrat_locate_ready_cmdstan();
+            testCase.verifyEmpty(selected);
+            testCase.verifyEqual({selector,state},{'STAN_HOME','invalidpin'});
+            testCase.verifyEqual(fileread(fixture.ProbeLog),probes, ...
+                'changed compiler bytes must be refused before execution');
+            [hit, ~, key] = psyrat_startgate_cache('lookup');
+            testCase.verifyFalse(hit);
+            testCase.verifyEmpty(key);
         end
 
         function testKeyFollowsAMatlabStanShadow(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-ms');
-            testCase.storeAllCurrent();
-            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: hits before the shadow');
+            root = testCase.makeCacheRoot('cmdstan-ms');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root), 'control: hits before the shadow');
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.assertTrue(active,detail);
 
             depvers = psyrat_dependentsversions;
             testCase.addShadow({ ...
@@ -163,35 +155,42 @@ classdef TestStartgateCache < PsyRATTestBase
                 'PSYRAT_PATCHLEVEL.txt', {'PsyRAT vendored-bundle stamp', '', ...
                     ['    upstream_version = ' depvers.matlabstan], ...
                     ['    patch_level = ' depvers.matlabstanpatch]}});
-            [hit, ~, ~, why] = psyrat_startgate_cache('lookup');
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.assertFalse(active);
+            testCase.verifySubstring(detail,'StanModel');
+            [hit, ~, ~, why] = psyrat_startgate_cache('lookup',root);
             testCase.verifyFalse(hit, 'a different MatlabStan first on the path must miss');
             testCase.verifyTrue(contains(why, 'MatlabStan'), ...
                 sprintf('why must name MatlabStan, got "%s"', why));
         end
 
         function testKeyFollowsAProcessManagerShadow(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-mpm');
-            testCase.storeAllCurrent();
-            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: hits before the shadow');
+            root = testCase.makeCacheRoot('cmdstan-mpm');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root), 'control: hits before the shadow');
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.assertTrue(active,detail);
 
             testCase.addShadow({'processManager.m', ...
                 {'function p = processManager(varargin)', 'version = ''0.5.1''; %#ok<NASGU>', ...
                  'p = struct();', 'end'}});
-            [hit, ~, ~, why] = psyrat_startgate_cache('lookup');
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.assertFalse(active);
+            testCase.verifySubstring(detail,'processManager');
+            [hit, ~, ~, why] = psyrat_startgate_cache('lookup',root);
             testCase.verifyFalse(hit, 'a different MatlabProcessManager first on the path must miss');
             testCase.verifyTrue(contains(why, 'MatlabProcessManager'), ...
                 sprintf('why must name MatlabProcessManager, got "%s"', why));
         end
 
         function testMismatchDropsTheStaleEntry(testCase)
-            fakeA = testCase.pointResolverAtFakeRoot('cmdstan-drop-a');
-            testCase.storeAllCurrent();
-            fakeB = localMakeFakeCmdstanRootAt(testCase.sandbox(), 'cmdstan-drop-b');
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fakeB);
-            testCase.assertFalse(psyrat_startgate_cache('lookup'), 'control: B misses');
+            rootA = testCase.makeCacheRoot('cmdstan-drop-a');
+            testCase.storeAllCurrent(rootA);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',rootA),'control: A hits');
+            rootB = testCase.makeCacheRoot('cmdstan-drop-b');
+            testCase.assertFalse(psyrat_startgate_cache('lookup',rootB), 'control: B misses');
 
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fakeA);
-            [hit, ~, ~, why] = psyrat_startgate_cache('lookup');
+            [hit, ~, ~, why] = psyrat_startgate_cache('lookup',rootA);
             testCase.verifyFalse(hit, ...
                 'the entry stored under A must have been DROPPED by the B miss, not shelved');
             testCase.verifyEqual(why, 'no earlier check this MATLAB session');
@@ -199,33 +198,35 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function testClearForgets(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-clear');
-            testCase.storeAllCurrent();
-            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: stored');
+            root = testCase.makeCacheRoot('cmdstan-clear');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root), 'control: stored');
             psyrat_startgate_cache('clear');
-            testCase.verifyFalse(psyrat_startgate_cache('lookup'), 'the clear verb must empty the store');
+            testCase.verifyFalse(psyrat_startgate_cache('lookup',root), 'the clear verb must empty the store');
             testCase.verifyEmpty(psyrat_startgate_cache('get'));
             %clearing an empty store is not an error
             psyrat_startgate_cache('clear');
 
             %the console line tells users a plain MATLAB clear works too
-            testCase.storeAllCurrent();
-            testCase.assertTrue(psyrat_startgate_cache('lookup'), 'control: stored again');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root), 'control: stored again');
             clear psyrat_startgate_cache
-            testCase.verifyFalse(psyrat_startgate_cache('lookup'), ...
+            testCase.verifyFalse(psyrat_startgate_cache('lookup',root), ...
                 'clear <helper> must reset the persistent store');
         end
 
         function testStoreRefusesAnEmptyKey(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-nokey');
+            root = testCase.makeCacheRoot('cmdstan-nokey');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root));
             dv = struct('cmdstan', 1, 'matlabstan', 1, 'matlabprocessmanager', 1);
             psyrat_startgate_cache('store', [], dv, true, 1, 'current_stable');
             testCase.verifyEmpty(psyrat_startgate_cache('get'), ...
                 'an empty key means the fingerprint failed: never store against it');
-            testCase.verifyFalse(psyrat_startgate_cache('lookup'));
+            testCase.verifyFalse(psyrat_startgate_cache('lookup',root));
             %positive control: the same store with a real key is kept
-            testCase.storeAllCurrent();
-            testCase.verifyTrue(psyrat_startgate_cache('lookup'));
+            testCase.storeAllCurrent(root);
+            testCase.verifyTrue(psyrat_startgate_cache('lookup',root));
         end
 
         function testBadActionAndBadInputError(testCase)
@@ -238,61 +239,102 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function testKeyBuildsWithoutAnyCmdstan(testCase)
-            %no env var and a user.home with no managed install: the
-            %fingerprint must still be a struct, with the CmdStan fields
-            %reporting absence rather than the key throwing or coming back
-            %empty (an empty key would disable the cache silently).
-            for k = 1:numel(testCase.EnvNames)
-                setenv(testCase.EnvNames{k}, '');
-            end
-            sandbox = testCase.sandbox();
-            origHome = char(java.lang.System.getProperty('user.home'));
-            java.lang.System.setProperty('user.home', sandbox);
-            testCase.addTeardown(@() java.lang.System.setProperty('user.home', origHome));
+            % An absent or refused root cannot key a reusable record.
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
 
-            [hit, ~, key, why] = psyrat_startgate_cache('lookup');
+            [hit, cached, key, why] = psyrat_startgate_cache('lookup');
             testCase.verifyFalse(hit);
-            testCase.verifyTrue(isstruct(key), 'the key must be a struct even with no CmdStan');
-            testCase.verifyTrue(all(isfield(key, {'toolboxroot', 'psyratver', ...
-                'cmdstanhome', 'stanc', 'matlabstan', 'stamp', 'resolver', 'mpm', 'mpmstamp'})), ...
-                'the key must carry every named fingerprint field');
+            testCase.verifyEmpty(cached);
+            testCase.verifyEmpty(key);
             testCase.verifyEqual(why, 'no earlier check this MATLAB session');
+
+            root = fullfile(fixture.Work,'cache-only');
+            fixture.write(fullfile(root,'makefile'),'# old inert root');
+            fixture.write(fullfile(root,'bin',localCompilerName()),'arbitrary compiler');
+            testCase.storeAllCurrent(root);
+            [hit, ~, validKey] = psyrat_startgate_cache('lookup',root);
+            testCase.assertTrue(hit);
+            testCase.verifyTrue(all(isfield(validKey, {'toolboxroot', 'psyratver', ...
+                'cmdstanhome', 'stanc', 'matlabstan', 'stamp', 'resolver', 'mpm', 'mpmstamp'})));
+
+            % The makefile/bin shape cannot pass the actual passive resolver.
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',root);
+            [hit, cached, key, why] = psyrat_startgate_cache('lookup');
+            testCase.verifyFalse(hit);
+            testCase.verifyEmpty(cached);
+            testCase.verifyEmpty(key);
+            testCase.verifyEqual(why, 'the fingerprint could not be built');
+            testCase.verifyEmpty(psyrat_startgate_cache('get'));
+            testCase.verifyFalse(psyrat_startgate_cache('lookup',root));
         end
 
         function testKeyBuildingLeavesTheRngUntouched(testCase)
-            testCase.pointResolverAtFakeRoot('cmdstan-rng');
+            root = testCase.makeCacheRoot('cmdstan-rng');
             s0 = rng;
-            psyrat_startgate_cache('lookup');
-            testCase.storeAllCurrent();
-            psyrat_startgate_cache('lookup');
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root));
             s1 = rng;
             testCase.verifyEqual(s1.Type, s0.Type);
             testCase.verifyEqual(s1.State, s0.State, ...
                 'the cache must never draw from the RNG (bit-reproducibility guard)');
+
+            % Exercise the public no-root lookup as well. Build the fixture
+            % before taking the snapshot so only the cache calls are measured.
+            psyrat_startgate_cache('clear');
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            ready = fixture.makeRoot(fullfile(fixture.Work,'rng-ready'),'ready');
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',ready);
+            dv = struct('cmdstan',1,'matlabstan',1,'matlabprocessmanager',1);
+            before = rng;
+            [hit,~,key] = psyrat_startgate_cache('lookup');
+            [~,~,storeKey] = psyrat_startgate_cache('lookup');
+            psyrat_startgate_cache('store',storeKey,dv,true,1,'current_stable');
+            [reused,~,checked] = psyrat_startgate_cache('lookup');
+            after = rng;
+            testCase.verifyEqual(after.Type,before.Type);
+            testCase.verifyEqual(after.State,before.State, ...
+                'Passive discovery and session cache operations must leave RNG state unchanged');
+            testCase.assertFalse(hit);
+            testCase.assertNotEmpty(key);
+            testCase.verifyEqual(key.cmdstanhome,ready);
+            testCase.verifyEqual(storeKey,key);
+            testCase.assertTrue(reused);
+            testCase.verifyEqual(checked,key);
+            testCase.verifyFalse(isfile(fixture.ProbeLog));
         end
 
         function testKeyBuildingSpawnsNothing(testCase)
-            %every stanc spawn in the gate goes through one of these two;
-            %the fingerprint must reach neither.
-            testCase.pointResolverAtFakeRoot('cmdstan-spawn');
+            root = testCase.makeCacheRoot('cmdstan-spawn');
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',root);
             testCase.addShadow({ ...
+                'psyrat_locate_cmdstan.m', {'function home = psyrat_locate_cmdstan(mode)', ...
+                    'assert(nargin == 1 && strcmp(mode, ''passive''), ''TestStartgateCache:compilerProbe'', ''Cache must only resolve passively'');', ...
+                    'n = getappdata(0, ''psyrat_test_gatecalls''); n.passive = n.passive + 1;', ...
+                    'setappdata(0, ''psyrat_test_gatecalls'', n);', ...
+                    'home = getenv(''PSYRAT_TEST_CMDSTAN_PATH'');', 'end'}; ...
+                'psyrat_locate_ready_cmdstan.m', {'function varargout = psyrat_locate_ready_cmdstan(varargin)', ...
+                    'error(''TestStartgateCache:readinessProbe'', ''Cache must not run readiness'');', 'end'}; ...
                 'psyrat_detect_cmdstan_version.m', {'function [verstr, home, ranok] = psyrat_detect_cmdstan_version()', ...
                     'n = getappdata(0, ''psyrat_test_gatecalls''); n.detect = n.detect + 1;', ...
                     'setappdata(0, ''psyrat_test_gatecalls'', n);', ...
                     'verstr = ''''; home = ''''; ranok = false;', 'end'}; ...
                 'psyrat_checkversionsofdeps.m', localDepsShadowLines([1 1 1])});
-            %positive control: the shadows are live
             psyrat_detect_cmdstan_version();
             psyrat_checkversionsofdeps();
             n = getappdata(0, testCase.CounterKey);
             testCase.assertEqual([n.detect n.deps], [1 1], 'control: shadows must count');
+            testCase.assertError(@() psyrat_locate_cmdstan('probe'), 'TestStartgateCache:compilerProbe');
+            testCase.assertError(@() psyrat_locate_ready_cmdstan(), 'TestStartgateCache:readinessProbe');
 
-            psyrat_startgate_cache('lookup');
-            testCase.storeAllCurrent();
-            psyrat_startgate_cache('lookup');
+            [~, ~, key] = psyrat_startgate_cache('lookup');
+            testCase.assertNotEmpty(key);
+            testCase.verifyEqual(key.cmdstanhome,root);
+            testCase.storeAllCurrent(root);
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root));
+            testCase.assertTrue(psyrat_startgate_cache('lookup'));
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.detect n.deps], [1 1], ...
-                'building the key must not call the version readers (no stanc spawn)');
+            testCase.verifyEqual([n.detect n.deps n.passive], [1 1 2], ...
+                'direct lookups resolve passively and root-bearing lookups use the supplied root');
         end
 
         % ---------------------------------------------------------------
@@ -306,19 +348,19 @@ classdef TestStartgateCache < PsyRATTestBase
                 'control: the launcher must have built the home screen');
             testCase.assertFalse(contains(out1, 'reused from this MATLAB session'), ...
                 'the first launch of a session is a fresh check');
-            testCase.assertTrue(contains(out1, 'CmdStan version is current'), ...
+            testCase.assertTrue(contains(out1, 'CmdStan 2.40.0 verified at'), ...
                 'control: the verdict lines print on the fresh launch');
 
             out2 = testCase.launch();
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.deps n.release n.minver], [1 1 1], ...
-                ['the second launch must not call the version check, the minimum-version ' ...
-                'check or the release check again']);
+            testCase.verifyEqual([n.deps n.release n.ready], [1 1 2], ...
+                ['both launches check live readiness, and the second reuses the dependency ' ...
+                'and release verdicts']);
             testCase.verifyTrue(contains(out2, 'reused from this MATLAB session'), ...
                 'the relaunch must say on the console that it reused the checks');
             testCase.verifyTrue(contains(out2, 'psyrat_startgate_cache(''clear'')'), ...
                 'the reuse line must name the recheck command');
-            testCase.verifyTrue(contains(out2, 'CmdStan version is current'), ...
+            testCase.verifyTrue(contains(out2, 'CmdStan 2.40.0 verified at'), ...
                 'the three verdict lines must still print from the cached struct');
             testCase.verifyTrue(contains(out2, 'current_stable'), ...
                 'the reuse line must name the release status it is reusing');
@@ -327,11 +369,11 @@ classdef TestStartgateCache < PsyRATTestBase
         function testRelaunchRechecksAfterTheResolverMoves(testCase)
             testCase.installLauncherShadows([1 1 1], 1, 'current_stable');
             testCase.launch();
-            fakeB = localMakeFakeCmdstanRootAt(testCase.sandbox(), 'cmdstan-moved');
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fakeB);
+            rootB = testCase.makeCacheRoot('cmdstan-moved');
+            testCase.registerReadyRoot(rootB);
             out2 = testCase.launch();
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.deps n.release n.minver], [2 2 2], ...
+            testCase.verifyEqual([n.deps n.release n.ready], [2 2 2], ...
                 'a changed CmdStan location must force a fresh check');
             testCase.verifyTrue(contains(out2, 'checks rerun:') && contains(out2, 'CmdStan location'), ...
                 'the relaunch must say why it rechecked');
@@ -343,23 +385,34 @@ classdef TestStartgateCache < PsyRATTestBase
             psyrat_startgate_cache('clear');
             out2 = testCase.launch();
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.deps n.release n.minver], [2 2 2], ...
+            testCase.verifyEqual([n.deps n.release n.ready], [2 2 2], ...
                 'after the clear verb the relaunch must recheck');
             testCase.verifyFalse(contains(out2, 'reused from this MATLAB session'));
         end
 
         function testGateFailureIsNeverStored(testCase)
             testCase.installLauncherShadows([1 1 1], 1, 'current_stable');
-            testCase.addShadow({'psyrat_locate_cmdstan.m', ...
-                {'function home = psyrat_locate_cmdstan()', 'home = '''';', 'end'}});
+            root = getenv('PSYRAT_TEST_CMDSTAN_PATH');
+            testCase.launch();
+            testCase.assertTrue(psyrat_startgate_cache('lookup',root));
+            testCase.addShadow({'errordlg.m', { ...
+                'function errordlg(~,title,mode)', ...
+                'assert(strcmp(title,''CmdStan selection'') && strcmp(mode,''modal''));', ...
+                'end'}});
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',testCase.makeCacheRoot('invalid'));
             out = testCase.launch();
-            testCase.assertTrue(contains(out, 'Dependencies for PsyRAT were not found'), ...
-                'control: the launcher must have taken the not-found path');
+            testCase.assertTrue(contains(out, 'PsyRAT could not select a ready CmdStan installation.'));
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.deps n.release n.minver], [0 0 0], ...
-                'the not-found path runs before the version and release checks');
+            testCase.verifyEqual([n.deps n.release n.ready], [1 1 2], ...
+                'invalid readiness refuses before dependency and release checks');
             testCase.verifyEmpty(psyrat_startgate_cache('get'), ...
-                'a failed gate must never be stored');
+                'invalid startup must discard even a previously stored verdict');
+
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',root);
+            out = testCase.launch();
+            n = getappdata(0, testCase.CounterKey);
+            testCase.verifyEqual([n.deps n.release n.ready], [2 2 3]);
+            testCase.verifyFalse(contains(out,'reused from this MATLAB session'));
         end
 
         function testOfflineReleaseVerdictIsReused(testCase)
@@ -395,39 +448,52 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function testCachedZeroVerdictStillRaisesTheDepsPrompt(testCase)
-            %ruling 1 (2026-09-15), the dependents half: a reused 0 dependent
-            %verdict must raise the dependents prompt exactly as a fresh one
-            %does. Seen live on 2026-09-15 (Item 10 check D: the prompt fired
-            %again from the STORED zeros with no checker call) and pinned here
-            %because no suite test fed zero dependent codes through the store.
-            %Three zeros, as the live check's stub returned, and a current
-            %release, because the toolbox prompt takes the if-branch of the
-            %prompt gate and the dependents prompt is its elseif. Both prompts
-            %share the Tag psyrat_gui_update (B45), so the prompt TEXT is what
-            %tells them apart here.
-            %This is a regression pin: it was green when written. Its
-            %load-bearing status was proved by a scratch mutation that
-            %suppressed the dependents prompt on the reuse branch, which
-            %turned this test, and only this test, red (2026-09-19).
-            testCase.installLauncherShadows([0 0 0], 1, 'current_stable');
+            % Fresh and cached non-CmdStan zeros still reach the dependency
+            % prompt. Live readiness supersedes a stale cached CmdStan code.
+            testCase.installLauncherShadows([1 0 0], 1, 'current_stable');
             testCase.launch();
             [txt, nfig] = localDepsPromptText();
-            testCase.assertEqual(nfig, 1, 'control: exactly one update prompt figure after the fresh launch');
-            testCase.assertTrue(contains(txt, 'update the dependents'), ...
-                'control: a fresh 0 dependent verdict raises the DEPENDENTS prompt');
-            testCase.assertTrue(contains(txt, 'CmdStan, MatlabStan, MatlabProcessManager'), ...
-                'control: the fresh prompt names every dependent flagged 0 (B42)');
-            close all force
+            testCase.assertEqual(nfig, 1);
+            testCase.assertTrue(contains(txt, 'update the dependents'));
+            testCase.assertTrue(contains(txt, 'MatlabStan, MatlabProcessManager'));
+            testCase.verifyFalse(contains(txt, 'CmdStan'));
+            rec = psyrat_startgate_cache('get');
+            stale = rec.depvercheck;
+            stale.cmdstan = 0;
+            psyrat_startgate_cache('store',rec.key,stale,true,1,'current_stable');
+            close(findall(groot, 'Type', 'figure', 'Tag', 'psyrat_gui_update'));
             testCase.launch();
             n = getappdata(0, testCase.CounterKey);
-            testCase.verifyEqual([n.deps n.release], [1 1], 'control: the relaunch reused the checks');
+            testCase.verifyEqual([n.deps n.release n.ready], [1 1 2]);
             [txt2, nfig2] = localDepsPromptText();
-            testCase.verifyEqual(nfig2, 1, 'exactly one update prompt figure after the relaunch');
-            testCase.verifyTrue(contains(txt2, 'update the dependents'), ...
-                ['the cached 0 dependent verdict must raise the dependents prompt again ' ...
-                '(ruling 1: no silent suppression)']);
-            testCase.verifyTrue(contains(txt2, 'CmdStan, MatlabStan, MatlabProcessManager'), ...
-                'the reused prompt must name every dependent from the stored verdict');
+            testCase.verifyEqual(nfig2, 1);
+            testCase.verifyTrue(contains(txt2, 'update the dependents'));
+            testCase.verifyTrue(contains(txt2, 'MatlabStan, MatlabProcessManager'));
+            testCase.verifyFalse(contains(txt2, 'CmdStan'), ...
+                'a previously cached CmdStan zero must not drive the prompt');
+
+            % Accepting repair instructions closes the toolbox windows and
+            % clears the verdict. The modal diagnostic leaves other figures.
+            testCase.addShadow({'errordlg.m', { ...
+                'function errordlg(message,title,mode)', ...
+                'n = getappdata(0,''psyrat_test_gatecalls'');', ...
+                'n.bundledDialog = {message,title,mode};', ...
+                'setappdata(0,''psyrat_test_gatecalls'',n);', ...
+                'end'}});
+            foreign = figure('Visible','off','Tag','f');
+            prompt = findall(groot,'Type','figure','Tag','psyrat_gui_update');
+            yes = findall(prompt,'Style','pushbutton','String','Yes');
+            testCase.assertNumElements(yes,1);
+            callback = get(yes,'Callback');
+            feval(callback,yes,[]);
+            testCase.verifyTrue(isgraphics(foreign,'figure'));
+            testCase.verifyEmpty(findall(groot,'Type','figure','Tag','psyrat_gui_update'));
+            testCase.verifyEmpty(psyrat_startgate_cache('get'));
+            n = getappdata(0,testCase.CounterKey);
+            testCase.assertTrue(isfield(n,'bundledDialog'));
+            testCase.verifyEqual(n.bundledDialog(2:3),{'Bundled dependencies','modal'});
+            testCase.verifySubstring(strjoin(n.bundledDialog{1},' '),'Existing directories are preserved');
+            testCase.verifyEqual([n.deps n.release n.ready],[1 1 2]);
         end
 
         % ---------------------------------------------------------------
@@ -437,10 +503,14 @@ classdef TestStartgateCache < PsyRATTestBase
         function testLauncherWelds(testCase)
             code = localCode(fullfile(testCase.projectRoot(), 'psyrat_start.m'));
 
-            iLookup = strfind(code, 'psyrat_startgate_cache(''lookup'')');
+            iReady = strfind(code, '= psyrat_locate_ready_cmdstan();');
+            testCase.assertEqual(numel(iReady), 1, 'control: exactly one initial readiness call');
+            iLookup = regexp(code, 'psyrat_startgate_cache\(''lookup''\s*,\s*cmdstanhome\)', 'start');
+            testCase.verifyEqual(numel(iLookup), 1, 'lookup must receive the live root');
+            testCase.verifyTrue(~isempty(iLookup) && iReady(1) < iLookup(1), ...
+                'live readiness must precede the cache lookup');
             iDeps = strfind(code, 'depvercheck = psyrat_checkversionsofdeps;');
             testCase.assertEqual(numel(iDeps), 1, 'control: exactly one live version check');
-            testCase.verifyEqual(numel(iLookup), 1, 'exactly one lookup in the launcher');
             testCase.verifyTrue(~isempty(iLookup) && iLookup(1) < iDeps(1), ...
                 'the lookup must precede the version check it can skip');
 
@@ -460,8 +530,7 @@ classdef TestStartgateCache < PsyRATTestBase
 
             %one clear as the first statement of each callback that leads
             %into the installer or the updater (the fingerprint is the
-            %primary guard; this is the belt and braces for the prompt whose
-            %Yes deletes directories)
+            %primary guard for ordinary reuse).
             blocks = strsplit(code, sprintf('\nfunction '));
             for name = {'updatepsyrat', 'updatedeps', 'installdeps'}
                 hits = blocks(startsWith(blocks, [name{1} '(']));
@@ -470,8 +539,11 @@ classdef TestStartgateCache < PsyRATTestBase
                 testCase.verifyEqual(numel(strfind(hits{1}, 'psyrat_startgate_cache(''clear'');')), 1, ...
                     sprintf('%s must clear the session store exactly once', name{1}));
             end
-            testCase.verifyEqual(numel(strfind(code, 'psyrat_startgate_cache(''clear'');')), 3, ...
-                'no clear outside those three callbacks');
+            testCase.verifyEqual(numel(regexp(code, ...
+                'if isempty\(cmdstanhome\)\s+psyrat_startgate_cache\(''clear''\);', 'start')), 1, ...
+                'live readiness refusal must invalidate the old record before any GUI handling');
+            testCase.verifyEqual(numel(strfind(code, 'psyrat_startgate_cache(''clear'');')), 4, ...
+                'only startup refusal and the three callbacks invalidate the session cache');
 
             testCase.verifyEqual(numel(strfind(code, 'exist(''psyrat_startgate_cache.m'',''file'') ~= 2')), 1, ...
                 'the helper must be in the sentinel chain (a stale saved path must not die on it)');
@@ -533,17 +605,30 @@ classdef TestStartgateCache < PsyRATTestBase
             testCase.addTeardown(@() localRmdirIfExists(d));
         end
 
-        function fake = pointResolverAtFakeRoot(testCase, name)
-            %tier 1 of mstan.stan_home: a valid root named by the first env
-            %name wins outright, which keeps every key machine-independent
-            fake = localMakeFakeCmdstanRootAt(testCase.sandbox(), name);
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', fake);
+        function root = makeCacheRoot(testCase, name)
+            % Disposable files for the fingerprint API's verified-root input.
+            % The real resolver must reject this fixture if called directly.
+            folder = testCase.sandbox();
+            root = char(java.io.File(fullfile(folder,name)).getCanonicalPath());
+            mkdir(fullfile(root,'bin'));
+            localWriteText(fullfile(root,'makefile'),'# synthetic cache fixture');
+            localWriteText(fullfile(root,'bin',localCompilerName()),'inert compiler bytes');
         end
 
-        function storeAllCurrent(~)
-            [~, ~, key] = psyrat_startgate_cache('lookup');
+        function storeAllCurrent(~, root)
+            [~, ~, key] = psyrat_startgate_cache('lookup',root);
             dv = struct('cmdstan', 1, 'matlabstan', 1, 'matlabprocessmanager', 1);
             psyrat_startgate_cache('store', key, dv, true, 1, 'current_stable');
+        end
+
+        function registerReadyRoot(testCase, root)
+            counter = getappdata(0,testCase.CounterKey);
+            if ~isfield(counter,'readyRoots')
+                counter.readyRoots = {};
+            end
+            counter.readyRoots{end+1} = root;
+            setappdata(0,testCase.CounterKey,counter);
+            setenv('PSYRAT_TEST_CMDSTAN_PATH',root);
         end
 
         function addShadow(testCase, files)
@@ -561,18 +646,20 @@ classdef TestStartgateCache < PsyRATTestBase
         end
 
         function installLauncherShadows(testCase, depcodes, statusCode, statusLabel)
-            %the three expensive calls, counted; and psyrat_savepath_safe as a
-            %no-op so no test can ever write pathdef.m (it is reached only
-            %when a sentinel fails, which a shadow of the release check must
-            %not trigger: exist() still finds a file by that name).
-            testCase.pointResolverAtFakeRoot('cmdstan-launch');
+            % Register only the roots intended to pass the readiness double.
+            testCase.registerReadyRoot(testCase.makeCacheRoot('cmdstan-launch'));
             testCase.addShadow({ ...
                 'psyrat_checkversionsofdeps.m', localDepsShadowLines(depcodes); ...
-                'psyrat_require_min_cmdstan.m', { ...
-                    'function ok = psyrat_require_min_cmdstan(varargin)', ...
-                    'n = getappdata(0, ''psyrat_test_gatecalls''); n.minver = n.minver + 1;', ...
+                'psyrat_locate_ready_cmdstan.m', { ...
+                    'function [home,version,ranok,detail,selector,state,migrationSource] = psyrat_locate_ready_cmdstan()', ...
+                    'n = getappdata(0, ''psyrat_test_gatecalls''); n.ready = n.ready + 1;', ...
                     'setappdata(0, ''psyrat_test_gatecalls'', n);', ...
-                    'ok = true;', 'end'}; ...
+                    'selector = ''PSYRAT_TEST_CMDSTAN_PATH''; selected = getenv(selector);', ...
+                    'home = ''''; version = ''''; ranok = false; migrationSource = '''';', ...
+                    'state = ''invalidpin''; detail = ''The selected test root was not registered.'';', ...
+                    'if any(strcmp(n.readyRoots,selected))', ...
+                    '    home = selected; version = ''2.40.0''; ranok = true; state = ''selected''; detail = '''';', ...
+                    'end', 'end'}; ...
                 'psyrat_checkgithubreleases.m', { ...
                     'function info = psyrat_checkgithubreleases(varargin)', ...
                     'n = getappdata(0, ''psyrat_test_gatecalls''); n.release = n.release + 1;', ...
@@ -616,13 +703,11 @@ fwrite(fid, text);
 fclose(fid);
 end
 
-function p = localMakeFakeCmdstanRootAt(parent, name)
-%A directory that satisfies stan_home's validity criterion: makefile + bin/.
-p = fullfile(parent, name);
-mkdir(p);
-mkdir(fullfile(p, 'bin'));
-fid = fopen(fullfile(p, 'makefile'), 'w');
-fclose(fid);
+function name = localCompilerName()
+name = 'stanc';
+if ispc
+    name = 'stanc.exe';
+end
 end
 
 function localRmdirIfExists(d)

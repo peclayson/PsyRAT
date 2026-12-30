@@ -217,13 +217,8 @@ if strcmp(stat,'dep')
             elseif any(strcmp(gtable.Properties.VariableNames,'gro_rel'))
                 gro_est = gtable.gro_rel(1);
             else
-                gro_err = gtable.pop_errvar(1);
-                if gcoeff_abs && ...
-                        any(strcmp(gtable.Properties.VariableNames,'trl_var'))
-                    gro_err = gro_err + gtable.trl_var(1);
-                end
-                gro_est = gtable.bp_var(1) / ...
-                    (gtable.bp_var(1) + (gro_err/mean(gtable.trls)));
+                gro_est = local_group_line(psyrat_data,gloc,eloc,gtable,gcoeff_abs,...
+                    mean(gtable.trls));
             end
 
             miss = 0;
@@ -356,13 +351,7 @@ elseif strcmp(stat,'icc')
             elseif any(strcmp(gtable.Properties.VariableNames,'gro_icc'))
                 gro_est = gtable.gro_icc(1);
             else
-                gro_err = gtable.pop_errvar(1);
-                if gcoeff_abs && ...
-                        any(strcmp(gtable.Properties.VariableNames,'trl_var'))
-                    gro_err = gro_err + gtable.trl_var(1);
-                end
-                gro_est = gtable.bp_var(1) / ...
-                    (gtable.bp_var(1) + gro_err);
+                gro_est = local_group_line(psyrat_data,gloc,eloc,gtable,gcoeff_abs,1);
             end
 
             miss = 0;
@@ -474,14 +463,46 @@ if plot_diffscore
     local_diff_caption(depplot,psyrat_data,stat,gnames,coeff_label);
 end
 
+if gcoeff_abs
+    psyrat_d_occasion_figure_note(depplot, ...
+        psyrat_d_summary_notice(psyrat_data,1));
+end
+%G187: which test-retest coefficient; ICCs are always at one occasion
+if strcmpi(stat,'icc')
+    lbl = psyrat_trt_coeflabel(psyrat_data,'noocc');
+else
+    lbl = psyrat_trt_coeflabel(psyrat_data);
+end
+psyrat_figure_top_note(depplot,lbl,'psyrat_trt_coefficient_note');
+
 %RESTRICTED note for gamma analysis 25 (trt_sserrvar): a band above the panels
 %plus UserData.design_maturity, from the shared text source. The helper gates
 %on the exact label and the gamma family, so every other design draws exactly
 %as before.
 if isfield(psyrat_data.rel,'family') && isfield(psyrat_data.rel,'analysis')
-    psyrat_restricted_figure_note(depplot,psyrat_data.rel.analysis,psyrat_data.rel.family);
+    disclosure = psyrat_restricted_figure_note(depplot, ...
+        psyrat_data.rel.analysis,psyrat_data.rel.family);
+    if ~isempty(disclosure) && strcmp(psyrat_data.rel.analysis,'trt_sserrvar')
+        local_fit_print_page(depplot);
+    end
 end
 
+end
+
+function local_fit_print_page(fig)
+% The finished subject figure can be wider than Letter at the display DPI.
+% Keep its physical print scale and center it on a page that holds it.
+paperUnits = get(fig,'PaperUnits');
+set(fig,'PaperUnits','inches');
+box = get(fig,'PaperPosition');
+page = get(fig,'PaperSize');
+if any(box(1:2) < 0) || any(box(1:2) + box(3:4) > page)
+    content = box(3:4);
+    page = max(page,content + 0.5); %quarter-inch clearance on each edge
+    set(fig,'PaperSize',page,'PaperPosition',[(page-content)/2 content],...
+        'PaperPositionMode','manual');
+end
+set(fig,'PaperUnits',paperUnits);
 end
 
 function local_diff_caption(fig,psyrat_data,stat,gnames,coeff_label)
@@ -550,10 +571,16 @@ else
         caplines = [caplines, local_wrap(txt)]; %#ok<AGROW>
     end
 end
+%G200: whom the line describes. Results without the averaged matrix keep the
+%error variances of a typical participant.
+if isfield(psyrat_data.rel.out,'err_varcov') && ~isempty(psyrat_data.rel.out.err_varcov)
+    caplines = [caplines, local_wrap(['The line uses the error variances ',...
+        'averaged over participants.'])];
+end
 
 %A graphics annotation rather than a uicontrol, because exportgraphics drops UI
 %components (the psyrat_dynrelplot precedent). It sits in a band ADDED below the
-%panels: at creation each axes keeps its pixel geometry (its normalized position
+%panels: each axes keeps its as-drawn pixel geometry (its normalized position
 %is rescaled to the taller figure), so titles and axis labels keep their place
 %relative to their panels. The band is sized for the default 900 x 450 px figure
 %with 11-pt text, where rendered macOS R2025b exports of two-group figures showed
@@ -562,6 +589,13 @@ end
 %creation can crowd or overflow the band, so inspect the rendered figure then.
 linepx = 18;                          %line pitch chosen for 11-pt text at the default layout
 band = numel(caplines)*linepx + 14;   %pixels added below the panels
+%G125: draw once before reading the axes positions. Until the first draw each
+%subplot axes still holds subplot's default box; the draw shrinks it (about
+%16 px per panel at 900 x 450) to make room for the 20-pt title. Reading and
+%re-setting the positions before that froze the default box, so stacked panels'
+%x-labels ran into the next title (G125 probes 1-2). 'nocallbacks' keeps the
+%draw from running queued callbacks mid-construction.
+drawnow('nocallbacks');
 oldunits = get(fig,'Units');
 set(fig,'Units','pixels');
 pos = get(fig,'Position');
@@ -608,4 +642,28 @@ end
 if ~isempty(cur)
     out{end+1} = cur;
 end
+end
+
+function est = local_group_line(psyrat_data,gloc,eloc,gtable,gcoeff_abs,n)
+%One-facet group coefficient at n trials: the posterior mean of the ratio, as
+%psyrat_variancet prints it (G229). The ratio of the posterior means, drawn
+%before, is a different number. A summary without the draws keeps that route.
+d = struct;
+if isfield(psyrat_data.relsummary,'data')
+    d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+end
+if isfield(d,'gro_sds') && isfield(d,'pop_sdlog')
+    bp = cell2mat(d.gro_sds(:,1)).^2;
+    err = exp(d.pop_sdlog(:)).^2;
+    if gcoeff_abs && isfield(d,'sig_trl') && ~isempty(d.sig_trl)
+        err = err + d.sig_trl(:).^2;
+    end
+else
+    bp = gtable.bp_var(1);
+    err = gtable.pop_errvar(1);
+    if gcoeff_abs && any(strcmp(gtable.Properties.VariableNames,'trl_var'))
+        err = err + gtable.trl_var(1);
+    end
+end
+est = mean(bp ./ (bp + err./n));
 end

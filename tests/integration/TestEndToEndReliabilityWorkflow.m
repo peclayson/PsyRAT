@@ -238,6 +238,11 @@ rel = psyrat_computevarcomp( ...
     'diffwpcov', scenario.diffwpcov, ...
     'diffrescor', scenario.diffrescor);
 
+%the result keeps the text of the fitted Stan program (G22)
+program = rel.stan_in;
+if iscell(program) && ~iscellstr(program), program = program{1}; end %#ok<ISCLSTR>
+testCase.verifyTrue(any(contains(program, 'model {')), scenario.name);
+
 psyrat_data = struct();
 psyrat_data.rel = rel;
 end

@@ -32,6 +32,7 @@ if ~isfield(psyrat_prefs,'view')
     psyrat_prefs.view = struct;
 end
 
+gaussian9 = psyrat_gaussian9_origin(psyrat_data.rel);
 [groupnames,eventnames,trialstats] = local_dod_stats(psyrat_data.rel);
 psyrat_prefs = local_dod_initprefs(psyrat_prefs,psyrat_data.rel,...
     groupnames,eventnames,trialstats);
@@ -97,7 +98,7 @@ else
         'Position',[lcol row 260 24]);
 end
 
-uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
+metricLabel = uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Heatmap metric:',...
     'Position',[rcol row 130 24]);
@@ -188,16 +189,16 @@ inputs.trials4 = uicontrol(psyrat_gui,'Style','edit',...
     'Position',[rcol+130 row 90 26]);
 row = row - rowspace*1.2;
 
-uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
+gridMinLabel = uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Heatmap trial grid min:',...
     'Position',[lcol row 190 24]);
-uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
+gridMinValue = uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','0',...
     'Position',[lcol+190 row 40 24]);
 
-uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
+gridMaxLabel = uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Heatmap trial grid max:',...
     'Position',[rcol row 190 24]);
@@ -207,16 +208,27 @@ inputs.gridmax = uicontrol(psyrat_gui,'Style','edit',...
     'Position',[rcol+190 row 90 26]);
 row = row - rowspace*1.1;
 
+heatmap_text = 'Heatmaps use posterior mean variance components for speed. Summary table uses posterior draws.';
+if gaussian9
+    set([metricLabel inputs.metric gridMinLabel gridMinValue gridMaxLabel inputs.gridmax],'Visible','off');
+    inputs.gridmax.String = '0';
+    heatmap_text = 'Heatmaps are withheld because the Gaussian DoD residual variance mean does not exist.';
+end
+
 uicontrol(psyrat_gui,'Style','text','fontsize',max(psyrat_prefs.guis.fsize-1,8),...
     'HorizontalAlignment','left',...
-    'String','Heatmaps use posterior mean variance components for speed. Summary table uses posterior draws.',...
+    'String',heatmap_text,...
     'Position',[lcol row figwidth-(2*lcol) 22]);
 row = row - rowspace*1.8;
 
 btn_margin = 12;
 btn_gap = 6;
 btn_height = 50;
-btn_count = 8;
+%G125: eight buttons in two rows of four. One row of eight left each button
+%94 px wide, which clipped "Session Metrics..." and "Var Components" on a
+%native macOS desktop (GUI_QUEUE look F capture). The window size is unchanged;
+%the second row uses the empty band below the first.
+btn_count = 4;
 btn_width = floor((figwidth - (2*btn_margin) - ((btn_count-1)*btn_gap)) / btn_count);
 btn_x = btn_margin;
 
@@ -252,7 +264,10 @@ uicontrol(psyrat_gui,'Style','push','fontsize',max(psyrat_prefs.guis.fsize-1,8),
     'Callback',{@psyrat_dod_othermetrics,...
     'psyrat_prefs',psyrat_prefs,'psyrat_data',psyrat_data,...
     'inputs',inputs,'groupnames',groupnames,'eventnames',eventnames});
-btn_x = btn_x + btn_width + btn_gap;
+
+%second row of four (G125)
+btn_x = btn_margin;
+row = row - btn_height - btn_gap;
 
 uicontrol(psyrat_gui,'Style','push','fontsize',max(psyrat_prefs.guis.fsize-1,8),...
     'HorizontalAlignment','center',...
@@ -372,11 +387,13 @@ erlog = erlog(:,state.map);
 sel_events = eventnames(state.map);
 obs = state.obs;
 
-dep = local_dod_summary(bp,bt,erlog,obs,'dep');
-gen = local_dod_summary(bp,bt,erlog,obs,'gen');
+rel = psyrat_data.rel;
+gaussian9 = psyrat_gaussian9_origin(rel);
+dep = local_dod_summary(bp,bt,erlog,obs,'dep',gaussian9);
+gen = local_dod_summary(bp,bt,erlog,obs,'gen',gaussian9);
 
 local_plot_dod_outputs(bp,bt,erlog,obs,sel_events,groupnames{state.gidx},...
-    state.gridmax,state.metric,dep,gen);
+    state.gridmax,state.metric,dep,gen,rel);
 
 %Explain the numbers just drawn when one of the quantities that has to be a
 %variance was not (RC-43). The DoD route builds no relsummary, so
@@ -389,9 +406,9 @@ local_plot_dod_outputs(bp,bt,erlog,obs,sel_events,groupnames{state.gidx},...
 %
 %dep only, not dep and gen: the two records are bit-identical, and the note sums
 %counts across whatever it is given. See psyrat_dod_admissibility_note.
-adm_note = psyrat_dod_admissibility_note(dep);
+adm_note = psyrat_dod_admissibility_note(dep,gaussian9);
 if ~isempty(adm_note)
-    warndlg(adm_note,'Coefficient is not interpretable as a reliability');
+    warndlg(adm_note,psyrat_admissibility_title(gaussian9));
 end
 
 end
@@ -621,7 +638,7 @@ if iscell(erlog)
 end
 end
 
-function summary = local_dod_summary(bp,bt,erlog,obs,metric)
+function summary = local_dod_summary(bp,bt,erlog,obs,metric,gaussian9)
 if any(obs <= 0)
     summary = struct(...
         'pt',0,'ll',0,'ul',0,...
@@ -633,12 +650,13 @@ summary = psyrat_dodiffrel(...
     'bp',bp,...
     'bt',bt,...
     'er_var',erlog,...
+    'gaussian9',gaussian9,...
     'obs',obs,...
     'est',metric,...
     'CI',.95);
 end
 
-function local_plot_dod_outputs(bp,bt,erlog,obs,sel_events,gname,gridmax,metric,dep,gen)
+function local_plot_dod_outputs(bp,bt,erlog,obs,sel_events,gname,gridmax,metric,dep,gen,rel)
 outfigs = findall(0,'Type','figure','Name','DoD Reliability Outputs');
 if ~isempty(outfigs)
     close(outfigs);
@@ -648,7 +666,12 @@ fig = figure;
 fig.Tag = 'psyrat_output';
 set(fig,'NumberTitle','Off');
 set(fig,'Name','DoD Reliability Outputs');
-set(fig,'Position',[120 80 1180 760]);
+gaussian9 = psyrat_gaussian9_origin(rel);
+offset = 0;
+if gaussian9
+    offset = 460;
+end
+set(fig,'Position',[120 80 1180 760-offset]);
 
 metric_name = 'Dependability';
 if metric == 2
@@ -661,37 +684,91 @@ trial_text = sprintf('Entered trials: [%d %d %d %d]',obs(1),obs(2),obs(3),obs(4)
 
 uicontrol(fig,'Style','text','FontSize',12,'HorizontalAlignment','left',...
     'String',['Group: ' gname],...
-    'Position',[20 720 360 24]);
+    'Position',[20 720-offset 360 24]);
 uicontrol(fig,'Style','text','FontSize',12,'HorizontalAlignment','left',...
     'String',contrast_text,...
-    'Position',[20 694 760 24]);
+    'Position',[20 694-offset 760 24]);
 %The ICC columns of the table below are evaluated with the UNSCALED contrast
 %variances (psyrat_dodiffrel :151-152), i.e. at a single observation, so say so
 %here rather than leave the reader to assume the entered trial counts apply to
 %them. Same qualifier the formula catalog uses for the conditional ICCs.
+output_header = [trial_text ' | ICC columns are single-observation (n''=1)'];
+if ~gaussian9
+    output_header = [trial_text ' | Heatmap metric: ' metric_name ...
+        ' | ICC columns are single-observation (n''=1)'];
+end
 uicontrol(fig,'Style','text','FontSize',11,'HorizontalAlignment','left',...
-    'String',[trial_text ' | Heatmap metric: ' metric_name ...
-    ' | ICC columns are single-observation (n''=1)'],...
-    'Position',[20 670 900 24]);
+    'String',output_header,...
+    'Position',[20 670-offset 900 24]);
 
 if any(obs == 0)
     uicontrol(fig,'Style','text','FontSize',10,'ForegroundColor',[0.70 0.00 0.00],...
         'HorizontalAlignment','left',...
         'String','Note: one or more entered trial counts are 0; summary reliability is reported as 0.',...
-        'Position',[20 646 760 22]);
+        'Position',[20 646-offset 760 22]);
 end
 
 tab = cell(2,7);
 tab(1,:) = {'Dependability',dep.pt,dep.ll,dep.ul,dep.icc_pt,dep.icc_ll,dep.icc_ul};
 tab(2,:) = {'Generalizability',gen.pt,gen.ll,gen.ul,gen.icc_pt,gen.icc_ll,gen.icc_ul};
 tab = local_round_cells(tab,4);
+if isfield(dep,'withheld_dependability') && dep.withheld_dependability
+    tab(1,2:4) = {'Withheld','--','--'};
+end
 
 uitable('Parent',fig,...
     'Data',tab,...
     'ColumnName',{'Coefficient','Point','Low CrI','High CrI','ICC Point','ICC Low','ICC High'},...
     'ColumnWidth',{140 90 90 90 90 90 90},...
     'RowName',[],...
-    'Position',[20 500 700 130]);
+    'Position',[20 500-offset 700 130]);
+
+table_estimand = ['draw-level: mean and CrI of the coefficient computed on ',...
+    'every posterior draw (psyrat_dodiffrel)'];
+%The table's own warning, made persistent. psyrat_dod_generate raises the
+%draw-level admissibility note as a transient warndlg AFTER this window is
+%built, so a saved figure or image of this window showed a coefficient such as
+%D = .3300 with nothing attached. The grid mask cannot stand in for it: the
+%mask is a deterministic check at the component MEANS, while the table's
+%record counts negative DRAWS -- equally weighted trial contrasts of -.5 and
+%1.5 have a valid mean of .5 (every grid cell drawn) and one negative draw
+%(table not interpretable). Nothing is recomputed: dep already carries its
+%record, and dep only, because the dep and gen records are bit-identical and
+%the note sums counts across whatever it is given (psyrat_dod_admissibility_note).
+%The zero-count stand-in from local_dod_summary carries no record and gets
+%no warning, matching the existing convention. Only a NEGATIVE quantity is an
+%invalidity (psyrat_admissibility_hasneg); a legitimate exact-zero component
+%is carried in the stored note without a warning line.
+dodtable = struct;
+dodtable.estimand = table_estimand;
+dodtable.obs = obs;
+dodtable.events = sel_events(:)';
+dodtable.group = gname;
+dodtable.dep = dep;
+dodtable.gen = gen;
+if isfield(dep,'admissibility') && ~isempty(dep.admissibility)
+    dodtable.adm_note = psyrat_dod_admissibility_note(dep,gaussian9);
+    dodtable.invalid = psyrat_admissibility_hasneg(dep.admissibility);
+    dodtable.record = ['dep record only: the dep and gen records are ',...
+        'bit-identical, so one is stored and counted'];
+else
+    dodtable.adm_note = '';
+    dodtable.invalid = false;
+    dodtable.record = ['zero-count stand-in: no draws were evaluated, the ',...
+        'coefficients are 0 by convention and carry no admissibility record'];
+end
+
+if gaussian9
+    notes = psyrat_gaussian9_notes(rel);
+    if dodtable.invalid
+        diagnostic = strjoin(strsplit(dodtable.adm_note,newline),' ');
+        notes = [notes; {diagnostic}];
+    end
+    psyrat_figure_top_note(fig,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+    movegui(fig,'onscreen');
+    set(fig,'UserData',struct('dodtable',dodtable,'reporting_notes',{notes}));
+    return
+end
 
 grid = 0:gridmax;
 bp_mean = squeeze(mean(bp,1));
@@ -796,8 +873,6 @@ uicontrol(fig,'Style','text','FontSize',10,'HorizontalAlignment','left',...
 %band between the axes titles (about y = 340) and the table (y = 500).
 grid_estimand = ['plug-in: ratio of posterior MEAN variance components ',...
     '(no interval)'];
-table_estimand = ['draw-level: mean and CrI of the coefficient computed on ',...
-    'every posterior draw (psyrat_dodiffrel)'];
 uicontrol(fig,'Style','text','FontSize',10,'HorizontalAlignment','left',...
     'String',{['Heatmaps: plug-in ratio of posterior MEAN variance ' ...
     'components; no interval.'];...
@@ -805,38 +880,6 @@ uicontrol(fig,'Style','text','FontSize',10,'HorizontalAlignment','left',...
     'These are different summaries of the same posterior and can differ.']},...
     'Position',[20 448 1140 40]);
 
-%The table's own warning, made persistent. psyrat_dod_generate raises the
-%draw-level admissibility note as a transient warndlg AFTER this window is
-%built, so a saved figure or image of this window showed a coefficient such as
-%D = .3300 with nothing attached. The grid mask cannot stand in for it: the
-%mask is a deterministic check at the component MEANS, while the table's
-%record counts negative DRAWS -- equally weighted trial contrasts of -.5 and
-%1.5 have a valid mean of .5 (every grid cell drawn) and one negative draw
-%(table not interpretable). Nothing is recomputed: dep already carries its
-%record, and dep only, because the dep and gen records are bit-identical and
-%the note sums counts across whatever it is given (psyrat_dod_admissibility_note).
-%The zero-count stand-in from local_dod_summary carries no record and gets
-%no warning, matching the existing convention. Only a NEGATIVE quantity is an
-%invalidity (psyrat_admissibility_hasneg); a legitimate exact-zero component
-%is carried in the stored note without a warning line.
-dodtable = struct;
-dodtable.estimand = table_estimand;
-dodtable.obs = obs;
-dodtable.events = sel_events(:)';
-dodtable.group = gname;
-dodtable.dep = dep;
-dodtable.gen = gen;
-if isfield(dep,'admissibility') && ~isempty(dep.admissibility)
-    dodtable.adm_note = psyrat_dod_admissibility_note(dep);
-    dodtable.invalid = psyrat_admissibility_hasneg(dep.admissibility);
-    dodtable.record = ['dep record only: the dep and gen records are ',...
-        'bit-identical, so one is stored and counted'];
-else
-    dodtable.adm_note = '';
-    dodtable.invalid = false;
-    dodtable.record = ['zero-count stand-in: no draws were evaluated, the ',...
-        'coefficients are 0 by convention and carry no admissibility record'];
-end
 if dodtable.invalid
     %in the free band below the estimand caption and above the axes titles
     uicontrol(fig,'Style','text','FontSize',10,'ForegroundColor',[0.70 0.00 0.00],...

@@ -2,7 +2,7 @@ function psyratver = psyrat_defineversion
 %Set version for PsyRAT
 %
 %
-
+%
 %This function just sets the version number for loading by various scripts
 %
 %Input
@@ -48,7 +48,7 @@ function psyratver = psyrat_defineversion
 %numel(...) ~= 3 guard does not fire. The same holds for the test helper
 %localStepVersion. Keep any future suffix in the '<x.y.z>-<tag>' shape: a suffix
 %that perturbs the leading x.y.z would trip 'psyrat:versionparse'.
-psyratver = '0.1.1-beta';
+psyratver = '0.1.2-beta';
 
 
 end

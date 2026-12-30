@@ -59,7 +59,7 @@ supported = psyrat_native_supported(key);
 switch engine_code
     case 1
         %forced CmdStan: keep today's behavior; the downstream preflight
-        %(psyrat_require_min_cmdstan) reports a missing/old CmdStan clearly.
+        %(psyrat_require_min_cmdstan) reports a missing or rejected CmdStan installation.
         %No capability detection needed - return before touching `avail` so the
         %common path adds zero overhead.
         chosen = 'cmdstan';
@@ -107,20 +107,14 @@ switch engine_code
             chosen = 'cmdstan';
             return;
         end
-        %CmdStan is present but BELOW the minimum version: do not silently fall
-        %back to an approximate native engine. Match the forced-CmdStan preflight
-        %(psyrat_require_min_cmdstan), which hard-errors on an old CmdStan, and
-        %tell the user to upgrade. A native engine is still reachable by forcing
-        %it explicitly (engine 2/3), which the message points out.
-        if isfield(avail,'cmdstan_status') && strcmp(avail.cmdstan_status,'tooold')
-            error('PsyRAT:cmdstanVersion',['%s\n\nHow to fix: upgrade CmdStan ' ...
-                '(psyrat_installdependents installs the tested version) and ' ...
-                'restart MATLAB. To proceed without upgrading, explicitly choose ' ...
-                'a native engine (engine 3 = HMC or engine 2 = fitlme); native ' ...
-                'results are approximate / not bit-identical to CmdStan.'], ...
+        %An invalid or ambiguous selection must be resolved before auto can proceed.
+        if isfield(avail,'cmdstan_status') && ...
+                any(strcmp(avail.cmdstan_status,{'tooold','invalidpin','incomplete','ambiguous'}))
+            error('PsyRAT:cmdstanVersion',['%s\n\n' ...
+                'Select the pinned CmdStan release or explicitly choose a native engine.'], ...
                 avail.details.cmdstan);
         end
-        %CmdStan absent/broken/unreadable: fall back, warning clearly at each step
+        %The ordinary native cascade remains available without a CmdStan pin.
         if avail.hmc && ismember('hmc',supported)
             local_warn_banner('PsyRAT:fallbackHMC',sprintf(['CmdStan is ' ...
                 'unavailable (%s).\nFalling back to the native HMC engine ' ...

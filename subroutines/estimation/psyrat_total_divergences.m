@@ -1,21 +1,23 @@
-function ndiv = psyrat_total_divergences(convdata)
-%Total the HMC divergent-transition counts that psyrat_storeconv stamped into
-%the header cell (column 4) of each fit's convergence table.
+function [known, complete, conflict, recorded] = psyrat_total_divergences(convdata, recorded)
+%Read HMC divergent-transition counts from fit convergence tables.
 %
-%ndiv = psyrat_total_divergences(convdata)
+%[known, complete, conflict] = psyrat_total_divergences(convdata, recorded)
 %
 %Input:
 % convdata - the REL.out.conv.data field. It takes the same two shapes
-%  psyrat_checkconv handles: a 1xN cell whose elements are per-fit convergence
-%  tables (one fit per measurement/occasion/group), or a single convergence
-%  table (an Mx3-or-4 cell) when there is only one fit.
+%  psyrat_checkconv handles: a cell of per-fit convergence tables or a
+%  single convergence table. The count is stored in header cell {1,4}.
+% recorded - optional saved aggregate. Used alone only when tables are
+%  absent or all have the old three-column layout with no count field.
 %
 %Output:
-% ndiv - the summed divergent-transition count across all fits, or NaN when no
-%  fit recorded a count. NaN means "not assessed": native engines (MATLAB's
-%  hmcSampler exposes no divergence diagnostic; fitlme is not MCMC), legacy
-%  results files predating this field, and older Stan versions all yield NaN,
-%  and the count is reported only when it is a real, non-negative number.
+% known - the sum of validated counts, or NaN if none are available.
+%  Kept as the first output for existing callers that need the subtotal.
+% complete - true when known can be reported as the run total. Incomplete
+%  results use known only as a lower bound, capped at flintmax if necessary.
+% recorded - validated saved aggregate, possibly unconfirmed.
+% conflict - a valid saved number disagrees with the complete table total
+%  or is smaller than a known subtotal.
 %
 %Divergences are report-only. This total is surfaced to the user (console plus
 %the results viewer via psyrat_convergence_notice) but never feeds the
@@ -38,41 +40,77 @@ function ndiv = psyrat_total_divergences(convdata)
 %     <http://www.gnu.org/licenses/>.
 %
 
-ndiv = NaN;
+if nargin < 2
+    recorded = NaN;
+end
+recorded = local_valid_count(recorded);
+known = NaN;
+complete = false;
+conflict = false;
 
-if ~iscell(convdata) || isempty(convdata)
+if isequal(convdata,[]) || (iscell(convdata) && isempty(convdata))
+    known = recorded;
+    complete = ~isnan(known);
+    return
+end
+if ~iscell(convdata) || ~ismatrix(convdata)
     return;
 end
 
-%mirror psyrat_checkconv's shape test: a row count of 1 means convdata is a
-%1xN container of per-fit tables; otherwise convdata is a single table.
-[a,nloops] = size(convdata);
-if a == 1
-    counts = nan(1,nloops);
-    for i = 1:nloops
-        counts(i) = local_cell_count(convdata{i});
-    end
+%An empty or malformed member of a collection is still an unknown fit.
+%Keep it in the denominator even when the other tables are usable.
+nested = cellfun(@(x) iscell(x) && ismatrix(x) && ...
+    size(x,1) >= 2 && size(x,2) >= 3,convdata);
+if isvector(convdata) || any(nested(:)) || all(cellfun(@iscell,convdata(:)))
+    tables = convdata;
 else
-    counts = local_cell_count(convdata);
+    tables = {convdata};
 end
-
-%report the sum only if at least one fit recorded a real count; otherwise leave
-%NaN so downstream surfacing stays silent.
-real = counts(~isnan(counts));
-if ~isempty(real)
-    ndiv = sum(real);
-end
-
-end
-
-function c = local_cell_count(tbl)
-%Read the divergence count from a single convergence table's header cell,
-%returning NaN unless it is present and a real numeric scalar.
-c = NaN;
-if iscell(tbl) && size(tbl,2) >= 4
-    v = tbl{1,4};
-    if isnumeric(v) && isscalar(v)
-        c = v;
+counts = nan(size(tables));
+legacy = false(size(tables));
+for k = 1:numel(tables)
+    tbl = tables{k};
+    if iscell(tbl) && ismatrix(tbl) && size(tbl,1) >= 2 && size(tbl,2) >= 3 && ...
+            all(cellfun(@(s) (ischar(s) && isrow(s) && ~isempty(s)) || ...
+            (isstring(s) && isscalar(s) && ~ismissing(s) && strlength(s) > 0),tbl(1,1:3)))
+        legacy(k) = size(tbl,2) == 3;
+        if size(tbl,2) >= 4
+            counts(k) = local_valid_count(tbl{1,4});
+        end
     end
+end
+
+if all(legacy(:))
+    known = recorded;
+    complete = ~isnan(known);
+    return
+end
+
+valid = counts(~isnan(counts));
+if isempty(valid)
+    return
+end
+known = 0;
+complete = numel(valid) == numel(tables);
+for k = 1:numel(valid)
+    if valid(k) > flintmax - known
+        known = flintmax;
+        complete = false;
+        % Even an aggregate equal to this cap is smaller than the known sum.
+        conflict = ~isnan(recorded);
+        return
+    end
+    known = known + valid(k);
+end
+conflict = ~isnan(recorded) && (recorded < known || (complete && recorded ~= known));
+complete = complete && ~conflict;
+end
+
+function count = local_valid_count(value)
+count = NaN;
+% Limit counts to exact consecutive integers in the reported numeric type.
+if isnumeric(value) && isscalar(value) && isreal(value) && isfinite(value) && ...
+        value >= 0 && value == fix(value) && uint64(full(value)) <= uint64(flintmax)
+    count = full(double(value));
 end
 end

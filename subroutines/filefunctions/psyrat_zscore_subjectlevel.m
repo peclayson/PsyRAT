@@ -6,10 +6,12 @@ function zvec = psyrat_zscore_subjectlevel(datatable,rawcol)
 %
 %The dimension predictors are continuous covariates that are constant within a
 %participant (e.g., a questionnaire total such as pswq_total). This helper
-%mirrors the brms standardize_subject_level step: it takes one value per id,
-%z-scores those values across participants (mean 0, SD 1 between subjects), and
-%broadcasts the standardized value back to every row of that participant. The
-%returned vector is aligned to the rows of datatable.
+%mirrors the brms standardize_subject_level step: it takes one value per
+%participant, z-scores those values across participants (mean 0, SD 1 between
+%subjects), and broadcasts the standardized value back to every row of that
+%participant. The returned vector is aligned to the rows of datatable. Ids may
+%start again in every group, so with a 'group' column a participant is an id
+%within a group.
 %
 %Standardizing once across the whole sample (before any group/event chunking)
 %keeps z = 0 at the overall mean and puts every group on a comparable
@@ -73,31 +75,38 @@ rawvals = double(rawvals(:));
 %gidx maps each row to its participant index, so per-subject grouping is a
 %cheap integer compare (gidx == s) rather than an O(N) ismember scan per
 %participant, and the final broadcast is a single vectorized index.
-[uid,ia,gidx] = unique(ids,'stable');
-nsub = numel(uid);
+hasgroup = ismember('group',datatable.Properties.VariableNames);
+if hasgroup
+    [~,ia,gidx] = unique(datatable(:,{'group','id'}),'rows','stable');
+else
+    [~,ia,gidx] = unique(ids,'stable');
+end
+nsub = numel(ia);
 subjvals = nan(nsub,1);
 
 for s = 1:nsub
     vals = rawvals(gidx == s);
-    finitevals = vals(isfinite(vals));
+    who = char(string(ids(ia(s)))); %the participant, for the messages
+    if hasgroup
+        who = sprintf('%s'' in group ''%s',who,char(string(datatable.group(ia(s)))));
+    end
 
-    if isempty(finitevals)
+    if ~all(isfinite(vals))
         error('dimprep:missing',... %Error code and associated error
-            ['Participant ''%s'' has no finite value for dimension ''%s''. ',...
-            'Subject-level dimensions must be present for every participant.'],...
-            char(string(uid(s))),rawcol);
+            ['Participant ''%s'' has a missing or infinite value for ',...
+            'dimension ''%s''. Every row of a participant needs the value.'],...
+            who,rawcol);
     end
 
     %constant-within-participant check (allow a tiny numeric tolerance)
-    if (max(finitevals) - min(finitevals)) > ...
-            (1e-9 * max(1,abs(mean(finitevals))))
+    if (max(vals) - min(vals)) > (1e-9 * max(1,abs(mean(vals))))
         error('dimprep:notconstant',... %Error code and associated error
             ['Dimension ''%s'' is not constant within participant ''%s''. ',...
             'Dimension predictors must be between-person (one value per ',...
-            'participant).'],rawcol,char(string(uid(s))));
+            'participant).'],rawcol,who);
     end
 
-    subjvals(s) = finitevals(1);
+    subjvals(s) = vals(1);
 end
 
 m = mean(subjvals);
@@ -118,8 +127,8 @@ end
 %identified. Warn now, before the (long) CmdStan run, rather than only at plot
 %time. This is a warning, not an error: the other groups remain estimable and
 %the whole-sample standardization itself is valid.
-if ismember('group',datatable.Properties.VariableNames)
-    subjgrp = datatable.group(ia);   % one group per subject, in uid order
+if hasgroup
+    subjgrp = datatable.group(ia);   % the group of each participant
     ugrp = unique(subjgrp,'stable');
     if numel(ugrp) > 1
         for g = 1:numel(ugrp)

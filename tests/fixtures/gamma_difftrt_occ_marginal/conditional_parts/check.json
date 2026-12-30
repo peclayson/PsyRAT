@@ -1,0 +1,7 @@
+{
+ "kind": "check",
+ "detail_vs_method_a_max_abs_difference": 5.05151476204446e-14,
+ "corr_num_vs_closed_form_max_relative_difference": 1.99840144432528e-15,
+ "software": "R version 4.4.2 (2024-10-31)",
+ "seconds": 57.5861740112305
+}

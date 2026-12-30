@@ -1,0 +1,180 @@
+# Output of size_gamma1516_definitions_mc.py (numpy dry run of the Monte Carlo tests; not MATLAB)
+# python3 size_gamma1516_definitions_mc.py --detect
+planted error 1.00%, SE 0.15% of target: detected with probability 0.9209
+planted error 0.75%, SE 0.15% of target: detected with probability 0.4881
+planted error 0.50%, SE 0.15% of target: detected with probability 0.0690
+planted error 1.00%, SE 0.10% of target: detected with probability 1.0000
+planted error 0.00%, SE 0.15% of target: detected with probability 0.0000
+
+# python3 size_gamma1516_definitions_mc.py
+
+scenario A: counts (4, 6), occasions 2, 400000 blocks
+  CE  universe  closed 4.36294 mc 4.37095 statistic -0.64 relSE 0.2853% one-block relSD 1.90 g +0.0052 influence 0.028
+  CE  relative  closed 2.07451 mc 2.07299 statistic +0.31 relSE 0.2397% one-block relSD 1.48 g +0.0051 influence 0.027
+  CE  absolute  closed 2.73037 mc 2.73206 statistic -0.40 relSE 0.1544% one-block relSD 1.13 g +0.0045 influence 0.037
+  CS  universe  closed 4.89563 mc 4.87525 statistic +1.31 relSE 0.3171% one-block relSD 1.75 g +0.0053 influence 0.037
+  CS  relative  closed 1.54182 mc 1.54134 statistic +0.11 relSE 0.2849% one-block relSD 1.47 g +0.0051 influence 0.043
+  CS  absolute  closed 2.65229 mc 2.66057 statistic -1.52 relSE 0.2057% one-block relSD 1.18 g +0.0047 influence 0.026
+  CES universe  closed 3.47599 mc 3.48318 statistic -0.61 relSE 0.3392% one-block relSD 2.20 g +0.0047 influence 0.035
+  CES relative  closed 2.96146 mc 2.96619 statistic -0.75 relSE 0.2115% one-block relSD 1.49 g +0.0051 influence 0.028
+  CES absolute  closed 4.65623 mc 4.64903 statistic +0.97 relSE 0.1597% one-block relSD 1.16 g +0.0047 influence 0.036
+  components: 3200000 blocks
+  difference component P   closed 3.47599 mc 3.48555 statistic -1.41 g +0.0017 influence 0.019
+  event 1    component P   closed 3.09209 mc 3.09646 statistic -0.74 g +0.0021 influence 0.023
+  event 2    component P   closed 2.17017 mc 2.16613 statistic +1.21 g +0.0027 influence 0.026
+  covariance component P   closed 0.893135 mc 0.888522 statistic +1.48 g +0.0009 influence 0.015
+  difference component O   closed 2.07781 mc 2.07745 statistic +0.12 g +0.0019 influence 0.018
+  event 1    component O   closed 0.943682 mc 0.943893 statistic -0.11 g +0.0019 influence 0.017
+  event 2    component O   closed 0.724474 mc 0.723932 statistic +0.38 g +0.0020 influence 0.022
+  covariance component O   closed -0.204827 mc -0.204814 statistic -0.01 g +0.0000 influence 0.013
+  difference component T   closed 2.28838 mc 2.2872 statistic +0.24 g +0.0014 influence 0.027
+  event 1    component T   closed 2.4348 mc 2.43659 statistic -0.40 g +0.0018 influence 0.022
+  event 2    component T   closed 0.53088 mc 0.529637 statistic +1.33 g +0.0021 influence 0.019
+  covariance component T   closed 0.338651 mc 0.339515 statistic -0.62 g +0.0005 influence 0.015
+  difference component PO  closed 1.77391 mc 1.77298 statistic +0.69 g +0.0023 influence 0.021
+  event 1    component PO  closed 1.45196 mc 1.4508 statistic +0.83 g +0.0025 influence 0.021
+  event 2    component PO  closed 1.34501 mc 1.34318 statistic +1.36 g +0.0029 influence 0.026
+  covariance component PO  closed 0.511534 mc 0.510496 statistic +1.09 g +0.0015 influence 0.015
+  difference component PT  closed 6.23461 mc 6.23773 statistic -0.49 g +0.0023 influence 0.019
+  event 1    component PT  closed 4.56651 mc 4.56674 statistic -0.05 g +0.0025 influence 0.019
+  event 2    component PT  closed 0.926533 mc 0.927754 statistic -1.32 g +0.0029 influence 0.028
+  covariance component PT  closed -0.370781 mc -0.371619 statistic +0.59 g -0.0008 influence 0.015
+  difference component OT  closed 0.6076 mc 0.607735 statistic -0.20 g +0.0023 influence 0.021
+  event 1    component OT  closed 0.502411 mc 0.502206 statistic +0.37 g +0.0027 influence 0.028
+  event 2    component OT  closed 0.391085 mc 0.390948 statistic +0.32 g +0.0028 influence 0.024
+  covariance component OT  closed 0.142948 mc 0.142709 statistic +0.88 g +0.0012 influence 0.021
+  difference component POT closed 0.29943 mc 0.299321 statistic +0.31 g +0.0045 influence 0.053
+  event 1    component POT closed 0.193944 mc 0.193944 statistic -0.00 g +0.0062 influence 0.073
+  event 2    component POT closed 0.112599 mc 0.112518 statistic +0.45 g +0.0067 influence 0.062
+  covariance component POT closed 0.00355625 mc 0.00357102 statistic -0.15 g +0.0004 influence 0.035
+  observation variance 1 closed 3.01741 mc 3.02095 statistic -1.53 relSE 0.0769% g +0.0020 influence 0.022
+  observation variance 2 closed 2.93586 mc 2.93588 statistic -0.01 relSE 0.0740% g +0.0051 influence 0.067
+
+scenario B: counts (5, 3), occasions 3, 200000 blocks
+  CE  universe  closed 3.71253 mc 3.69983 statistic +0.77 relSE 0.4456% one-block relSD 1.89 g +0.0075 influence 0.052
+  CE  relative  closed 1.80577 mc 1.80916 statistic -0.57 relSE 0.3266% one-block relSD 1.48 g +0.0072 influence 0.050
+  CE  absolute  closed 2.34191 mc 2.34675 statistic -0.66 relSE 0.3143% one-block relSD 1.11 g +0.0059 influence 0.033
+  CS  universe  closed 4.42596 mc 4.42505 statistic +0.06 relSE 0.3216% one-block relSD 1.70 g +0.0075 influence 0.041
+  CS  relative  closed 1.09234 mc 1.0931 statistic -0.18 relSE 0.3976% one-block relSD 1.48 g +0.0071 influence 0.037
+  CS  absolute  closed 1.7767 mc 1.77571 statistic +0.27 relSE 0.2072% one-block relSD 1.16 g +0.0063 influence 0.037
+  CES universe  closed 3.17341 mc 3.1826 statistic -0.56 relSE 0.5215% one-block relSD 2.10 g +0.0068 influence 0.040
+  CES relative  closed 2.34489 mc 2.35151 statistic -0.83 relSE 0.3380% one-block relSD 1.49 g +0.0073 influence 0.049
+  CES absolute  closed 3.5127 mc 3.51378 statistic -0.11 relSE 0.2885% one-block relSD 1.15 g +0.0064 influence 0.041
+  components: 3200000 blocks
+  difference component P   closed 3.17341 mc 3.17393 statistic -0.07 g +0.0016 influence 0.016
+  event 1    component P   closed 2.83615 mc 2.83508 statistic +0.22 g +0.0021 influence 0.025
+  event 2    component P   closed 1.96522 mc 1.96588 statistic -0.25 g +0.0027 influence 0.027
+  covariance component P   closed 0.813982 mc 0.813518 statistic +0.19 g +0.0010 influence 0.015
+  difference component O   closed 1.89497 mc 1.89606 statistic -0.42 g +0.0019 influence 0.016
+  event 1    component O   closed 0.865571 mc 0.868365 statistic -1.40 g +0.0019 influence 0.025
+  event 2    component O   closed 0.656056 mc 0.656499 statistic -0.38 g +0.0020 influence 0.024
+  covariance component O   closed -0.186674 mc -0.185598 statistic -0.97 g +0.0000 influence 0.013
+  difference component T   closed 2.09673 mc 2.10289 statistic -1.16 g +0.0014 influence 0.023
+  event 1    component T   closed 2.23326 mc 2.23389 statistic -0.13 g +0.0019 influence 0.028
+  event 2    component T   closed 0.480745 mc 0.481224 statistic -0.49 g +0.0021 influence 0.031
+  covariance component T   closed 0.308638 mc 0.306111 statistic +1.85 g +0.0005 influence 0.013
+  difference component PO  closed 1.61737 mc 1.61816 statistic -0.46 g +0.0023 influence 0.021
+  event 1    component PO  closed 1.33178 mc 1.33032 statistic +1.06 g +0.0025 influence 0.022
+  event 2    component PO  closed 1.21799 mc 1.21718 statistic +0.68 g +0.0029 influence 0.029
+  covariance component PO  closed 0.4662 mc 0.464669 statistic +2.03 g +0.0015 influence 0.014
+  difference component PT  closed 5.7034 mc 5.70429 statistic -0.17 g +0.0023 influence 0.025
+  event 1    component PT  closed 4.18853 mc 4.18964 statistic -0.26 g +0.0026 influence 0.032
+  event 2    component PT  closed 0.839032 mc 0.839568 statistic -0.68 g +0.0029 influence 0.031
+  covariance component PT  closed -0.337921 mc -0.33754 statistic -0.32 g -0.0008 influence 0.014
+  difference component OT  closed 0.554418 mc 0.553217 statistic +2.28 g +0.0022 influence 0.023
+  event 1    component OT  closed 0.460825 mc 0.460436 statistic +0.77 g +0.0026 influence 0.031
+  event 2    component OT  closed 0.354152 mc 0.354277 statistic -0.41 g +0.0027 influence 0.023
+  covariance component OT  closed 0.130279 mc 0.130748 statistic -1.72 g +0.0012 influence 0.018
+  difference component POT closed 0.273373 mc 0.273373 statistic -0.00 g +0.0046 influence 0.047
+  event 1    component POT closed 0.17789 mc 0.177818 statistic +0.29 g +0.0063 influence 0.066
+  event 2    component POT closed 0.101965 mc 0.101921 statistic +0.32 g +0.0068 influence 0.066
+  covariance component POT closed 0.00324108 mc 0.0031827 statistic +0.78 g +0.0005 influence 0.033
+  observation variance 1 closed 2.79435 mc 2.7961 statistic -0.90 relSE 0.0700% g +0.0020 influence 0.025
+  observation variance 2 closed 3.09751 mc 3.09517 statistic +0.91 relSE 0.0830% g +0.0044 influence 0.044
+
+scenario C: counts (6, 6), occasions 1, 200000 blocks
+  CE  universe  closed 5.64623 mc 5.65715 statistic -0.61 relSE 0.3181% one-block relSD 1.68 g +0.0074 influence 0.042
+  CE  relative  closed 1.24293 mc 1.24273 statistic +0.05 relSE 0.3126% one-block relSD 1.45 g +0.0068 influence 0.036
+  CE  absolute  closed 1.59723 mc 1.59576 statistic +0.40 relSE 0.2323% one-block relSD 1.08 g +0.0054 influence 0.033
+  CS  universe  closed 4.34594 mc 4.34573 statistic +0.01 relSE 0.4106% one-block relSD 1.95 g +0.0068 influence 0.048
+  CS  relative  closed 2.54323 mc 2.52962 statistic +1.58 relSE 0.3377% one-block relSD 1.45 g +0.0069 influence 0.039
+  CS  absolute  closed 3.78423 mc 3.77609 statistic +0.90 relSE 0.2401% one-block relSD 1.11 g +0.0059 influence 0.036
+  CES universe  closed 4.08258 mc 4.09928 statistic -0.89 relSE 0.4575% one-block relSD 2.04 g +0.0067 influence 0.038
+  CES relative  closed 2.80658 mc 2.80864 statistic -0.28 relSE 0.2619% one-block relSD 1.45 g +0.0068 influence 0.034
+  CES absolute  closed 4.2896 mc 4.30381 statistic -1.29 relSE 0.2560% one-block relSD 1.12 g +0.0059 influence 0.032
+  components: 3200000 blocks
+  difference component P   closed 4.08258 mc 4.07894 statistic +0.61 g +0.0019 influence 0.017
+  event 1    component P   closed 2.6127 mc 2.61266 statistic +0.01 g +0.0022 influence 0.024
+  event 2    component P   closed 1.46988 mc 1.46791 statistic +0.85 g +0.0022 influence 0.021
+  covariance component P   closed 0 mc 0.000817336 statistic -0.52 g +0.0000 influence 0.012
+  difference component O   closed 1.12871 mc 1.12756 statistic +0.58 g +0.0015 influence 0.014
+  event 1    component O   closed 0.722333 mc 0.720613 statistic +1.33 g +0.0018 influence 0.020
+  event 2    component O   closed 0.406379 mc 0.406476 statistic -0.12 g +0.0018 influence 0.017
+  covariance component O   closed 0 mc -0.000232721 statistic +0.36 g +0.0000 influence 0.011
+  difference component T   closed 1.45206 mc 1.45186 statistic +0.11 g +0.0016 influence 0.016
+  event 1    component T   closed 0.929261 mc 0.927278 statistic +1.38 g +0.0019 influence 0.016
+  event 2    component T   closed 0.522795 mc 0.523331 statistic -0.51 g +0.0019 influence 0.023
+  covariance component T   closed 0 mc -0.000625682 statistic +0.80 g -0.0000 influence 0.011
+  difference component PO  closed 1.56365 mc 1.56098 statistic +1.71 g +0.0020 influence 0.022
+  event 1    component PO  closed 1.00068 mc 0.998808 statistic +1.64 g +0.0023 influence 0.021
+  event 2    component PO  closed 0.562974 mc 0.562175 statistic +1.92 g +0.0023 influence 0.025
+  covariance component PO  closed 0 mc 2.1114e-06 statistic -0.00 g -0.0000 influence 0.011
+  difference component PT  closed 1.58013 mc 1.58243 statistic -1.69 g +0.0020 influence 0.018
+  event 1    component PT  closed 1.01123 mc 1.01252 statistic -1.43 g +0.0023 influence 0.031
+  event 2    component PT  closed 0.568908 mc 0.569044 statistic -0.22 g +0.0023 influence 0.017
+  covariance component PT  closed 0 mc -0.000432968 statistic +1.05 g -0.0000 influence 0.012
+  difference component OT  closed 0.673746 mc 0.674182 statistic -0.87 g +0.0019 influence 0.014
+  event 1    component OT  closed 0.431172 mc 0.431193 statistic -0.05 g +0.0022 influence 0.017
+  event 2    component OT  closed 0.242574 mc 0.242692 statistic -0.55 g +0.0022 influence 0.017
+  covariance component OT  closed 0 mc -0.000148706 statistic +0.87 g +0.0000 influence 0.014
+  difference component POT closed 0.0995827 mc 0.0995769 statistic +0.05 g +0.0037 influence 0.038
+  event 1    component POT closed 0.0637292 mc 0.0636655 statistic +0.70 g +0.0050 influence 0.047
+  event 2    component POT closed 0.0358535 mc 0.0358774 statistic -0.52 g +0.0052 influence 0.054
+  covariance component POT closed 0 mc -1.70145e-05 statistic +0.64 g +0.0001 influence 0.025
+  observation variance 1 closed 3.60002 mc 3.60114 statistic -0.42 relSE 0.0735% g +0.0022 influence 0.030
+  observation variance 2 closed 2.17786 mc 2.17798 statistic -0.08 relSE 0.0713% g +0.0022 influence 0.021
+
+scenario participant: counts (6, 9), occasions 2, 200000 blocks
+  CES universe  closed 3.1813 mc 3.18853 statistic -0.54 relSE 0.4203% one-block relSD 2.05 g +0.0076 influence 0.054
+  CES relative  closed 2.05589 mc 2.05169 statistic +0.59 relSE 0.3483% one-block relSD 1.48 g +0.0073 influence 0.044
+  CES absolute  closed 3.27021 mc 3.27813 statistic -0.77 relSE 0.3134% one-block relSD 1.18 g +0.0067 influence 0.040
+
+scenario typical: counts (4, 6), occasions 2, 200000 blocks
+  CES universe  closed 3.47599 mc 3.46793 statistic +0.47 relSE 0.4903% one-block relSD 2.17 g +0.0067 influence 0.042
+  CES relative  closed 2.88636 mc 2.8983 statistic -1.44 relSE 0.2875% one-block relSD 1.49 g +0.0073 influence 0.039
+  CES absolute  closed 4.58113 mc 4.57515 statistic +0.51 relSE 0.2535% one-block relSD 1.16 g +0.0065 influence 0.033
+
+scenario onepercent: counts (3, 2), occasions 1, 1600000 blocks
+  CES universe  closed 4.08258 mc 4.07879 statistic +0.50 relSE 0.1874% one-block relSD 2.40 g +0.0021 influence 0.016
+  CES relative  closed 4.51329 mc 4.51414 statistic -0.17 relSE 0.1084% one-block relSD 1.45 g +0.0024 influence 0.020
+  CES absolute  closed 6.47816 mc 6.47202 statistic +1.17 relSE 0.0812% one-block relSD 1.10 g +0.0020 influence 0.018
+
+scenario noise: counts (3, 5), occasions 2, 200000 blocks
+  CES universe  closed 0 mc 0.00188056 statistic -1.07 relSE 0.2140% one-block relSD 1.04 g -0.0001 influence 0.036
+  CES relative  closed 0.81963 mc 0.818996 statistic +0.22 relSE 0.3448% one-block relSD 1.49 g +0.0076 influence 0.050
+  CES absolute  closed 0.81963 mc 0.819229 statistic +0.18 relSE 0.2677% one-block relSD 1.10 g +0.0060 influence 0.039
+
+largest |statistic| of a correct quantity: 2.28 (critical value 5.1992)
+largest |g| 0.0076 (limit 0.02); largest influence 0.073 (limit 0.25)
+elapsed 37.3 s
+
+wrong oracles (|statistic| must exceed 5.1992):
+  allocation swap: consistency universe +42.2, relative -106.8; stability universe -33.0, relative +121.4
+  dropped trial covariance: consistency absolute +26.4
+  dropped person-by-trial covariance: consistency relative -24.5
+  omitted scale SD: observation variances -121.5, -222.5; consistency relative -14.8
+  mean trial count: participant relative -20.8, absolute -19.4
+  one percent: absolute error variance +13.5 (relative SE 0.0812%)
+
+realistic defects at scenario A (400000 blocks):
+  harmonic-mean multiplier               CE  relative  shift +1.482%    +6.2 SE here  blocks for 0.99: 6.49e+05
+  harmonic-mean multiplier               CES relative  shift +1.038%    +4.9 SE here  blocks for 0.99: 1.03e+06
+  harmonic-mean multiplier               CE  absolute  shift -0.126%    -0.8 SE here  blocks for 0.99: 3.75e+07
+  remainder omitted from the residual    CE  relative  shift -1.621%    -6.8 SE here  blocks for 0.99: 5.43e+05
+  remainder omitted from the residual    CS  relative  shift -2.181%    -7.7 SE here  blocks for 0.99: 4.23e+05
+  trial-by-occasion covariance dropped   CE  absolute  shift +0.873%    +5.7 SE here  blocks for 0.99: 7.77e+05
+  highest-order covariance dropped       CE  relative  shift +0.029%    +0.1 SE here  blocks for 0.99: 1.75e+09
+  occasion divisor applied twice         CE  universe  shift -10.165%   -35.6 SE here  blocks for 0.99: 1.95e+04
+
+# python3 size_gamma1516_definitions_mc.py --tails
+8400 comparisons: |t| > 3 in 0.0038 (t39: 0.0047), |t| > 4 in 0.00012 (t39: 0.00028), largest 4.08

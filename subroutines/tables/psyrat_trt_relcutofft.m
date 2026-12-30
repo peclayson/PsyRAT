@@ -197,16 +197,16 @@ if gui == 1
     uicontrol(psyrat_inctrl,'Style','text','fontsize',16,...
         'HorizontalAlignment','center',...
         'String',...
-        sprintf('%s Analyses, %0.2f Cutoff\n',...
+        sprintf('%s Analyses, %s Cutoff\n',...
         rel_name,...
-        psyrat_data.relsummary.relcutoff),...
+        psyrat_cutoff_text(psyrat_data.relsummary.relcutoff)),...
         'Position',[0 row figwidth 20]);   
 
     uicontrol(psyrat_inctrl,'Style','text','fontsize',16,...
         'HorizontalAlignment','center',...
         'String',...
         sprintf('Cutoff Used the %s',...
-        psyrat_data.relsummary.meascutoff),...
+        psyrat_cutoff_measure_label(psyrat_data)),...
         'Position',[0 row-20 figwidth 20]); 
 
     %Start a table
@@ -222,7 +222,13 @@ if gui == 1
         'HorizontalAlignment','center',...
         'String','Save Table',...
         'Position', [figwidth/8 25 figwidth/4 50],...
-        'Callback',{@psyrat_saveinctrltable,psyrat_data,inctrltable}); 
+        'Callback',{@psyrat_saveinctrltable,psyrat_data,inctrltable});
+
+    psyrat_d_occasion_figure_note(psyrat_inctrl, ...
+        psyrat_d_summary_notice(psyrat_data,'gcoeff'));
+    psyrat_figure_top_note(psyrat_inctrl,psyrat_trt_coeflabel(psyrat_data),'psyrat_trt_coefficient_note');   %G187
+    movegui(psyrat_inctrl,'onscreen');
+
 end
 
 end
@@ -257,6 +263,7 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
 
 switch psyrat_data.relsummary.gcoeff_name
     case 'dep'
@@ -269,17 +276,20 @@ end
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
     filehead = {'Table Generated on'; datestr(clock);''}; 
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     filehead{end+1} = '';
     filehead{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
     filehead{end+1} = sprintf('%s Cutoff: %0.4f',...
         rel_name,...
         psyrat_data.relsummary.relcutoff);
     filehead{end+1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        filehead{end+1} = dNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -290,10 +300,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
 elseif strcmpi(ext,'.csv')
     
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Table Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,' \n');
     %quote the runtime-content header lines per the CSV convention (B19,
     %psyrat_quote_csv_header): the filename and threshold text can carry
@@ -307,10 +317,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.relcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
 
     fprintf(fid,'%s', strcat('Label,',L.Cutoff,',',rel_name));

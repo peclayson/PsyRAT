@@ -4,7 +4,8 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
     % the FROZEN EXTERNAL ORACLE: the reference bundle's own stage-3 output on
     % the deterministic two-facet lane (synthetic occasions; the reference's
     % own two-facet fits were never sampled on real data, so this frozen lane
-    % plus live CmdStan recovery are the two-facet path's external checks).
+    % is the two-facet path's external check; the live recovery test runs only
+    % when asked).
     %
     % Beyond the one-facet class this pins THE DECOMPOSITION MAPPING: the
     % reference's CES/CE/CS families against reltype 3/1/2, on all-distinct
@@ -12,6 +13,9 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
     % passing by symmetry - including the property that CE/CS universes carry
     % their scaled facet term and therefore differ between the actual and
     % standardized designs.
+    %
+    % As in the one-facet class, PsyRAT sets the error covariances to zero, and
+    % the expected values are worked out without them (NonconcurrentDodReference).
     %
     % Tolerances as the one-facet class: RelTol 1e-9, AbsTol 1e-12 floor;
     % flags exact.
@@ -71,12 +75,22 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
             %CE/CS universes carry a scaled term, so they must genuinely
             %differ between designs on this fixture (n' primes != actual);
             %the CES universe, pure person variance, must NOT move.
-            t1 = localRunTrt(fx, 1);
-            testCase.verifyTrue(all(t1.uni_pt ~= t1.uni_pt_std), ...
-                'The CE universe must move with the D-study design.');
-            t3 = localRunTrt(fx, 3);
-            testCase.verifyEqual(t3.uni_pt, t3.uni_pt_std, 'AbsTol', 0, ...
-                'The CES universe is design-invariant by construction.');
+            % Use finite external draw targets. Two withheld component
+            % means cannot distinguish moving and invariant universes.
+            for up = {'CE','CS','CES'}
+                key = ['universe_' up{1} '_dod'];
+                x = act.(key); y = stdz.(key);
+                testCase.assertTrue(all(isfinite(x) & isfinite(y)));
+                if strcmp(up{1},'CES')
+                    testCase.verifyEqual(x,y,'AbsTol',0);
+                else
+                    testCase.verifyTrue(all(abs(x-y)>1e-12));
+                end
+            end
+            for rt = 1:3
+                t = localRunTrt(fx,rt);
+                testCase.verifyTrue(all(isnan([t.uni_pt;t.uni_pt_std])));
+            end
         end
 
         function testReltypeSelectsTheMatchingDecomposition(testCase)
@@ -84,17 +98,48 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
             %decomposition in the primary table columns: 1 = CE, 2 = CS,
             %3 = CES (the toolbox reltype convention of psyrat_diffrel_trt).
             fx = localLoadTrtLane();
-            [t3, dl] = localRunTrt(fx, 3);
-            t1 = localRunTrt(fx, 1);
-            t2 = localRunTrt(fx, 2);
-            testCase.verifyEqual(t3.gen_pt, mean(dl.G_ces, 1, 'omitnan')', ...
-                'AbsTol', 1e-12, 'reltype 3 must surface CES.');
-            testCase.verifyEqual(t1.gen_pt, mean(dl.G_ce, 1, 'omitnan')', ...
-                'AbsTol', 1e-12, 'reltype 1 must surface CE.');
-            testCase.verifyEqual(t2.gen_pt, mean(dl.G_cs, 1, 'omitnan')', ...
-                'AbsTol', 1e-12, 'reltype 2 must surface CS.');
-            testCase.verifyTrue(all(t1.gen_pt ~= t2.gen_pt), ...
-                'CE and CS must differ on all-distinct facet values.');
+            names = {'CE','CS','CES'};
+            for rt = 1:3
+                t = localRunTrt(fx,rt);
+                testCase.verifyEqual(t.reltype,repmat(rt,fx.P,1));
+                for suffix = {'','_std'}
+                    suf = suffix{1};
+                    reference = fx.actual;
+                    if ~isempty(suf), reference = fx.standardized; end
+                    localHeld(testCase,t,suf);
+                    for metric = {'G','D'}
+                        stem = 'gen';
+                        if strcmp(metric{1},'D'), stem = 'dep'; end
+                        key = [metric{1} '_' names{rt} '_dod'];
+                        draws = reshape(reference.(key),fx.P,fx.nd);
+                        testCase.assertEqual(fx.nd,3);
+                        testCase.assertTrue(all(isfinite(draws(:))));
+                        % Three draws at 95% clamp both endpoints.
+                        testCase.verifyEqual(t.([stem '_ll' suf]),min(draws,[],2),'AbsTol',1e-12);
+                        testCase.verifyEqual(t.([stem '_ul' suf]),max(draws,[],2),'AbsTol',1e-12);
+                    end
+                    flags = reshape(reference.posterior_invalid_primary_any,fx.P,fx.nd);
+                    testCase.verifyEqual(t.(['invalid_frac' suf]),mean(flags,2));
+                end
+            end
+            % A matched design still needs the finite, mapped means.
+            fx.idtable{:,{'trls1','trls2','trls3','trls4'}} = 5*ones(fx.P,4);
+            fx.nprime = 13*ones(1,4); fx.nprime_o = 4*ones(1,4);
+            [~,d] = localRunTrt(fx,3);
+            g = zeros(fx.P,3);
+            for rt = 1:3
+                t = localRunTrt(fx,rt);
+                for suffix = {'','_std'}
+                    suf = suffix{1};
+                    G = d.(['G_' lower(names{rt}) suf]);
+                    D = d.(['D_' lower(names{rt}) suf]);
+                    testCase.assertTrue(all(isfinite([G(:);D(:)])));
+                    testCase.verifyEqual(t.(['gen_pt' suf]),mean(G,1)','AbsTol',1e-12);
+                    testCase.verifyEqual(t.(['dep_pt' suf]),mean(D,1)','AbsTol',1e-12);
+                end
+                g(:,rt) = t.gen_pt;
+            end
+            testCase.verifyTrue(all(abs(g(:,1)-g(:,2))>1e-12));
         end
 
         function testPersonQuantitiesMatchFrozenReference(testCase)
@@ -172,7 +217,10 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
             %reltype must move the surface (CE vs CES differ on all-distinct
             %facet values)
             summ3 = psyrat_dynrel_summary(REL,'ngrid',4,'reltype',3);
-            testCase.verifyTrue(any(st.G.pt(:) ~= summ3.strata(1).G.pt(:)), ...
+            ces = summ3.strata(1);
+            testCase.verifyTrue(all(isnan([st.G.pt(:);ces.G.pt(:);st.D.pt(:);ces.D.pt(:)])));
+            testCase.assertTrue(all(isfinite([st.G.ll(:);ces.G.ll(:)])));
+            testCase.verifyTrue(any(abs(st.G.ll(:)-ces.G.ll(:))>1e-12), ...
                 'reltype 1 and 3 must produce different surfaces.');
         end
 
@@ -225,10 +273,13 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
                     'nprime_o', fx.nprime_o, 'reltype', reltype, ...
                     'ndim', 2, 'CI', 0.95, 'cvec', fx.cvec);
 
-                testCase.verifyEqual(ss.gen_pt_std, surf.G.pt, 'AbsTol', 1e-12, ...
-                    sprintf('Surface G (reltype %d) must match.', reltype));
-                testCase.verifyEqual(ss.dep_pt_std, surf.D.pt, 'AbsTol', 1e-12, ...
-                    sprintf('Surface D (reltype %d) must match.', reltype));
+                localHeld(testCase,ss,'_std');
+                testCase.verifyTrue(isnan(surf.G.pt) && isnan(surf.D.pt));
+                bounds = [surf.G.ll surf.G.ul surf.D.ll surf.D.ul];
+                testCase.assertTrue(all(isfinite(bounds)));
+                testCase.verifyEqual([ss.gen_ll_std ss.gen_ul_std ss.dep_ll_std ss.dep_ul_std], ...
+                    bounds,'AbsTol',1e-12);
+                testCase.assertTrue(isfinite(surf.ICCg.pt));
                 testCase.verifyEqual(ss.iccg_pt, surf.ICCg.pt, 'AbsTol', 1e-12, ...
                     sprintf('Surface relative ICC (reltype %d) must match.', reltype));
             end
@@ -244,20 +295,20 @@ classdef TestNonconcurrentDodTrtReliability < matlab.unittest.TestCase
             fz = fx;
             fz.idtable.trls3(2) = 0;
             fz.idtable.occs1(1) = 0;
-            ssrel = localRunTrt(fz, 3);
-            testCase.verifyTrue(all(isfinite(ssrel.gen_pt)) && ...
-                all(isfinite(ssrel.dep_pt)), ...
-                'zero trial/occasion cells must yield finite floored coefficients');
+            [ssrel,zeroDraws] = localRunTrt(fz, 3);
+            localHeld(testCase,ssrel,'');
+            testCase.assertTrue(all(isfinite([zeroDraws.G_ces(:);zeroDraws.D_ces(:)])));
 
             %floor semantics: exactly the arithmetic of explicit ones
             f1 = fx;
             f1.idtable.trls3(2) = 1;
             f1.idtable.occs1(1) = 1;
-            want = localRunTrt(f1, 3);
-            testCase.verifyEqual(ssrel.gen_pt, want.gen_pt, ...
-                'the floored zeros must compute exactly as n = 1');
-            testCase.verifyEqual(ssrel.dep_pt, want.dep_pt, ...
-                'the floored zeros must compute exactly as n = 1');
+            [want,oneDraws] = localRunTrt(f1, 3);
+            localHeld(testCase,want,'');
+            testCase.verifyEqual(zeroDraws,oneDraws);
+            testCase.verifyEqual([ssrel.gen_ll ssrel.gen_ul ssrel.dep_ll ssrel.dep_ul ssrel.invalid_frac], ...
+                [want.gen_ll want.gen_ul want.dep_ll want.dep_ul want.invalid_frac]);
+            testCase.verifyEqual(ssrel.invalid_frac,mean(zeroDraws.invalid,1)');
 
             %the floor applies to the composite inputs only
             testCase.verifyEqual(ssrel.trls3(2), 0, ...
@@ -355,6 +406,8 @@ fx.P = meta.P;
 fx.labels = {char(meta.outcome_1), char(meta.outcome_2), ...
     char(meta.outcome_3), char(meta.outcome_4)};
 fx.cvec = [meta.w1 meta.w2 meta.w3 meta.w4];
+fx.actual = NonconcurrentDodReference.expected(fx.actual, fx.cvec);
+fx.standardized = NonconcurrentDodReference.expected(fx.standardized, fx.cvec);
 fx.mu_offset = [meta.mu_offset_1 meta.mu_offset_2 meta.mu_offset_3 meta.mu_offset_4];
 fx.log_sigma_offset = [meta.log_sigma_offset_1 meta.log_sigma_offset_2 ...
     meta.log_sigma_offset_3 meta.log_sigma_offset_4];
@@ -510,5 +563,16 @@ nd = max(sub.draw);
 v = zeros(nd, k(1), k(2));
 for i = 1:height(sub)
     v(sub.draw(i), sub.idx1(i), sub.idx2(i)) = sub.value(i);
+end
+end
+
+function localHeld(t,tab,suf)
+t.verifyEqual(tab.(['gd_mean_status' suf]),repmat("withheld (unequal counts)",height(tab),1));
+for k = {'gen','dep'}
+    stem = k{1};
+    t.verifyTrue(all(isnan(tab.([stem '_pt' suf]))));
+    lo = tab.([stem '_ll' suf]); hi = tab.([stem '_ul' suf]);
+    t.verifyTrue(all(isfinite(lo) & isfinite(hi) & lo<=hi));
+    t.verifyEqual(tab.([stem '_n_excluded' suf]),zeros(height(tab),1));
 end
 end

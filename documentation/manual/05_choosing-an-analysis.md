@@ -127,7 +127,10 @@ suits strictly positive, right-skewed scores such as single-trial
 time-frequency power; non-positive values are rejected under it. The gamma
 family covers most, not all, of the design grid, and it always runs on CmdStan.
 Gamma scale parameterization decides what the dispersion submodel is built on,
-and Automatic (recommended) picks correctly for the design you asked for. The
+and Automatic (recommended) picks correctly for the design you asked for, with
+one exception: gamma analysis 21 runs only when Location-scale (absolute
+residual SD) is chosen, and a run left on Automatic stops with a message that
+names this control. The
 other two options, log-nu and location-scale (Section 15.4 of
 [Chapter 15](15_advanced-designs.md) names and explains them), select
 different estimands rather than two views of one fit, so leave the popup on
@@ -139,12 +142,16 @@ Automatic (recommended) uses CmdStan whenever it is installed, which is the
 configuration everything in this manual assumes. The popup is reachable only
 once CmdStan is found, because `psyrat_start` stops at its dependency check
 without it ([Chapter 18](18_troubleshooting.md)). A script behaves
-differently. If CmdStan is not installed, `psyrat_run` with the `engine`
-option at its automatic default falls back to the first native MATLAB engine
-that implements your design, preferring native HMC (Hamiltonian Monte Carlo, a
-genuine Bayesian fit, though not bit-identical to CmdStan) over native fitlme
-(restricted maximum likelihood, REML, with a parametric bootstrap, whose
-intervals are approximate and not credible intervals). Which native engine is
+differently. If `psyrat_run` finds no CmdStan 2.40.0, even when another version
+is installed, and its `engine` option is at the automatic default, it falls back
+to the first native MATLAB engine that implements your design. It prefers native
+HMC (Hamiltonian Monte Carlo, a genuine Bayesian fit, though not bit-identical to
+CmdStan) over native fitlme (restricted maximum likelihood, REML, with
+approximate intervals that are not credible intervals). It stops instead if
+`STAN_HOME` or a similar variable names a CmdStan that PsyRAT cannot use, if the
+CmdStan 2.40.0 that it finds is incomplete, or if it finds several
+([Section 14.5](14_scripting.md#145-choosing-an-engine-when-scripting)).
+Which native engine is
 legal depends on the design, not on your preference. Among the native engines,
 the plain one-facet designs and the nonparallel splits run only on fitlme; the
 other location-scale and multivariate designs run only on HMC; plain
@@ -212,61 +219,117 @@ question is the one people skip, so it is first.
   subject-specific error variances must be on and residual covariance must be
   off.
 
-Combinations that are not in those lists are rejected before sampling starts,
-with a dialog naming the setting to change. A missing Statistics and Machine
-Learning Toolbox on a concurrent gamma difference design is refused at the same
-point.
+Combinations that are not in those lists are rejected before sampling starts.
+Some are caught when you click Analyze, with a dialog that names the setting to
+change. Others are caught by the data check, which runs after the save dialog:
+the measurement then fails without a dialog that names the setting. The reason is in the
+MATLAB Command Window and in the `.txt` error report, normally in the save folder. A missing
+Statistics and Machine Learning Toolbox on a concurrent gamma difference design
+is refused by the data check.
 
-Every analysis in those lists can be launched with the Analyze button. Two
+Every analysis in those lists can be launched with the Analyze button. Some
 options have no screen control and are set only from a script: custom priors
-([Chapter 15](15_advanced-designs.md)) and the gamma residual-dispersion
-option (`dispersion`, Section 15.5), both passed as `psyrat_run` arguments. [Chapter 14](14_scripting.md) covers scripted runs in general.
+([Chapter 15](15_advanced-designs.md)), the gamma residual-dispersion
+option (`dispersion`, Section 15.5), the number of bootstrap refits of the
+native fitlme engine (`bootstrap_reps`), the native HMC gradient method
+(`hmc_gradient`), and the replay of a settings file (`config`), all passed as `psyrat_run` arguments. [Chapter 14](14_scripting.md) covers scripted runs in general.
 
 You do not have to remember which analysis a set of settings produced. Every
 run writes a `*_runconfig.json` sidecar next to its `.psyrat` output, recording
 the seed, the sampler settings, the column mapping, and every design flag on
-this page, and every exported table carries the same information in its header.
-That sidecar is what makes a methods section reproducible, and it is what to
+this page. The header of every exported table names the main ones (measure, seed, design,
+engine, and priors), but only the sidecar holds the full record and allows a
+replay. The sidecar is what makes a methods section reproducible, and it is what to
 read first when you come back to a result six months later.
 
 ## 5.4 What is supported, and what carries a caveat
 
 Most of the grid is supported in the plain sense: covered by the unit and
 accuracy suites and, where a live recovery test exists, checked against known
-variance components in a live CmdStan run. The rest carries a label. The
+variance components in a live run. The rest carries a label or, for gamma
+analyses 15, 16, 21, and 29, a description of the evidence. The
 Restricted arm says so in a notice you acknowledge when you press Analyze,
 before the save dialog; in the results viewer and on the figures you save from
-it; and in the header of every table it exports. The Experimental arm says so
-in the header of every table it exports but nowhere on screen; the
-Tractability checked arm says in its export header that its one check
-established tractability, not robustness; the Development-only cell says so
-nowhere at all. All of them are stated here
-and in the CHANGELOG's design maturity table, which uses the same six labels.
+it; and in the header of every table it exports. The Experimental arm of
+analyses 7, 8, and 10 says so in the header of every table it exports but
+nowhere on screen. Gamma analyses 17 (Experimental) and 18 (Development-only)
+say so in that header and in the results viewer. The Tractability checked arm
+says in its export header that its checks
+establish tractability, not robustness. For Gamma location-scale analyses 15 and 16, the evidence depends on the
+coefficient. In 400 simulated data sets with two occasions, group G for the
+average of both was .02 to .03 too low on average and off by more than .10 in
+16% to 21% of them. Group D was not recovered: it was off by more than .10 in
+60% or 32%, depending on the planted values. The mean of participant G in
+analysis 16 was within .10 in two earlier data sets. [Chapter 15](15_advanced-designs.md)
+gives the tested design and the balanced group-D cross-check. Gamma analysis 29
+has no single label. Its evidence is one simulated data set, and the text below
+the table gives the result for each coefficient. Gamma analysis 21
+runs only in the configuration its feasibility study covered in shape (one visit,
+two events, one dimension, no group column), and every result says whether it
+also matched that study's size, sampler settings, and priors; Section 15.5 gives the
+evidence and what is decided only for a matched result.
+The model availability matrix
+([model_availability_matrix.md](../model_availability_matrix.md)
+in the documentation folder) gives the status of each design and configuration.
 
 | Designs | Configuration | Status |
 |---|---|---|
-| One-facet and test-retest reliability, subject-level error variances, non-concurrent two-event difference scores, the four-event difference of differences, reliability from splits, the dynamic family apart from analysis 20 under gamma, and the person-specific dynamic difference of differences | Gaussian throughout, and gamma wherever gamma is offered, apart from the gamma two-facet row below (analyses 14, 25, and 27) | Supported |
+| One-facet and test-retest reliability, subject-level error variances, non-concurrent two-event difference scores, the four-event difference of differences, reliability from splits, the dynamic family, and the person-specific dynamic difference of differences | Gaussian wherever offered. Gamma wherever offered, except for the configurations listed separately below | Supported |
 | Three two-facet designs with an occasion facet: dynamic test-retest reliability (analysis 14), subject-level test-retest reliability (analysis 25), and subject-level dynamic test-retest reliability (analysis 27) | Gamma, in both parameterizations (location-scale and log-nu); the Gaussian arms stay Supported | Restricted |
 | Two-event difference scores with correlated residuals (analyses 7, 8, and 10) | Gamma, with a separate dispersion parameter for each participant (`dispersion` 1, the only gamma arm analysis 8 has) | Experimental |
-| Two-event difference scores with correlated residuals (analyses 7 and 10) | Gamma, one global dispersion parameter (`dispersion` 2, the default for these two) | Tractability checked, robustness not |
+| Two-event difference scores with correlated residuals (analyses 7 and 10) | Gamma, one dispersion parameter per event (`dispersion` 2, the default for these two) | Tractability checked, robustness not |
 | Two-facet subject-level concurrent dynamic difference (analysis 20) | Gamma, location-scale | Development-only |
-| Analyses 15, 16, 17, 18, 21, and 22 under gamma; every splits design under gamma; residual covariance on the four-event difference of differences in any family | any | Not implemented: requesting them stops with a message |
+| Dynamic two-event differences with an occasion facet (analysis 15 at the group level, analysis 16 per participant) | Gamma, location-scale | See the G and D recovery results in Chapter 15. |
+| Subject-level concurrent dynamic difference with a per-participant residual correlation (analysis 21) | Gamma, location-scale chosen explicitly; one visit, two events, one dimension, no group column | See the scope and the feasibility evidence in Section 15.5. |
+| Person-specific dynamic difference of differences with an occasion facet (analysis 29) | Gamma, location-scale | One simulated data set. For the typical person, G came out at .83 for a true .88, and D at .62 for a true .81. The order of the participants by G missed its criterion. See below this table. |
+| Group difference scores with a shared residual correlation at one visit (analysis 17) | Gamma with a shared shape for each event | Experimental. Use matched positive pairs. Raw component means are unavailable. |
+| Group difference scores with a shared residual correlation across visits (analysis 18) | Gamma with a shared shape for each event | Development-only. See the recovery results in Section 15.4. |
+| Analysis 22 under gamma; every splits design under gamma; residual covariance on the four-event difference of differences in any family | any | Not implemented: requesting them stops with a message |
 
 Supported does not mean that every cell has a live CmdStan recovery test of its
-own. The Gaussian four-event difference of differences (analysis 9) is
-recovered live only through the native HMC engine. The Gaussian subject-level
-dynamic designs (analyses 26 and 27) share the fits of analyses 11 and 14 and
-have no recovery test of their own. The gamma arm of analysis 19 is checked
-only by a replay of an external reference fit, and the splits designs
-(analyses 23 and 24) have no independent check of their formulas beyond the
-regression suite. The CHANGELOG records the same list.
+own. Analyses 2 to 4 apply the model of analysis 1 to each group or event and
+have none of their own in either family. Four Gaussian designs have a recovery
+test only for the native HMC engine: analysis 5, analysis 7 without correlated
+residuals, analysis 8 with them, and analysis 9. The test of analysis 9 used to
+simulate a different design from the one the model describes; the corrected test
+ran once, on one simulated data set, and passed. It does not check the trial
+variances. Analysis 8 without them has none. The Gaussian subject-level dynamic designs (analyses 26 and 27) share the
+fits of analyses 11 and 14 and have none of their own. For gamma
+analysis 7 with events that were not measured together, no recovery test checks
+the group-level G and D; the tests of analysis 8 check parts of the same model.
+The gamma arm of analysis 19 is checked only by a replay of an external
+reference fit, and the splits designs (analyses 23 and 24) have no independent
+check of their formulas beyond the regression suite.
+
+Gamma analysis 29 has no single label. Its evidence is thin and differs by
+coefficient. The recovery test uses one simulated data set with 45 participants,
+two occasions, and 10 to 15 trials per event and occasion. It first scored the
+data at these trial counts. The true G of the typical person at the mean of the
+dimension (one point of the plotted curve) was .803, and an estimate within .06
+of it counted as a pass. On one computer the estimate was .743, which just
+passed. On another, with other software versions, it was .740, which just
+missed. The 95% intervals ran from about .22 to .89.
+
+The test now scores the same data for 13 trials and four occasions per event,
+where the true G is .876, and it runs only when asked. In its one run for this
+version the estimate was .826 (95% interval .42 to .93), which is within .06.
+The test also asks for a rank correlation of at least .5 between the true and
+the estimated G of the participants, and there it missed (.45). The fit was 95%
+certain of the order in only about 90 of the 990 pairs of participants. In a
+data set like this one, do not rank participants by their G or D. The test does
+not score D. In the same fit D came out at .62 for a true .81 (95% interval .10
+to .87), and the order of the participants by D was not recovered. Two occasions
+say little about D ([Appendix E](appendix-e_two-occasion-dependability.md)), and
+PsyRAT shows a caution about that beside D. No window, figure, or export gives
+the results of this test, so state them when you report gamma analysis 29.
+Whether the test passes or misses, one simulated data set cannot show how well
+an analysis recovers reliability in general.
 
 Restricted means one specific thing, and it is not a convergence label. With
 few occasion levels (three or four in each reviewed capture of these designs),
-the population variance components and the pooled residual that the
-tables report as posterior means are not recovered at level. The ratios below
-compare each posterior mean with its planted value on the variance scale, even
-where a viewer table shows standard deviations.
+the population variance components and the pooled residual are not recovered at
+level. The ratios below compare the average of the posterior draws with the
+planted value on the variance scale.
 
 In the five re-evaluated scope captures (a capture is a saved simulated fit
 reviewed for these designs), the occasion component came out 2.4 to
@@ -286,12 +349,33 @@ label.
 The pattern is consistent with a property of the summary under this design:
 the raw-scale components are exponentials of squared log-scale standard
 deviations, and with only a few occasion levels those posteriors are strongly
-right-skewed, so their means are dominated by the tail. The coefficients are
-means of bounded per-draw ratios and are far less affected.
+right-skewed, so a few extreme draws dominate the averages of the draws. The
+coefficients are means of bounded per-draw ratios and are far less affected.
+
+With the half-t priors of these standard deviations, the posterior means of the
+variances, and of the standard deviations and SEMs formed from them, are infinite,
+whatever the data and the number of occasions. PsyRAT therefore withholds them:
+windows and files show `Withheld` in their place and keep the credible intervals
+that they have. The average of a finite number of draws is always finite. With few
+occasions it depends on a few extreme draws and differs from seed to seed. With many
+occasions it can look stable, but it still does not estimate a finite mean. The
+parameters on the log scale, the residual standard deviation at the average of the
+dimensions (sigma(0), location-scale) and nu(0) (log-nu) have finite posterior means
+and keep them. sigma(0) leaves out the highest-order remainder, so its square is not the
+withheld residual variance. The tables of analysis 25 do not list its occasion, trial and
+interaction components, and a participant's error variance there has no interval.
 
 Among the three Restricted analyses, the generalizability (G) and
-dependability (D) coefficients stayed within about .03 and .06 of the truth,
-respectively, for analyses 14 and 25. For analysis 27, both G and D were
+dependability (D) coefficients came out within about .03 and .06 of the truth,
+respectively, in the four reviewed captures of analyses 14 and 25. That is no bound.
+Each of the four is one simulated data set with four occasions, and D across occasions
+depends on how much those few occasions happen to differ. A calculation with the same
+planted values, in which every variance except that of the occasions is known, puts the
+estimate of D more than .06 from the truth in 33% to 63% of data sets, and more than .10
+from it in 12% to 42%. The simulated scores averaged near 5.5. The prior center follows
+the scores, so scores in another unit give the same G and D
+([Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)).
+For analysis 27, both G and D were
 biased downward in the converged fits. Each
 offset below is the median, across participants, of the signed error of a
 participant's posterior-mean coefficient (its posterior mean minus the planted
@@ -301,39 +385,59 @@ low in the converged fresh fit, where all 40 participants fell below the truth,
 .10 low under log-nu, and .02 low in the retained capture; the second fresh fit
 put D .08 high, but that fit did not converge. These offsets describe
 particular datasets and are not bounds. The ordering of participants is kept
-(r of at least .86).
+(r of at least .86). With two occasions, D across occasions came out about .14
+too low in 100 simulated data sets for analysis 27, all of them with divergent
+transitions. G was recovered in these data sets.
 
 Wherever the toolbox's summaries were compared with an independent
 enumeration, they agreed to 2e-12 or better, which shows that the
 equations are implemented consistently, not that the components are
 recovered, calibrated, identifiable, or adequately sampled. Report the
-coefficients of the Restricted analyses with this caveat. Reading the component estimates against their
-intervals does not remedy the weak evidence. The notice you see at Analyze, the note in the
+coefficients of the Restricted analyses with this caveat. Reading the intervals of the
+components does not remedy the weak evidence. The notice you see at Analyze, the note in the
 viewer and on the figures you save from it, and the export header all carry the
 same finding, and
 [Chapter 16](16_analysis-reference.md) marks the three analyses. The one-facet gamma dynamic designs (analyses 11 and 26) were
-checked the same way and do not show the pattern, so they stay Supported.
+checked the same way and do not show the pattern, so they stay Supported. Their log-scale
+standard deviations have the same kind of prior, so strictly the posterior means of their
+variances are infinite too, as in the other gamma analyses with one session. In practice the
+averages of the draws are stable there with at least 20 participants and 8 trials. With about
+12 participants who differ strongly they can be far too high, so report the intervals
+([details](../priors_and_sensitivity.md#quartic-tail)).
 
-Experimental means one specific thing here. Convergence for those fits has not
-been established in this release: an in-repo subject-level fit reached an R-hat
-of about 2.5 with an effective sample size of about 2, and it did not improve
-when the simulated participant and trial counts were raised. Treat any estimate
+For analyses 7, 8, and 10, Experimental means one specific thing. Convergence
+for those fits has not been established for data in general. An earlier program for these designs used a
+wrong slope, and a subject-level fit with it reached an R-hat of about 2.5. With the
+corrected program, all 240 fits of analysis 8 to simulated data with 60 participants
+and 40 pairs of trials passed the convergence check. Other sample sizes have been
+checked much less. Treat any estimate
 from that configuration as unverified until you have read its own convergence
 verdict, divergent-transition count, and per-parameter diagnostics. Analysis 8
 has no alternative under gamma, because a per-participant coefficient needs a
-per-participant dispersion parameter.
+per-participant dispersion parameter. Gamma analysis 17 is Experimental too. Its G
+and D were checked only with one moderator, for 36 people with 16 or 32 pairs of
+trials and for 72 people with 16 ([Chapter 16](16_analysis-reference.md)).
 
 Tractability checked, robustness not, is the label on the alternative.
-Analyses 7 and 10 default instead to a single dispersion parameter for the
-sample (`dispersion` 2), which converged cleanly on one simulated one-facet
-dataset at one choice of sampler settings, while the two-facet check still
-produced divergent transitions. That is a statement about tractability, not
-about robustness, and its own disclosure text says so.
+Analyses 7 and 10 default instead to one dispersion parameter per event, shared
+by all participants (`dispersion` 2). For analysis 7 it converged cleanly on one
+simulated
+dataset at one choice of sampler settings. For analysis 10 the present program
+had divergent transitions in none of 200 simulated data sets with 32 participants,
+12 trials and three occasions (2,000 saved draws in each of four chains; the default
+is 5,000). An earlier one had them in every fit that was checked. That is a statement
+about tractability, not about robustness, and its own disclosure text says so.
 
 Development-only is stronger. The two-facet configuration of analysis 20 under
-gamma has never been checked against a known-truth recovery or an external
-reference fit, and no label says so on screen or in an export. Do not report
-from it.
+gamma does not recover D with two occasions. In nine simulated data sets with 80
+people and 40 pairs of trials per occasion, fitted with the default priors, every fit
+had divergent transitions, and D for individual participants came out .24 to .45 too
+low (median across participants, for a score from 30 pairs in each of the two
+occasions). In one data set with four occasions, G and D were close to the truth. No
+completed external reference fit exists. Do not report from it; the results window, the
+figure, and every export say so. Analysis 18 under gamma has the same label because its automatic refit after
+a failed convergence check has not been verified. [Section 15.4](15_advanced-designs.md)
+shows how well its G and D were recovered.
 
 Two more disclosures belong with these. Analyses 19 and 20 under the gamma
 family are fitted by a modular cut workflow: the margins are fitted first
@@ -344,7 +448,14 @@ they have no dependence module to cut.
 
 None of the Restricted, Experimental, Tractability checked, or
 Development-only labels applies to a Gaussian arm. If you are analyzing ERP
-amplitudes with the default family, those caveats do not apply to your run.
+amplitudes with the default family, those design labels do not apply to your run.
+One Gaussian design has a limit of its own. In the four-event difference of
+differences (analysis 9), dependability is withheld at unequal trial counts, and
+the heatmaps and the residual variances are withheld at any counts
+([Section 9.4](09_viewing-results.md#94-difference-of-differences-results)).
+For both Gaussian and Gamma Bayesian fits, two observed occasions can leave D
+sensitive to its occasion prior when occasions are random. See
+[Appendix E](appendix-e_two-occasion-dependability.md).
 
 ## 5.5 Why the version carries -beta
 

@@ -24,20 +24,13 @@ function avail = psyrat_estimation_engines_available(minver)
 % estimation run, only checks for the presence of installs/toolboxes.
 %
 %Optional Inputs:
-% minver - minimum acceptable CmdStan version as 'major.minor.patch'
-%  (default '2.26.0', matching psyrat_require_min_cmdstan; the generated Stan
-%  models need the array[N] T syntax introduced in Stan 2.26).
+% minver - optional additional minimum. The exact PsyRAT pin always applies.
 %
 %Output:
 % avail - struct of logical flags plus human-readable detail strings:
-%  .cmdstan - CmdStan is installed and meets the minimum version (or its
-%             version could not be read but a runnable install was located,
-%             mirroring the fail-open behavior of psyrat_require_min_cmdstan).
-%  .cmdstan_status - char reason behind .cmdstan: 'ok', 'absent', 'broken'
-%             (stanc present but won't run), 'unreadable' (ran, version
-%             unparseable, assumed usable), or 'tooold' (below the minimum). The
-%             auto cascade uses 'tooold' to error with an upgrade message instead
-%             of silently falling back to an approximate native engine.
+%  .cmdstan - the selected CmdStan installation is ready and passes the exact pin.
+%  .cmdstan_status - 'ok', 'absent', 'invalidpin', 'incomplete', 'ambiguous', or 'tooold' (an additional
+%             caller minimum exceeds the exact PsyRAT pin).
 %  .hmc     - the native HMC engine can run (Statistics and Machine Learning
 %             Toolbox: hmcSampler).
 %  .fitlme  - the native fitlme engine can run (Statistics and Machine Learning
@@ -70,50 +63,33 @@ function avail = psyrat_estimation_engines_available(minver)
 %
 
 if nargin < 1 || isempty(minver)
-    minver = '2.26.0';
+    minver = '2.40.0';
 end
 
 avail = struct();
 
 %--- CmdStan (preferred engine) -----------------------------------------------
-%Locate the install and read its version. home is non-empty when an install is
-%found even if the version string could not be read; ranok is true only when the
-%stanc compiler actually ran. cmdstan_status records WHY CmdStan is/ isn't usable
-%('ok' | 'absent' | 'broken' | 'unreadable' | 'tooold') so callers (the auto
-%cascade) can distinguish a too-old CmdStan from an absent one.
-[verstr, home, ranok] = psyrat_detect_cmdstan_version();
-if isempty(home)
-    avail.cmdstan = false;
-    avail.cmdstan_status = 'absent';
-    cmdstan_detail = ['CmdStan: no installation found on the MATLAB path or via ' ...
-        'the CMDSTAN / STAN_HOME environment variables.'];
-elseif ~ranok
-    %An install directory was located but stanc could not be run (wrong-arch
-    %binary, missing shared libraries, no execute permission). It cannot compile
-    %a model, so treat CmdStan as unavailable and let the cascade fall back to a
-    %native engine rather than choosing a broken CmdStan that dies at compile time.
-    avail.cmdstan = false;
-    avail.cmdstan_status = 'broken';
-    cmdstan_detail = sprintf(['CmdStan: install found at %s, but its compiler ' ...
-        '(stanc) could not be run; treating CmdStan as unavailable.'],home);
-elseif isempty(verstr)
-    %stanc ran but its version banner could not be read. Mirror the fail-open
-    %preflight (psyrat_require_min_cmdstan) and treat CmdStan as usable; the run
-    %itself will surface any real problem.
-    avail.cmdstan = true;
-    avail.cmdstan_status = 'unreadable';
-    cmdstan_detail = sprintf(['CmdStan: install found at %s (version could not ' ...
-        'be read; assumed usable).'],home);
-else
-    avail.cmdstan = psyrat_version_ge(verstr,minver);
+depvers = psyrat_dependentsversions();
+[home,verstr,ranok,problem,~,state] = psyrat_locate_ready_cmdstan();
+pinned = ranok && ~isempty(home) && strcmp(verstr,depvers.cmdstan);
+avail.cmdstan = false;
+if pinned
+    avail.cmdstan = ~isempty(regexp(char(minver),'^[0-9]+\.[0-9]+\.[0-9]+$','once')) && ...
+        psyrat_version_ge(verstr,minver);
     if avail.cmdstan
         avail.cmdstan_status = 'ok';
         cmdstan_detail = sprintf('CmdStan %s found at %s.',verstr,home);
     else
         avail.cmdstan_status = 'tooold';
-        cmdstan_detail = sprintf(['CmdStan %s found at %s, but %s or newer is ' ...
-            'required.'],verstr,home,minver);
+        cmdstan_detail = sprintf('The pinned CmdStan %s does not satisfy requested minimum %s.', ...
+            verstr,minver);
     end
+elseif any(strcmp(state,{'invalidpin','incomplete','ambiguous'}))
+    avail.cmdstan_status = state;
+    cmdstan_detail = problem;
+else
+    avail.cmdstan_status = 'absent';
+    cmdstan_detail = problem;
 end
 
 %--- Statistics and Machine Learning Toolbox (fitlme + hmcSampler) ------------

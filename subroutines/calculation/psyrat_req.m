@@ -33,6 +33,6 @@ if ~isempty(ind)
     value = args{ind+1};
 else
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: ',msg,'\n'));
+        ['WARNING: ',msg,'\n']);
 end
 end

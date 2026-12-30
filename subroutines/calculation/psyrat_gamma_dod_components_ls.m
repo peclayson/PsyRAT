@@ -48,16 +48,16 @@ function mats = psyrat_gamma_dod_components_ls(varargin)
 %  both:       mats.expected (nd x 4 population expected scores at z),
 %              mats.v_total  (nd x 4 total log-scale variance per cell)
 %
-% THE DEFINING ASSUMPTION, IMPLEMENTED AS A BIT-IDENTITY. All six pairwise
-% OBSERVATION-level residual covariances are fixed to exactly zero (the
-% nonconcurrent estimand). This function therefore calls the concurrent cross
-% helpers with cov_e_obs = 0, which makes the pooled residual cross channel
-% (cov_pi_e_obs / cov_res_e_obs) bit-identical to the mean-surface-only cross
-% term - the residual off-diagonals carry ONLY the person/facet covariance the
-% model retains, never observation-level coupling. The diagonal residual is
-% the pooled channel of PSYRAT_GAMMA_VARCOMPS(_TRT)_LS: the mean-surface
-% interaction remainder plus the cell's own sigma^2 (the S17 pooling
-% convention).
+% THE ERROR COVARIANCES ARE ZERO. The four events are not measured together,
+% and the error covariance of such events is zero in the coefficient (owner
+% ruling, 2026-11-09). The off-diagonals of the error matrix (pi_e in the
+% one-facet design, pio_e in the two-facet design) are therefore literal
+% zeros. That includes the term that the log link adds to them, which the
+% reference bundle keeps. All other covariances are the estimated values, among
+% them the trial covariance in both designs, and person x trial and trial x
+% occasion in the two-facet design. The diagonal residual is the pooled channel of
+% PSYRAT_GAMMA_VARCOMPS(_TRT)_LS: the mean-surface interaction remainder plus
+% the cell's own sigma^2 (the S17 pooling convention).
 %
 % WHY THERE IS NO s_sd INPUT. The person-specific estimand conditions on each
 % participant's own residual SD; the caller passes it through log_sigma. The
@@ -66,7 +66,7 @@ function mats = psyrat_gamma_dod_components_ls(varargin)
 % adding s_sd "for symmetry" would silently blend the two.
 %
 % NUMERICS ARE THE CONVERTERS'. Every diagonal comes from
-% PSYRAT_GAMMA_VARCOMPS_LS / _TRT_LS and every off-diagonal from
+% PSYRAT_GAMMA_VARCOMPS_LS / _TRT_LS and every nonzero off-diagonal from
 % PSYRAT_GAMMA_CROSSCOV_RESCOR / _TRT_RESCOR, so all shared quantities are
 % bit-identical to the shipped analysis-19/20 path, including the converters'
 % tiny-negative handling on the subtraction components. This file adds no
@@ -107,9 +107,9 @@ end
 for coupled = {'rho','rho_e','cov_e_obs','cov_res_e_obs','er_cov','rescor','copula'}
     if any(strcmpi(coupled{1},varargin(1:2:end)))
         error('psyrat_gamma_dod_components_ls:noresidualcoupling',... %Error code and associated error
-            ['''%s'' is not an input: the nonconcurrent DoD estimand fixes '...
-            'all six observation-level residual covariances to exactly zero '...
-            'by assumption. There is no residual coupling parameter to pass. '...
+            ['''%s'' is not an input: the nonconcurrent DoD estimand sets '...
+            'all six error covariances to zero. '...
+            'There is no residual coupling parameter to pass. '...
             'For concurrent designs use the analysis-19/20 machinery.'],...
             coupled{1});
     end
@@ -202,8 +202,9 @@ for q = 1:4
     mats.v_total(:,q) = v_total;
 end
 
-%Off-diagonals: one concurrent-helper call per pair with cov_e_obs = 0 - the
-%nonconcurrent boundary as a bit-identity (see header).
+%Off-diagonals: the estimated covariances, one converter call per pair. The
+%error covariance, last in each list, is zero (see header).
+noerrcov = zeros(nd,1);
 for a = 1:3
     for b = (a+1):4
         if istwofacet
@@ -215,13 +216,13 @@ for a = 1:3
                 cor_p(:,a,b), cor_occ(:,a,b), cor_trl(:,a,b), ...
                 cor_oid(:,a,b), cor_tid(:,a,b), cor_to(:,a,b), 0);
             vals = {cv.cov_p, cv.cov_t, cv.cov_o, cv.cov_pt, ...
-                cv.cov_po, cv.cov_ot, cv.cov_res_e_obs};
+                cv.cov_po, cv.cov_ot, noerrcov};
         else
             cv = psyrat_gamma_crosscov_rescor( ...
                 alpha(:,a), sd_p(:,a), sd_trl(:,a), ...
                 alpha(:,b), sd_p(:,b), sd_trl(:,b), ...
                 cor_p(:,a,b), cor_trl(:,a,b), 0);
-            vals = {cv.cov_p_obs, cv.cov_i_obs, cv.cov_pi_e_obs};
+            vals = {cv.cov_p_obs, cv.cov_i_obs, noerrcov};
         end
         for k = 1:numel(keys)
             mats.(keys{k})(:,a,b) = vals{k};

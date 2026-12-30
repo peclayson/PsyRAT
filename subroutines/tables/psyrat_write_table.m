@@ -58,6 +58,12 @@ switch ext
         % truncates. (The .csv branch is safe: writecell recreates the file.)
         if isfile(filepath)
             delete(filepath);
+            if isfile(filepath)
+                %otherwise the old rows would stay below the new ones (G231)
+                error('psyrat_write_table:replace', ...
+                    ['The file %s could not be replaced. Close it if it is open ' ...
+                    'in another program, and write the table again.'], filepath);
+            end
         end
         if height(datatable) == 0 && width(datatable) > 0
             % A zero-row table is only its column-name row. writetable ignores

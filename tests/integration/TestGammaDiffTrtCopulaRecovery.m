@@ -11,8 +11,9 @@ classdef TestGammaDiffTrtCopulaRecovery < PsyRATTestBase
     %
     % Confirms: (1) a positive residual correlation is recovered; (2) the true CES
     % difference generalizability/dependability coefficients fall inside the
-    % recovered 95% credible intervals with the point estimates recovered (truth =
-    % a large INDEPENDENT Monte-Carlo of the concurrent two-facet difference).
+    % recovered 95% credible intervals; (3) the posterior mean of generalizability
+    % within one occasion (CE) lies close to the truth (truth = the average of 20 large
+    % INDEPENDENT Monte-Carlo runs of the concurrent two-facet difference).
     %
     % CmdStan-gated (skips Incomplete, not Failed, when CmdStan/MatlabStan absent).
 
@@ -48,11 +49,27 @@ classdef TestGammaDiffTrtCopulaRecovery < PsyRATTestBase
             % recoverable (a live nocc 3->6 sweep shrank the D point error 0.216->0.133, tracking the
             % sqrt(2/(nocc-1)) occasion-identifiability law; ~16 occasions would be needed for a 0.08
             % point tolerance). D is therefore checked below by 95% CI-containment, not a point
-            % tolerance; G (which excludes the occasion main effect) is still point-checked. See
-            % development formula audit, section 22.
+            % tolerance. See development formula audit, section 22.
+            % G over occasions needs the person x occasion variance, which three occasions also
+            % leave uncertain: in 55 simulated data sets of this design its posterior mean missed
+            % the truth by more than 0.08 in 6, and it does so in the data set below. G within one
+            % occasion missed by more than 0.08 in none of them, so the point check uses that
+            % coefficient (maintainer's decision, 2026-12-23); G over occasions is checked by
+            % 95% CI-containment like D. The price: G within one occasion has the person x
+            % occasion variance in its numerator and reacts less to errors in the person parts.
+            % Without the covariance of the persons between the events it would be .06 too high
+            % and pass; G over occasions would be .11 too high. An error of the residual
+            % covariance moves it more (.08 with the wrong sign, against .04 over occasions).
             dataTbl = localSimulateGammaDiffTrtCopula(nsub, nocc, ntrl, P);
 
-            [trueG, trueD] = localTrueConcurrentDiffTrtRel(P, ntrl, nocc);
+            % A single run of the truth simulation has 8 occasions and an error of its own
+            % (SD about .02 for G, .04 for D, .01 for G within one occasion), so the runs of
+            % 20 seeds are averaged.
+            truth = zeros(20, 3);
+            for k = 1:20
+                [truth(k,1), truth(k,2), truth(k,3)] = localTrueConcurrentDiffTrtRel(P, ntrl, nocc, 88887+k);
+            end
+            trueG = mean(truth(:,1)); trueD = mean(truth(:,2)); trueGWithin = mean(truth(:,3));
 
             % ---- Fit (case 10 gamma, concurrent copula) ----
             rel = localRunDiffTrtCopulaGamma(testCase, dataTbl, 'recov_gamma_diff_trt_copula');
@@ -62,18 +79,10 @@ classdef TestGammaDiffTrtCopulaRecovery < PsyRATTestBase
             % --- Convergence gate: the recovery checks below are only meaningful on a
             % CONVERGED fit (matching truth from an R-hat>=1.1 posterior is coincidental).
             % Gate via assume so a non-converged copula fit is filtered (Incomplete),
-            % not a false PASS. The copula per-person-nu geometry is known not to converge
-            % under this short-warmup regime (S11); the same R-hat>=1.1 + n_eff criteria
-            % as the production psyrat_checkconv path decide the gate.
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[diff trt copula recovery] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Copula fit ', ...
-                'non-converged (max R-hat=%.3f >= 1.1 / n_eff gate); recovery not validated ', ...
-                'in this environment (S11 copula per-person-nu convergence limit).'], maxRhat));
+            % not a false PASS. Fits with one dispersion per participant are hard to sample
+            % (S11); part of that came from a wrong gradient of Stan's gamma_cdf, which the
+            % program now avoids (G215). The criteria are those of psyrat_checkconv.
+            rel = psyrat_assume_converged(testCase, rel, 'diff trt copula');
 
             idv  = cell2mat(rel.out.id_varcov{1});
             tidv = cell2mat(rel.out.tid_varcov{1});
@@ -87,15 +96,16 @@ classdef TestGammaDiffTrtCopulaRecovery < PsyRATTestBase
             rescor = cell2mat(rel.out.rescor{1});
 
             args = {'bp',idv,'bpi',tidv,'bpo',oidv,'bt',tlv,'bo',ocv,'boi',tov,...
-                'er_var',bsig,'er_cov',er_cov,'obs',[ntrl ntrl],'nocc',[nocc nocc],...
-                'reltype',3,'CI',0.95};
-            gGen = psyrat_diffrel_trt(args{:},'est','gen');
-            gDep = psyrat_diffrel_trt(args{:},'est','dep');
+                'er_var',bsig,'er_cov',er_cov,'obs',[ntrl ntrl],'CI',0.95};
+            gGen = psyrat_diffrel_trt(args{:},'nocc',[nocc nocc],'reltype',3,'est','gen');
+            gDep = psyrat_diffrel_trt(args{:},'nocc',[nocc nocc],'reltype',3,'est','dep');
+            gWithin = psyrat_diffrel_trt(args{:},'nocc',[1 1],'reltype',1,'est','gen');
 
             fprintf(['[diff trt copula recovery] rescor hat=%.3f  er_cov hat=%.3f  ', ...
-                'G hat=%.3f [%.3f %.3f] (true %.3f)  D hat=%.3f [%.3f %.3f] (true %.3f)\n'], ...
+                'G hat=%.3f [%.3f %.3f] (true %.3f)  D hat=%.3f [%.3f %.3f] (true %.3f)  ', ...
+                'G within one occasion hat=%.3f [%.3f %.3f] (true %.3f)\n'], ...
                 mean(rescor), mean(er_cov), gGen.pt, gGen.ll, gGen.ul, trueG, ...
-                gDep.pt, gDep.ll, gDep.ul, trueD);
+                gDep.pt, gDep.ll, gDep.ul, trueD, gWithin.pt, gWithin.ll, gWithin.ul, trueGWithin);
 
             testCase.verifyGreaterThan(mean(rescor), 0.10, ...
                 'A positive copula residual correlation should be recovered.');
@@ -103,13 +113,13 @@ classdef TestGammaDiffTrtCopulaRecovery < PsyRATTestBase
                 sprintf('True G %.3f below recovered 95%% CI lower %.3f.', trueG, gGen.ll));
             testCase.verifyLessThanOrEqual(trueG, gGen.ul + 0.04, ...
                 sprintf('True G %.3f above recovered 95%% CI upper %.3f.', trueG, gGen.ul));
-            testCase.verifyLessThan(abs(gGen.pt - trueG), 0.08, ...
-                sprintf('CES generalizability off: recovered %.3f vs true %.3f.', gGen.pt, trueG));
+            testCase.verifyLessThan(abs(gWithin.pt - trueGWithin), 0.08, ...
+                sprintf('Generalizability within one occasion off: recovered %.3f vs true %.3f.', ...
+                gWithin.pt, trueGWithin));
             % Dependability (absolute error) includes the occasion MAIN-effect difference variance
             % (o_d/nocc), weakly identified at realistic occasion counts, so the D POINT is not
             % tightly recoverable here (see the fixture note + section 22). Check recovery the
-            % Bayesian way: the true D must fall inside the recovered 95% credible interval. G stays
-            % point-checked above.
+            % Bayesian way: the true D must fall inside the recovered 95% credible interval.
             testCase.verifyGreaterThanOrEqual(trueD, gDep.ll - 0.04, ...
                 sprintf('True D %.3f below recovered 95%% CI lower %.3f (occasion-limited; see section 22).', trueD, gDep.ll));
             testCase.verifyLessThanOrEqual(trueD, gDep.ul + 0.04, ...
@@ -157,11 +167,12 @@ end
 tbl = table(ids, meas, evs, tm, 'VariableNames', {'id','meas','event','time'});
 end
 
-function [trueG, trueD] = localTrueConcurrentDiffTrtRel(P, nprime, noprime)
-% Large INDEPENDENT MC of the concurrent two-facet difference: simulate a big
+function [trueG, trueD, trueGWithin] = localTrueConcurrentDiffTrtRel(P, nprime, noprime, seed)
+% One large INDEPENDENT MC of the concurrent two-facet difference: simulate a big
 % Persons x Trials x Occasions concurrent design, ANOVA-decompose delta, and form
-% the CES difference reliability projected over nprime trials and noprime occasions.
-rng(88888);
+% the CES difference reliability projected over nprime trials and noprime occasions,
+% and G within one occasion (CE) over nprime trials.
+rng(seed);
 NP=800; NI=25; NO=8;
 Rp=eye(4); Rp(1,2)=P.rho_mean;Rp(2,1)=P.rho_mean;Rp(1,3)=P.rho_pv;Rp(3,1)=P.rho_pv;Rp(2,4)=P.rho_pv;Rp(4,2)=P.rho_pv;
 blk=(diag([P.s_p P.s_v])*chol(Rp,'lower')*randn(4,NP))'; up=blk(:,1:2); vp=blk(:,3:4);
@@ -186,6 +197,9 @@ rel_err = pi_d/nprime + po_d/noprime + e_d/(nprime*noprime);
 abs_err = rel_err + i_d/nprime + o_d/noprime + io_d/(nprime*noprime);
 trueG = p_d/(p_d + rel_err);
 trueD = p_d/(p_d + abs_err);
+% Within one occasion the person x occasion part belongs to the universe score.
+within = p_d + po_d;
+trueGWithin = within/(within + pi_d/nprime + e_d/nprime);
 end
 
 function v = localVc2(Y)

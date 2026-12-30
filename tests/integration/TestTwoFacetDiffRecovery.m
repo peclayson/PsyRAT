@@ -115,6 +115,16 @@ testCase.verifyGreaterThan(min(comp.resVar), 2.8, ...
 testCase.verifyLessThan(max(comp.resVar), 5.5, ...
     sprintf('Residual variance over-recovered ([%.2f %.2f], true=4).', ...
     comp.resVar(1), comp.resVar(2)));
+% Cross-condition covariance of the two dominant components survives estimation (G223).
+% The ratio 1 - 2c/(v1+v2) is exactly 1 when the covariance c is lost. Planted: person
+% 1 - 2*5.4/18 = .40; person x trial 1 - 2*1.6/8 = .60.
+ratioP  = 1 - 2*comp.bp(1,2)  / (comp.bp(1,1)  + comp.bp(2,2));
+ratioPT = 1 - 2*comp.bpi(1,2) / (comp.bpi(1,1) + comp.bpi(2,2));
+fprintf('[two-facet difference] person ratio = %.3f; person x trial ratio = %.3f\n', ratioP, ratioPT);
+testCase.verifyGreaterThan(ratioP, 0.10, 'Person difference ratio is too low (planted .40).');
+testCase.verifyLessThan(ratioP, 0.90, 'Person difference ratio is too high (1 means the covariance is lost).');
+testCase.verifyGreaterThan(ratioPT, 0.30, 'Person x trial difference ratio is too low (planted .60).');
+testCase.verifyLessThan(ratioPT, 0.90, 'Person x trial difference ratio is too high (1 means the covariance is lost).');
 end
 
 function truth = localTruth(rho)
@@ -211,6 +221,7 @@ rel = psyrat_computevarcomp( ...
 testCase.assertEqual(rel.analysis, 'trt_diff');
 testCase.assertTrue(isfield(rel, 'out') && isfield(rel.out, 'id_varcov'), ...
     'Two-facet difference model did not return REL.out component covariances.');
+psyrat_assume_converged(testCase, rel, 'two-facet difference');
 end
 
 function comp = localExtractComponents(rel)

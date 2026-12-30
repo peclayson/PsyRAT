@@ -87,7 +87,7 @@ figheight = 935;
 %RESTRICTED design-maturity note (queue row 3a, owner rulings 2-4 of
 %2026-09-21): analysis 25 under the gamma family, location-scale and log-nu
 %alike, says on screen that its variance components and pooled residual are
-%not recovered at level as posterior means with few occasions. The viewer was
+%not recovered with few occasions. The viewer was
 %family-agnostic before this; the gate is family AND the exact label, never
 %gammascale (stamped on every run). One extra row, reserved by raising
 %figheight by 1.6 rowspace ONLY when the note is shown, so every row below the
@@ -146,7 +146,7 @@ row = row - (rowspace*.45);
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','center',...
     'String',['Measurement:  ' psyrat_data.proc.measheader],...
-    'Tooltip','Dataset that was used',...
+    'Tooltip','Measurement that was analyzed',...
     'Position',[0 row figwidth 25]); 
 
 %the on-screen RESTRICTED note (see isrestricted above): the text wraps to
@@ -232,12 +232,15 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'Tooltip',str,...
     'Position', [lcol row figwidth/4 25]);  
 
+%Widened leftward to the occasion popup's width (right edge on the column, left
+%edge clear of the label box) so "Equivalence + Stability" shows whole.
+equistab_w = 330;
 inputs.equistab = uicontrol(psyrat_gui,...
     'Style','pop',...
     'fontsize',psyrat_prefs.guis.fsize,...
     'String',{'Equivalence' 'Stability' 'Equivalence + Stability'},...
     'Value',psyrat_prefs.view.reltype,...
-    'Position', [rcol row figwidth/4 25]);
+    'Position', [rcol+figwidth/4-equistab_w row equistab_w 25]);
 
 %next row
 row = row - rowspace-10;
@@ -246,7 +249,7 @@ str = sprintf(['Single-occasion: reliability of a score from one occasion\n'...
     '(n''_o = 1), generalizing over the occasion facet - the default\n'...
     'Multi-occasion composite: reliability of a score averaged across\n'...
     'k occasions (n''_o = k). The SEM matches the selected coefficient.\n'...
-    'See the scientific audit (sec.14) for the occasion-estimand convention']);
+    'See Section 9.3 of the PsyRAT manual.']);
 
 %Provide the user with the option to choose between a single-occasion score
 %(the default test-retest estimand) and a multi-occasion composite score
@@ -256,21 +259,23 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'Tooltip',str,...
     'Position', [lcol row figwidth/4 25]);
 
+%G125: at figwidth/4 the options showed truncated, hiding the n'_o notation
+%that tells them apart. The popup widens LEFTWARD to nocc_w: its right edge
+%stays on the column's right edge (rcol+figwidth/4) and its left edge (265)
+%stays clear of the label box, which ends at lcol+figwidth/4 = 200.
+nocc_w = 330;
 inputs.noccmode = uicontrol(psyrat_gui,...
     'Style','pop',...
     'fontsize',psyrat_prefs.guis.fsize,...
     'String',{'Single-occasion (n''_o = 1)' 'Multi-occasion composite (n''_o = k)'},...
     'Value',psyrat_prefs.view.noccmode,...
-    'Position', [rcol row figwidth/4 25]);
+    'Position', [rcol+figwidth/4-nocc_w row nocc_w 25]);
 
 %next row
 row = row - rowspace-10;
 
 %default the composite size k to the number of observed occasions
-nobsocc = 1;
-if isfield(psyrat_data.rel,'time') && ~isempty(psyrat_data.rel.time)
-    nobsocc = max(1,numel(psyrat_data.rel.time));
-end
+nobsocc = local_observed_occasions(psyrat_data);
 if ~isempty(psyrat_prefs.view.nocc)
     noccstr = num2str(psyrat_prefs.view.nocc);
 else
@@ -468,7 +473,7 @@ row = row - rowspace;
 
 str = sprintf(['Display a table that summarizes the number of participants\n'...
     'with data that satisfy the reliability threshold, the number of\n'...
-    'participants without data the satisfy the reliability threshold\n',...
+    'participants without data that satisfy the reliability threshold\n',...
     'the overall reliability point estimate and ' psyrat_interval_label(psyrat_data.rel,'lower') ',\n'...
     'and the ' L.unit ' summary information (min, mean, median, max)']);
 
@@ -507,20 +512,20 @@ inputs.sdt = uicontrol(psyrat_gui,'Style','checkbox',...
 %RC-24. The subject-level test-retest design (trt_sserrvar, analysis 25) reports
 %per-participant reliability, not the group-level quantities the rest of the
 %test-retest family shows. Its relsummary branch populates ssrel_table only -- no
-%event.rel, event.icc, event.betsd or event.trlcutoff -- so these five outputs
+%event.rel, event.icc, event.betsd or event.trlcutoff -- so these six outputs
 %cannot be produced for it and are turned off and disabled rather than offered
 %and then silently skipped. psyrat_relfigures gates them too; this is the half
 %the user can see. The subject-level plots/table above stay on.
 %
 %relsummary.reltype was in that list until RC-26 stored it. The condition below
-%keys off rel.analysis, not off that field, so the five stay disabled.
+%keys off rel.analysis, not off that field, so the six stay disabled.
 if isfield(psyrat_data.rel,'analysis') && ...
         strcmpi(psyrat_data.rel.analysis,'trt_sserrvar')
     ss_na = ['Not available for subject-level test-retest data: this design '...
         'estimates a per-participant residual, not the group-level '...
         'reliability, ICC and variance terms this output needs.'];
     for h = [inputs.plotrel inputs.ploticc inputs.plotbetsd ...
-            inputs.relcutt inputs.overallt]
+            inputs.relcutt inputs.overallt inputs.sdt]
         set(h,'Value',0,'Enable','off','Tooltip',ss_na);
     end
 end
@@ -547,6 +552,14 @@ btn_height = 50;
 nbuttons = 5 + double(showCriterionButton);
 btn_width = floor((figwidth - (2*btn_margin) - ((nbuttons-1)*btn_gap)) / nbuttons);
 btn_x = btn_margin;
+%Generate gets at least the five-button width so "Figures/Tables" shows whole.
+%With six buttons the gaps narrow, so the other buttons shift but keep their
+%widths; the row's outer edges and five-button rows do not change.
+gen_width = floor((figwidth - (2*btn_margin) - (4*btn_gap)) / 5);
+if nbuttons > 5
+    btn_gap = floor((figwidth - (2*btn_margin) - gen_width - ((nbuttons-1)*btn_width)) / (nbuttons-1));
+    gen_width = figwidth - (2*btn_margin) - ((nbuttons-1)*(btn_width + btn_gap));
+end
 
 %Create a back button that will take the user back to psyrat_start
 uicontrol(psyrat_gui,'Style','push','fontsize',psyrat_prefs.guis.fsize,...
@@ -569,11 +582,11 @@ btn_x = btn_x + btn_width + btn_gap;
 uicontrol(psyrat_gui,'Style','push','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','center',...
     'String',{'Generate';'Figures/Tables'},...
-    'Position', [btn_x row btn_width btn_height],...
+    'Position', [btn_x row gen_width btn_height],...
     'Tooltip','Generate the selected plots and tables',...
     'Callback',{@psyrat_svh,'psyrat_prefs',psyrat_prefs,'psyrat_data',psyrat_data,...
     'inputs',inputs}); 
-btn_x = btn_x + btn_width + btn_gap;
+btn_x = btn_x + gen_width + btn_gap;
 
 %Create button that will display preferences
 uicontrol(psyrat_gui,'Style','push','fontsize',psyrat_prefs.guis.fsize,...
@@ -620,10 +633,12 @@ end
 
 end
 
-function [noccmode, nocc] = psyrat_get_nocc(inputs)
+function [noccmode, nocc] = psyrat_get_nocc(inputs,psyrat_data)
 %pull the test-retest occasion-score selection from the gui controls.
 %noccmode: 1 = single-occasion (n'_o = 1), 2 = multi-occasion composite.
-%nocc: composite size k (positive integer) or [] to use observed occasions.
+%nocc: composite size k (positive integer) or [] to use observed occasions. A bad
+%entry is replaced in its box by the observed number, which is what is used (G230).
+%With a single occasion the box is not read and keeps its entry.
 noccmode = 1;
 nocc = [];
 if isfield(inputs,'noccmode') && ishghandle(inputs.noccmode)
@@ -640,9 +655,23 @@ if isfield(inputs,'nocc') && ishghandle(inputs.nocc)
     %to [] (observed occasions) that every other invalid entry produces.
     if isreal(val) && isfinite(val) && val > 0 && mod(val,1) == 0
         nocc = val;
+    elseif noccmode == 2
+        nobserved = local_observed_occasions(psyrat_data);
+        if ~isempty(strtrim(inputs.nocc.String))
+            fprintf(['PsyRAT: the number of occasions must be a positive whole number; ' ...
+                'the observed number (%d) is used.\n'],nobserved);
+        end
+        inputs.nocc.String = sprintf('%d',nobserved);
     end
 end
 
+end
+
+function n = local_observed_occasions(psyrat_data)
+n = 1;
+if isfield(psyrat_data.rel,'time') && ~isempty(psyrat_data.rel.time)
+    n = max(1,numel(psyrat_data.rel.time));
+end
 end
 
 function psyrat_svb(varargin)
@@ -688,7 +717,7 @@ if ~isempty(ind)
     psyrat_prefs.view.relvalue = str2double(inputs.relcutoff.String);
     psyrat_prefs.view.gcoeff = inputs.depgen.Value;
     psyrat_prefs.view.reltype = inputs.equistab.Value;
-    [psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs);
+    [psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs,psyrat_data);
     if isfield(inputs,'diffgcoeff') && ishghandle(inputs.diffgcoeff)
         psyrat_prefs.view.diffgcoeff = inputs.diffgcoeff.Value;
     end
@@ -747,7 +776,7 @@ releval = relcheck(str2double(inputs.relcutoff.String));
 psyrat_prefs.view.relvalue = str2double(inputs.relcutoff.String);
 psyrat_prefs.view.gcoeff = inputs.depgen.Value;
 psyrat_prefs.view.reltype = inputs.equistab.Value;
-[psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs);
+[psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs,psyrat_data);
 if isfield(inputs,'diffgcoeff') && ishghandle(inputs.diffgcoeff)
     psyrat_prefs.view.diffgcoeff = inputs.diffgcoeff.Value;
 end
@@ -855,7 +884,7 @@ if ~isempty(ind)
     psyrat_prefs.view.relvalue = str2double(inputs.relcutoff.String);
     psyrat_prefs.view.gcoeff = inputs.depgen.Value;
     psyrat_prefs.view.reltype = inputs.equistab.Value;
-    [psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs);
+    [psyrat_prefs.view.noccmode, psyrat_prefs.view.nocc] = psyrat_get_nocc(inputs,psyrat_data);
     if isfield(inputs,'diffgcoeff') && ishghandle(inputs.diffgcoeff)
         psyrat_prefs.view.diffgcoeff = inputs.diffgcoeff.Value;
     end
@@ -989,18 +1018,20 @@ str = sprintf(['Indicate the measure of central tendency to use for the\n',...
     'estimation of the overall reliability of the dataset']);
 
 %measure of central tendendcy for overall reliability
+%Two lines in a box that ends 10 px before the list: on one line the label ran
+%under the list. The lbchk dialog in psyrat_prefs_save keeps the one-line wording.
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String',...
-    'Measure of central tendency for overall reliability calculations',...
+    {'Measure of central tendency for overall';'reliability calculations'},...
     'Tooltip',str,...
-    'Position', [lcol row pos(4)/2 35]);  
+    'Position', [lcol row-6 rcol-lcol-10 56]);
 
 newprefs.relcentmeas = uicontrol(psyrat_gui,'Style','listbox',...
     'fontsize',psyrat_prefs.guis.fsize,...
     'String',centlist,'Min',1,'Max',1,...
     'Value',psyrat_prefs.view.relcentmeas,...
-    'Position', [rcol row pos(3)/4 40]);
+    'Position', [rcol row pos(3)/4 50]);   %G125: 50 like the lists above; at 40 the second item ("Median") clipped
 
 %Create a back button that will save inputs for preferences
 uicontrol(psyrat_gui,'Style','push','fontsize',psyrat_prefs.guis.fsize,...

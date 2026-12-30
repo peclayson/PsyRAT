@@ -38,7 +38,12 @@ function out = psyrat_rel_diffdynrel(varargin)
 %              even columns event 2, matching the case-12 Xdim design.
 % ndim       - number of dimensions: 1 or 2.
 % z1         - grid axis for dimension 1.
-% obs        - n' (trial count) per event for the surface (scalar).
+% obs        - n' (trial count) for the surface. A scalar is the same count
+%              for both events. A 2-element vector [n1 n2] gives each event
+%              its own count, for unbalanced non-concurrent designs (for
+%              example error versus correct trials); it is passed to
+%              psyrat_diffrel unchanged. A pair is refused when rescor is
+%              supplied (see rescor).
 % CI         - credible-interval width in (0,1].
 %
 %Optional Inputs
@@ -47,9 +52,11 @@ function out = psyrat_rel_diffdynrel(varargin)
 %              variant. When supplied, the z-conditioned residual covariance
 %              rescor .* sigma_e,1(z) .* sigma_e,2(z) is used as wp_cov; when empty
 %              (default) the residual covariance is 0 (non-concurrent).
+%              Concurrent events are paired trial by trial, so one count
+%              applies to both events; obs must then be a scalar.
 %
 %Output (struct)
-% out.ndim, out.obs, out.ci
+% out.ndim, out.obs, out.ci - out.obs is obs as given (scalar or [n1 n2])
 % out.z1 (, out.z2)        - grid axes
 % out.G, out.D             - difference-score surfaces (ll/pt/ul); ndim=1 ->
 %                            1 x nz1; ndim=2 -> nz1 x nz2 (rows z1, cols z2).
@@ -96,8 +103,35 @@ end
 if ndim == 2 && isempty(z2)
     error('varargin:z2','WARNING: z2 is required when ndim = 2.\n');
 end
-if ~isscalar(obs) || obs < 1
-    error('varargin:obs','WARNING: obs (n'') must be a positive scalar.\n');
+%obs is a scalar (one count for both events) or a per-event pair [n1 n2].
+%Check finiteness explicitly: NaN < 1 is false, so a NaN count would pass
+%the range test alone.
+if ~isnumeric(obs) || ~any(numel(obs) == [1 2]) || ...
+        any(~isfinite(obs(:))) || any(obs(:) < 1)
+    error('varargin:obs',...
+        ['WARNING: obs (n'') must be a finite scalar of at least 1, or a '...
+        '2-element per-event vector [n1 n2] of such counts.\n']);
+end
+%obs_ev is the per-event pair handed to psyrat_diffrel; obs itself is kept as
+%given so out.obs reports what the caller asked for.
+if isscalar(obs)
+    obs_ev = [obs obs];
+else
+    obs_ev = obs(:)';
+end
+%The concurrent variants (rescor supplied) pair the two events trial by trial,
+%so both events have the same count by construction. psyrat_diffrel would
+%scale the residual covariance by the harmonic mean of an unequal pair, a
+%scaling this surface has never been used or checked with. A pair is
+%therefore refused by name alongside rescor, equal or not: obs stays a
+%scalar on the concurrent path, as it always was, and so does out.obs, which
+%the summary, the figure label and the export read as one number.
+if ~isempty(rescor) && ~isscalar(obs)
+    error('varargin:obsrescor',...
+        ['WARNING: a per-event obs ([%g %g]) cannot be combined with '...
+        'rescor.\nThe concurrent designs pair the two events trial by '...
+        'trial, so one n'' applies to both.\nHow to fix: pass a scalar '...
+        'obs.\n'],obs_ev(1),obs_ev(2));
 end
 
 %expected number of scale slope columns: 2 events x (1 or 3 dimension terms)
@@ -123,8 +157,10 @@ ICCg = gridops.empty(nz1,nz2);  ICCd = gridops.empty(nz1,nz2);
 %call and this loop calls it nz1*nz2 times. Suppress here, aggregate, report
 %once. The gamma difference variant deliberately passes UNEQUAL per-event trial
 %counts at every point, so without this a single surface would emit hundreds of
-%identical blocks.
+%identical blocks. (Since G148 the Gaussian non-concurrent designs can pass
+%unequal counts here as well.)
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for a = 1:nz1
@@ -150,9 +186,9 @@ for a = 1:nz1
         end
 
         g = psyrat_diffrel('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
-            'obs',[obs obs],'CI',ciperc,'est','gen','wp_cov',wp_cov_z);
+            'obs',obs_ev,'CI',ciperc,'est','gen','wp_cov',wp_cov_z);
         d = psyrat_diffrel('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
-            'obs',[obs obs],'CI',ciperc,'est','dep','wp_cov',wp_cov_z);
+            'obs',obs_ev,'CI',ciperc,'est','dep','wp_cov',wp_cov_z);
 
         G.ll(a,c) = g.ll; G.pt(a,c) = g.pt; G.ul(a,c) = g.ul;
         D.ll(a,c) = d.ll; D.pt(a,c) = d.pt; D.ul(a,c) = d.ul;
@@ -165,7 +201,7 @@ for a = 1:nz1
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 out = struct();

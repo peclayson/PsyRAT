@@ -67,18 +67,10 @@ classdef TestGammaDiffCopulaRecovery < PsyRATTestBase
             % --- Convergence gate: the recovery checks below are only meaningful on a
             % CONVERGED fit (matching truth from an R-hat>=1.1 posterior is coincidental).
             % Gate via assume so a non-converged copula fit is filtered (Incomplete),
-            % not a false PASS. The copula per-person-nu geometry is known not to converge
-            % under this short-warmup regime (S11); the same R-hat>=1.1 + n_eff criteria
-            % as the production psyrat_checkconv path decide the gate.
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[diff copula recovery] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Copula fit ', ...
-                'non-converged (max R-hat=%.3f >= 1.1 / n_eff gate); recovery not validated ', ...
-                'in this environment (S11 copula per-person-nu convergence limit).'], maxRhat));
+            % not a false PASS. Fits with one dispersion per participant are hard to sample
+            % (S11); part of that came from a wrong gradient of Stan's gamma_cdf, which the
+            % program now avoids (G215). The criteria are those of psyrat_checkconv.
+            rel = psyrat_assume_converged(testCase, rel, 'diff copula');
 
             idvar  = cell2mat(rel.out.id_varcov{1});     % nd x 2 x 2
             trlvar = cell2mat(rel.out.trl_varcov{1});    % nd x 2 x 2

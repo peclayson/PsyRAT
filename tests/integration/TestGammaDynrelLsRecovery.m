@@ -75,13 +75,7 @@ classdef TestGammaDynrelLsRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.gammascale, 2, ...
                 'The run did not record gammascale = 2.');
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma LS dynrel recovery] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Gamma ', ...
-                'location-scale dynrel fit non-converged (max R-hat=%.4f); ', ...
-                'recovery not validated in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma LS dynrel');
 
             % ---- the location-scale slots must be the ones that got filled ----
             % This is also the live proof that the init-block fix works: before
@@ -201,11 +195,8 @@ classdef TestGammaDynrelLsRecovery < PsyRATTestBase
             relLs = localRunLs(testCase, dataTbl, 'recov_gamma_ls');
             relNu = localRunLogNu(testCase, dataTbl, 'recov_gamma_ls_lognu');
 
-            for r = {relLs, relNu}
-                rr = psyrat_checkconv(r{1});
-                testCase.assumeEqual(rr.out.conv.converged, 1, ...
-                    'One of the two fits did not converge; identity not testable.');
-            end
+            relLs = psyrat_assume_converged(testCase, relLs, 'LS dynrel identity (ls)');
+            relNu = psyrat_assume_converged(testCase, relNu, 'LS dynrel identity (lognu)');
 
             bLs      = cell2mat(relLs.out.b{1});
             bSigmaLs = cell2mat(relLs.out.b_sigma{1});
@@ -271,12 +262,7 @@ classdef TestGammaDynrelLsRecovery < PsyRATTestBase
             testCase.verifyTrue(isfield(rel.out,'ind_sdlog') && ~isempty(rel.out.ind_sdlog), ...
                 'The subject-level location-scale run stored no per-person residual block.');
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma LS subject-level recovery] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                'Subject-level fit non-converged (max R-hat=%.4f).', maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma LS subject-level');
 
             summ = psyrat_dynrel_summary(rel, 'CI', 0.95);
             testCase.verifyTrue(summ.isgamma_ls, ...
@@ -326,8 +312,8 @@ end
 
 function c = localTruth()
 %LOCALTRUTH Planted truth, shared by all three tests so their numbers are
-%   comparable. LogSig0 is the derived prior centre (psyrat_default_priors:
-%   sigma_center = log(5.5) + 0.5*log(2/18)), which reproduces nu = 18 at the
+%   comparable. LogSig0 is log(5.5) + 0.5*log(2/18) (until 2026-12-23 also the
+%   default prior center of the log residual SD), which reproduces nu = 18 at the
 %   reference mean - the SAME implied dispersion as the log-nu recovery twin's
 %   beta = log(18). That is what makes the identity test a comparison of
 %   parameterizations rather than of two dispersion levels.

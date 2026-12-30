@@ -86,15 +86,7 @@ classdef TestGammaDiffDynrelRecovery < PsyRATTestBase
             % Gate on convergence via assume: a non-converged fit is filtered
             % (Incomplete), never a false PASS. Same R-hat>=1.1 + n_eff criteria as
             % the production psyrat_checkconv path.
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma diff dynrel recovery] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Gamma dynamic ', ...
-                'difference fit non-converged (max R-hat=%.4f >= 1.1 / n_eff gate); ', ...
-                'recovery not validated in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma diff dynrel');
 
             % ---- Recovered draws (single stratum) ----
             bb     = cell2mat(rel.out.b{1});         % draws x 2

@@ -2,7 +2,7 @@
 
 Running `psyrat_start` prints a startup banner to the MATLAB Command Window and
 opens the home screen. This chapter follows the Process New Data route from that
-screen to a saved result, one window at a time. The tutorials in Part IV point
+screen to a saved result, one window at a time. The tutorials (Chapters 10 to 13) point
 back here rather than repeating any of it, so if a tutorial says "set the
 Occasion ID popup" and you want to know what that popup does, this is where the
 answer lives.
@@ -73,10 +73,14 @@ one measurement through the Select Measurements button it collapses to the words
 `multiple measurements` instead of a column name. Confirm this one every time.
 A run on the wrong numeric column completes normally and reports the reliability
 of whatever you pointed at.
+Gaussian scores that average more than about 200 units from zero (50 in analyses
+14, 25, and 27), such as reaction times in milliseconds, usually need one number
+subtracted in the file first
+([Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)).
 
 Group ID: the column holding a between-person grouping, such as a diagnostic or
-task group. Optional. Estimation fits a separate model per group, so choose this
-when you want group-specific variance components rather than one pooled set.
+task group. Optional. Estimation gives each group its own variance components, so
+choose this when you want them rather than one pooled set.
 Leave it on `(none)` when the sample is one group.
 
 Event Type: the column holding condition or event labels, such as correct and
@@ -127,18 +131,19 @@ while Nonparallel fits the weighted observed-design model, which is identified
 only by variation in n_i.
 
 Estimation engine: which engine estimates the variance components. Automatic
-(recommended) is the default. It uses CmdStan when it is installed and falls
-back to a native MATLAB engine that supports your design only when CmdStan is
-absent; a CmdStan older than the supported minimum stops the run with an
-upgrade message instead of falling back. The other three choices,
+(recommended) is the default. It uses CmdStan 2.40.0, which has to be ready
+before the home screen opens. Only a script can run without CmdStan; it then
+falls back to a native MATLAB engine that supports your design
+([Section 14.5](14_scripting.md#145-choosing-an-engine-when-scripting)). The
+other three choices,
 CmdStan only, Native HMC, and Native fitlme, force one engine and error clearly
 at run time if that engine is missing or cannot handle the design. A native
 option whose required toolbox is absent is annotated on screen with
 `(toolbox not installed)`. Leave this on Automatic (recommended). The native
 engines (HMC is Hamiltonian Monte Carlo; fitlme is MATLAB's linear mixed-effects
 fitter, which uses restricted maximum likelihood, REML) are not bit-identical to
-CmdStan, and the fitlme intervals are approximate frequentist bootstrap
-intervals rather than Bayesian credible intervals, so a forced native engine
+CmdStan, and the fitlme intervals are approximate frequentist intervals
+rather than Bayesian credible intervals, so a forced native engine
 changes what your numbers mean.
 
 ### The `(none)` sentinel
@@ -269,19 +274,25 @@ The defaults are the ones I run, and the entries below say where a default is a
 considered choice and where it is a convention I inherited.
 
 Number of Chains: how many independent Markov chains CmdStan runs. The default is
-4, and 3 is the enforced minimum. Anything below 3 is refused with an Invalid
+4, and 3 is the enforced minimum. Anything below 3, or not whole, is refused with an Invalid
 Number of Chains dialog, because the convergence check compares chains against
 each other and needs enough of them for the comparison to mean anything. Four is
 also the number most desktop machines can run in parallel without contention.
 
 Warmup iterations: how many adaptation iterations each chain runs before draws
 are kept. The default is 5,000. Warmup draws are discarded, so this number buys
-adaptation quality rather than posterior precision.
+adaptation quality rather than posterior precision. Gamma analysis 21 needs at
+least 1 ([Chapter 15](15_advanced-designs.md), Section 15.5).
 
 Sampling iterations: how many post-warmup draws each chain keeps. The default is
 5,000, giving 20,000 retained draws across four chains. That is generous for the
 one-facet models and, in my experience, about right for the test-retest ones. Use
-as many iterations as you need to get your model to converge.
+as many iterations as you need to get your model to converge. Gamma analysis 21
+needs at least 64 (Section 15.5). Gamma analyses 15 and 16 are an exception to
+both defaults. Unless you change the counts, they run 1,000 warmup and 2,000
+sampling iterations per chain, and the Command Window says so. They also have to
+pass a stricter check
+([Section 15.6](15_advanced-designs.md#run-length-and-fit-check-of-analyses-15-and-16)).
 
 If an occasion column is selected on Specify Inputs and the total (warmup plus
 sampling) is under 10,000, opening this screen raises a Recommended Iteration
@@ -290,28 +301,39 @@ refusal, though MATLAB draws it in the same style as an error dialog. At the
 defaults it never appears, because 5,000 plus 5,000 is exactly 10,000.
 
 Random seed: the random number generator (RNG) seed handed to CmdStan. The
-default is 12345. Reusing the
-same seed on the same data at the same settings, with within-chain
-parallelization off, reproduces the same draws and therefore the same
-estimates to the last digit, which is what makes a PsyRAT
-analysis reproducible rather than merely repeatable. Record it. The sidecar in
+default is 12345. Record the seed with the input file, settings, platform,
+CmdStan version and threading mode, because the numbers depend on all of these
+and not on the seed alone. The sidecar in
 Section 7.6 records it for you. Changing it is a legitimate robustness check and
 should be reported as one.
 
 Adapt delta (blank = model default): the target acceptance rate of the
 No-U-Turn Sampler (NUTS). Leave it blank, which is the default. Blank means the
-model's own default: most designs carry a tuned value (0.90 to 0.98, chosen per
-model rather than picked once), while the plain one-facet designs (analyses 1
+model's own default. The plain one-facet designs (analyses 1
 through 4), the subject-level one-facet design (analysis 6), the one-facet
 dynamic designs (11 and 26), and the single-occasion nonparallel splits design
-(23) run at CmdStan's default of 0.80. Enter a value between 0 and 1, typically 0.95 or 0.99, to
-reduce divergent transitions at the cost of slower sampling. A malformed entry is
-refused with an Invalid Adapt Delta dialog.
+(23) run at CmdStan's default of 0.80. The other designs carry a tuned value: 0.98 for
+analyses 5, 14, 24, 25, and 27; 0.99 for gamma analysis 10 with separate trials; 0.95
+for Gaussian analysis 8, analyses 9, 28, and 29, gamma analyses 7, 8, and 10 with
+residual covariance, and gamma analyses 15 and 16; 0.92 for gamma analysis 18; and 0.90
+for the rest. To reduce divergent transitions at the cost of slower sampling, enter a
+value above the one your design starts from, typically 0.99. For gamma analysis 10 with
+separate trials enter 0.999 together with Max tree depth 12. The entry stays in force for
+later runs of the session, so clear it before you run another design. With Verbose Stan
+output at Yes, CmdStan prints the value it uses (`delta`) when a chain starts. A malformed entry is
+refused with an Invalid Adapt Delta dialog. Gamma analysis 21 is an exception:
+its method fixes the target acceptance (0.90, and 0.95 on its single retry), so
+leave this blank; a run with an entry here stops with a message that names this
+control ([Chapter 15](15_advanced-designs.md), Section 15.5).
 
-Max tree depth (blank = 10): the NUTS maximum tree depth. Leave it blank, which
-is the default and means CmdStan's own default of 10, except on the concurrent
-gamma difference designs (Gamma with residual covariance for co-occurring
-events), which run at 12 by design. Raise it to 12 or 15 when a hard posterior
+Max tree depth (optional): the NUTS maximum tree depth. Leave it blank, which
+is the default and means CmdStan's own default of 10, except on two groups of
+gamma designs that run at 12 by design: the concurrent difference designs
+without a Dimension 1 column (Gamma with residual covariance for co-occurring
+events, analyses 7, 8 and 10) and the gamma dynamic test-retest differences
+(analyses 15, 16 and 18). Gamma analysis 21 runs at 10, which its method fixes, so
+leave this blank; a run with an entry here stops with a message that names this
+control (Section 15.5). Raise it to 12 or 15 when a hard posterior
 is terminating trajectories early. Adapt delta changes step-size adaptation
 during warmup, so a run that sets it does not reproduce a run at the same seed
 that left it blank; max tree depth is a cap on each trajectory rather than an
@@ -319,9 +341,9 @@ adaptation setting, so it changes the draws only when the cap actually binds.
 
 Verbose Stan output (print each iteration): whether CmdStan's raw console log is
 echoed into the MATLAB Command Window. The default is Yes. If yes, you see
-iteration counts and can tell a slow run from a stalled one. If no, the Command
-Window goes quiet for the length of the fit, which on a long model is
-indistinguishable from a hang.
+iteration counts and can tell a slow run from a stalled one. If no, the iteration
+log is left out and the Command Window stays nearly silent for the length of the
+fit, which on a long model is indistinguishable from a hang.
 
 View trace plots prior to saving Stan output: whether trace plots are drawn
 before the result is saved, with a chance to rerun. The default is No. Plots
@@ -352,9 +374,15 @@ accept it.
 Gamma scale parameterization: which quantity the Gamma dispersion submodel is
 built on. The options are Automatic (recommended), Log-nu (relative dispersion /
 CV), and Location-scale (absolute residual SD), and the default is Automatic
-(recommended). Leave it there. Automatic lets the analysis choose location-scale
-on every design that supports it and log-nu on the rest, which is the choice you
-want when output is read as precision or compared against a Gaussian analysis.
+(recommended). Leave it there for your first fit. Automatic lets the analysis choose
+location-scale on every design that supports it and log-nu on the rest, which is the
+choice you want when output is read as precision or compared against a Gaussian
+analysis. If an event is noisier where its mean is higher, fit Log-nu as well and
+report both results ([Chapter 15](15_advanced-designs.md), Section 15.4).
+Gamma analysis 21 is the exception: Automatic does not choose for it, so set
+Location-scale (absolute residual SD) there; a run left on Automatic stops with
+a message that names this control ([Chapter 15](15_advanced-designs.md),
+Section 15.5).
 The two parameterizations are different estimands rather than two views of one
 fit, so results are not comparable across the setting. Under the Gaussian family
 this control is not gated: Automatic and Log-nu are ignored, but Location-scale
@@ -381,7 +409,9 @@ and least on small ones, where the threading overhead can outweigh the gain.
 Threaded runs are not bit-reproducible: the partition of the likelihood sum is
 chosen at run time, so the same seed does not guarantee the same draws
 ([Chapter 18](18_troubleshooting.md)). The thread count a run resolved to is
-recorded in its sidecar and in every exported table header.
+recorded in its sidecar and in every exported table header. Gamma analysis 21
+runs without threading, so leave this at No; a run with Yes stops with a message
+that names this control ([Chapter 15](15_advanced-designs.md), Section 15.5).
 
 Estimate residual covariance for co-occurring events: whether the within-person
 residual covariance between two co-occurring events (ipsi and contra recordings
@@ -468,8 +498,8 @@ as it does for any single-measurement run.
 
 There is no progress bar. PsyRAT reports progress to the MATLAB Command Window
 and nowhere else, so the only place to look is the console. You will see
-`Preparing data for analysis...` first. For multi-event and multi-group
-designs, a `Working on event 1 of 4` line (or `Working on group ...` or
+`Preparing data for analysis` first. For designs that are fitted in several
+parts, a `Working on event 1 of 4` line (or `Working on group ...` or
 `Working on event/group ...`, depending on the design) follows as each chunk
 starts. Each chunk then prints `Model is being run in cmdstan`; most designs
 precede it with a warning that this may take a while, and some print the
@@ -478,20 +508,18 @@ per-iteration log.
 
 Every CmdStan run includes a compilation step. PsyRAT generates a Stan model
 specific to your design and names it uniquely per run, and CmdStan compiles
-that model to C++ before it can sample, so the console sits at the compile
-step for several seconds per generated model with nothing else to show (about
-8 s per generated model on the machine this manual was written on; a run that
-fits its events in separate models compiles one per event). This happens on
-every run, not just the
-first ([Chapter 18](18_troubleshooting.md) lists it among the expected slow
-points).
+that model before sampling. A run that fits its events in separate models
+compiles one per event. The earlier CmdStan 2.38.0 capture took about
+8 s per generated model on the setup described in [Section 3.2](03_installation.md#32-install).
+[Chapter 18](18_troubleshooting.md) explains what the console shows during
+compilation.
 
 MATLAB will report itself as busy for the whole fit, and it genuinely is. Do not
 click into the MATLAB window expecting a response.
 
-Two families of CmdStan message appear with verbose output on, and both are
-expected. Runs of the location-scale, difference-score, dynamic-reliability, and
-residual-correlation designs print repeated
+Two families of CmdStan message appear with Verbose Stan output set to Yes or to
+No, and both are expected. Runs of the location-scale, difference-score,
+dynamic-reliability, and residual-correlation designs print repeated
 `Informational Message: The current Metropolis proposal is about to be rejected`
 lines mentioning `lkj_corr_cholesky_lpdf`, early in warmup. Those designs
 estimate a correlation matrix through its Cholesky factor, an occasional
@@ -505,7 +533,7 @@ messages that DO mean something.
 > CAUTION. Interrupting MATLAB with Ctrl+C does not terminate the
 > models. They run in C++, as separate CmdStan processes, one per chain.
 > Interrupting MATLAB leaves those processes sampling in the background,
-> consuming cores and writing output nobody will read. To stop a run for real,
+> consuming cores and writing to that run's own folder. To stop a run for real,
 > interrupt MATLAB and then kill each CmdStan process yourself in Activity
 > Monitor on macOS or Task Manager on Windows. There will be one per chain, so
 > at the default four chains, four processes.
@@ -528,9 +556,9 @@ passing it does not certify the estimates for final inference.
 Divergent transitions are counted separately and reported in the console when
 there are any. They never trigger a rerun on their own, and they never block
 saving, but they do signal possible bias in the posterior even when R-hat looks
-healthy. The console message that reports them says as much and recommends more
-warmup iterations or stronger priors; raising adapt delta is the other standard
-lever. Treat a non-trivial divergence count as a reason to refit, not as noise.
+healthy. The console message that reports them says as much and recommends a
+higher Adapt delta, more warmup iterations, or stronger priors. Treat a
+non-trivial divergence count as a reason to refit, not as noise.
 
 If the fit did not converge, this dialog appears, on two lines: "Chains did not
 converge" and "Would you like to rerun with more iterations?", with two
@@ -546,6 +574,12 @@ dialog appears for each measurement that fails the check, and Do Not Rerun
 instead fails that measurement: nothing is saved for it, an error report is
 written (Section 7.6), and the run moves on to the next measurement.
 
+Three gamma analyses differ. Analysis 21 has one retry of its own and never shows
+this dialog (Section 15.5). Gamma analyses 15 and 16 also have to pass a stricter
+check. For them the dialog appears at most twice, always doubles both counts, and
+does not appear after a divergent transition
+([Section 15.6](15_advanced-designs.md#run-length-and-fit-check-of-analyses-15-and-16)).
+
 ### Trace plots
 
 ![Trace plots of Stan parameters for a converged one-facet fit.](images/trace_good.png)
@@ -559,10 +593,9 @@ x-axis. Wandering, or one chain sitting apart from the rest, means the fit has
 not settled, whatever R-hat said.
 
 A second prompt follows, "Would you like to rerun with more iterations?", with
-the same Do Not Rerun and Rerun buttons and the same doubling behavior. Answer
-it with one of the buttons: unlike the rerun dialog, closing this prompt with
-the window's close box does not count as Do Not Rerun, and the run stops with
-an error without saving. This is the one place the toolbox lets you refit on
+the same Do Not Rerun and Rerun buttons and the same doubling behavior. As
+with the rerun dialog, closing this prompt with the window's close box counts
+as Do Not Rerun. This is the one place the toolbox lets you refit on
 visual evidence rather than on the convergence rule alone.
 
 For every other analysis, setting this to Yes prints a console line instead of
@@ -584,12 +617,13 @@ Estimation diagnostics, when the fit failed the convergence check, produced
 divergent transitions, excluded a parameter from the check, or read its
 diagnostics from a degraded summary. Each blocks until dismissed. Every other
 result, a clean CmdStan run included, gets the same Estimation diagnostics
-dialog AFTER the viewer opens; that one does not block and only repeats the
-two scope lines the console printed (on a native fitlme result the first names
-the REML validity and bootstrap-count check instead).
+dialog AFTER the viewer opens; that one does not block. It repeats the two
+scope lines the console printed (on a native fitlme result the first names the
+REML validity and bootstrap-count check instead) and, except on a native
+fitlme result, adds the source and precision of the diagnostics of each fit.
 
-> CAUTION. A blocking Estimation diagnostics notice can open behind another
-> window or on a second display. MATLAB then reads as busy at near-zero CPU
+> CAUTION. A blocking Estimation diagnostics notice can open behind the window of
+> another program or on a second display. MATLAB then reads as busy at near-zero CPU
 > with the output file already written, which looks exactly like a hang. It is
 > not one. Check your other windows and displays for the dialog, click OK, and
 > the viewer opens.
@@ -624,7 +658,9 @@ A temporary directory named `psyrat_stan_` plus a random suffix appears next to
 your output while CmdStan works, and is removed when the run finishes normally.
 A run that fails with an error or is interrupted leaves it behind; delete it
 once the run is over. That is the other reason the save folder must be
-writable and free of whitespace.
+writable and free of whitespace. The files CmdStan writes go to a folder of the
+same name inside `PsyRAT_CmdStan` on your Desktop
+([Chapter 18](18_troubleshooting.md)).
 
 ### The run-config sidecar
 
@@ -647,7 +683,8 @@ threads per chain, adapt delta, max tree depth, the bootstrap and gradient
 settings the native engines use (with the bootstrap success and failure counts
 on a fitlme run), both the requested engine and the engine that actually ran,
 and `priors_applied` and `mcmc_settings_applied`, which read false on a native
-fitlme run because REML uses neither. Under `design` it stores every design
+fitlme run because REML uses neither. `sampler_overrides_applied` is true only for
+CmdStan, because the native engines ignore adapt delta and max tree depth. Under `design` it stores every design
 flag: subject-level estimation, difference-score mode, residual covariance,
 dynamic reliability, splits, residual-correlation parameterization,
 dispersion, likelihood family, gamma scale parameterization, and the DoD
@@ -655,7 +692,7 @@ mapping. Under `diagnostics` it stores the convergence record: the scope of
 the check and its thresholds, the verdict, any parameters excluded as
 constants, the source and precision of each fit's diagnostics, the
 final-inference status, and the divergence count; that block is a record
-only, and a replay recomputes it. Under `view` it stores the coefficient
+only, and a replay recomputes it, also when the recorded fit had not converged (Section 14.4). Under `view` it stores the coefficient
 selectors, the occasion convention, and the reliability cutoffs in effect.
 Under `priors` it stores the complete prior set the run fit (a partial
 override is merged over the defaults before fitting, and the merged result is
@@ -664,11 +701,13 @@ the output folder, read it before sharing it; a replay needs a save location
 in any case, so pass `savepath` explicitly if you remove the recorded one.
 
 That is enough to replay the run. `psyrat_run('config', '<name>_runconfig.json',
-'file', datafile)` reads the settings back and re-executes them on the data
-file you name: the sidecar records the data file's name and hash, not the data,
-so you always supply the data source. The output location is filled in from
-the sidecar too, so pass a new `savename` unless you mean to replace the
-original output; see [Chapter 14](14_scripting.md). Two honest limits. The
+'file', datafile, 'savename', newname)` reads the settings back and re-executes
+them on the data file you name: the sidecar records the data file's name and
+hash, not the data, so you always supply the data source. Any part of the output
+location you do not pass is filled in from the sidecar too, and a replay stops
+rather than write over an existing result or its sidecar there, which is why the
+call names a new `savename`. To replace the original output, pass both
+`savepath` and `savename`; see [Chapter 14](14_scripting.md). Two honest limits. The
 `view` block is record-only, because the scripted runner exposes no options for it, and it
 captures the viewer settings in effect AT ESTIMATION TIME, so changing a
 coefficient in the viewer afterwards is not re-recorded. Writing the sidecar is

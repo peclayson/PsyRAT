@@ -7,6 +7,10 @@ if nargin<2; style='sentence'; end
 label='Credible interval';
 if isstruct(rel) && isfield(rel,'engine') && strcmpi(rel.engine,'fitlme')
     label='Bootstrap interval';
+    if isfield(rel,'engine_meta') && isfield(rel.engine_meta,'case24_observed_sem_interval') && ...
+            strcmp(rel.engine_meta.case24_observed_sem_interval,'generalized_pivotal_01_96')
+        label='Confidence interval';
+    end
 end
 if strcmp(style,'lower'); label=lower(label);
 elseif strcmp(style,'title'); label=strrep(label,'interval','Interval'); end

@@ -73,5 +73,9 @@ e=n*m/max(tau,1/log10(n*m));
 end
 function q=local_quantile7(x,p)
 x=sort(x); h=1+(numel(x)-1)*p; lo=floor(h); hi=ceil(h);
-q=(1-(h-lo)).*x(lo)' +(h-lo).*x(hi)';
+q=x(lo)'; upper=x(hi)';
+% Keep equal brackets exact so the inclusive indicator retains tied draws.
+distinct=q~=upper;
+w=h(distinct)-lo(distinct);
+q(distinct)=(1-w).*q(distinct)+w.*upper(distinct);
 end

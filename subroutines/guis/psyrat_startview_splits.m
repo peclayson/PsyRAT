@@ -103,7 +103,7 @@ row = row - rowspace*.9;
 
 % Case24 interpretations are conditional on its stated score and model.
 if issingle
-    biasline = 'Dependability is exact; generalizability is a downward-biased lower bound.';
+    biasline = 'G and relative SEM bounds require common split weights across participants.';
     splitprompt = 'Splits n'' (blank = observed design):';
 else
     biasline = 'D is conditional on score/model; G uses the conventional relative partition.';
@@ -180,16 +180,21 @@ cachedSumm = [];
 cachedKey = '';
 
     function summ = buildSummary()
-        ciperc = local_parse_pos(get(hci,'String'),0.95);
-        if ciperc <= 0 || ciperc >= 1; ciperc = 0.95; end
-        obsstr = strtrim(get(hobs,'String'));
-        if isempty(obsstr); obs = []; else; obs = local_parse_pos(obsstr,[]); end
+        %A bad entry is replaced in its field, so that the window shows what was
+        %used (G227, G230). A bad count is cleared: blank means the observed
+        %count, and a number written there would be a projection.
+        ciperc = local_parse_pos(get(hci,'String'),NaN);
+        if ~(ciperc < 1)
+            ciperc = 0.95;
+            set(hci,'String','0.95');
+            fprintf('PsyRAT: the interval width must lie between 0 and 1; 0.95 is used.\n');
+        end
+        obs = readCount(hobs,'number of splits');
 
         %occasion n' override (multi-occasion only; [] -> observed occasions).
         nocc = [];
         if ~issingle
-            noccstr = strtrim(get(hnocc,'String'));
-            if ~isempty(noccstr); nocc = local_parse_pos(noccstr,[]); end
+            nocc = readCount(hnocc,'number of occasions');
         end
 
         %Same defect the dynamic-reliability viewer's buildSummary carries (see
@@ -204,7 +209,7 @@ cachedKey = '';
         %requests now get distinct keys.
         if isempty(obs); obsKey = 'auto'; else; obsKey = num2str(obs,17); end
         if isempty(nocc); noccKey = 'auto'; else; noccKey = num2str(nocc,17); end
-        key = sprintf('%.6f|%s|%s',ciperc,obsKey,noccKey);
+        key = sprintf('%.17g|%s|%s',ciperc,obsKey,noccKey);
         if strcmp(key,cachedKey) && ~isempty(cachedSumm)
             summ = cachedSumm;
             return;
@@ -213,6 +218,16 @@ cachedKey = '';
         summ = psyrat_splits_summary(REL,'CI',ciperc,'obs',obs,'nocc',nocc);
         cachedSumm = summ;
         cachedKey = key;
+    end
+
+    function count = readCount(field,name)
+        %The typed count, or [] for the observed one. A bad entry is cleared.
+        str = strtrim(get(field,'String'));
+        count = local_parse_pos(str,[]);
+        if isempty(count) && ~isempty(str)
+            set(field,'String','');
+            fprintf('PsyRAT: the %s must be a positive number; the observed number is used.\n',name);
+        end
     end
 
     function [data,cols,widths] = coefDisplay(summ)
@@ -261,6 +276,7 @@ cachedKey = '';
             uicontrol(f,'Style','text','HorizontalAlignment','left',...
                 'Units','normalized','Position',[0.02 0.93 0.96 0.05],...
                 'String',modeline,'FontSize',fsize,'FontWeight','bold');
+            psyrat_d_occasion_figure_note(f,psyrat_d_occasion_notice(REL,'all'));
         end
     end
 
@@ -293,17 +309,18 @@ cachedKey = '';
         [data,cols,~] = coefDisplay(summ);
         T = cell2table(data,'VariableNames',matlab.lang.makeValidName(cols));
         exportSplitsTable(T,summ,'splits_coefficients.xlsx',...
-            'reliability coefficients','Save reliability coefficients');
+            'reliability coefficients','Save reliability coefficients', ...
+            psyrat_d_occasion_notice(REL,'all'));
     end
 
     function saveVarcomp(~,~)
         summ = buildSummary();
         T = concatVarcomp(summ);
         exportSplitsTable(T,summ,'splits_variance_components.xlsx',...
-            'variance components','Save variance components');
+            'variance components','Save variance components','');
     end
 
-    function exportSplitsTable(T,summ,defaultfn,label,dlgtitle)
+    function exportSplitsTable(T,summ,defaultfn,label,dlgtitle,dNotice)
         %Write a data-splits table to XLSX or CSV with a metadata header,
         %mirroring the Mac-safe writecell/writetable pattern used by the dynamic-
         %reliability viewer (psyrat_startview_dynrel) and the standard viewers.
@@ -320,24 +337,27 @@ cachedKey = '';
         head{end+1} = sprintf('PsyRAT data-splits reliability: %s',label);
         head{end+1} = sprintf('Generated: %s',datestr(clock));
         if isfield(psyrat_data,'ver')
-            head{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+            head{end+1} = psyrat_versionline(psyrat_data);
         end
         head{end+1} = sprintf('Dataset: %s',REL.filename);
         head{end+1} = L.banner;
         if isfield(REL,'nchains') && isfield(REL,'niter')
             head{end+1} = psyrat_iterline(REL);
         end
-        head{end+1} = sprintf('%s: %.3g',psyrat_interval_label(REL),summ.ci);
+        head{end+1} = psyrat_interval_level(REL,summ.ci,false);
         head{end+1} = summ.gbias_note;
         if isfield(summ,'design_note')
             head{end+1} = summ.design_note;
             for ds = 1:numel(summ.strata)
                 head{end+1} = sprintf('Design %s: %s',summ.strata(ds).label,...
-                    jsonencode(summ.strata(ds).design));
+                    psyrat_splits_design_text(summ.strata(ds).design));
             end
         end
         %run provenance (seed/engine/priors/convergence); fail-open
         head = [head, psyrat_provenance_lines(psyrat_data)'];
+        if ~isempty(dNotice)
+            head{end+1} = dNotice;
+        end
         head{end+1} = '';
         head{end+1} = '';
 
@@ -351,7 +371,7 @@ cachedKey = '';
             %'WriteMode','append' defaults WriteVariableNames to false, so force
             %it on to keep the column-name header row (matching the .xlsx branch
             %and the headless psyrat_write_table writer).
-            fid = fopen(outfile,'w');
+            fid = psyrat_open_csv(outfile);
             %quote per the CSV convention (B19): a comma-bearing header line
             %must stay ONE spreadsheet field; comma-free lines stay
             %byte-identical. The XLSX branch (writecell) already quotes.

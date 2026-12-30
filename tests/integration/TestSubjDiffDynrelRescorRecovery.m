@@ -68,6 +68,7 @@ classdef TestSubjDiffDynrelRescorRecovery < PsyRATTestBase
 
             rel = localRun(testCase, T, 'subjdiffrescor1f');
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel_sserrvar_rescor');
+            psyrat_assume_converged(testCase, rel, 'subj rescor 1f');
 
             idvc = cell2mat(rel.out.id_varcov{1});
             bsg  = cell2mat(rel.out.b_sigma{1});
@@ -98,6 +99,11 @@ classdef TestSubjDiffDynrelRescorRecovery < PsyRATTestBase
                 genTrue(p) = uniTrue / (uniTrue + relerr);
             end
             testCase.verifyEqual(mean(tab.gen_pt), mean(genTrue), 'AbsTol', 0.10);
+            % participant identity (G223): each coefficient, matched by id, ranks with that participant's truth
+            rhoRank = psyrat_rank_corr_by_id(tab.id, tab.gen_pt, compose('S%02d', (1:nsub)'), genTrue);
+            fprintf('[subj rescor 1f] rank correlation of gen_pt with truth (by id) = %.3f\n', rhoRank);
+            testCase.verifyGreaterThanOrEqual(rhoRank, 0.7, sprintf( ...
+                'Per-participant gen_pt does not rank with the participant''s own true value (rho = %.3f).', rhoRank));
             testCase.verifyTrue(all(tab.gen_pt > 0 & tab.gen_pt < 1));
             testCase.verifyTrue(all(tab.dep_pt <= tab.gen_pt + 1e-9));
         end
@@ -150,6 +156,7 @@ classdef TestSubjDiffDynrelRescorRecovery < PsyRATTestBase
 
             rel = localRun(testCase, T, 'subjdiffrescor2f');
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel_sserrvar_trt_rescor');
+            psyrat_assume_converged(testCase, rel, 'subj rescor 2f');
 
             idvc = cell2mat(rel.out.id_varcov{1});
             bsg  = cell2mat(rel.out.b_sigma{1});
@@ -179,6 +186,11 @@ classdef TestSubjDiffDynrelRescorRecovery < PsyRATTestBase
                 genTrue(p) = uniTrue / (uniTrue + relerr);
             end
             testCase.verifyEqual(mean(tab.gen_pt), mean(genTrue), 'AbsTol', 0.10);
+            % participant identity (G223): each coefficient, matched by id, ranks with that participant's truth
+            rhoRank = psyrat_rank_corr_by_id(tab.id, tab.gen_pt, compose('S%02d', (1:nsub)'), genTrue);
+            fprintf('[subj rescor 2f] rank correlation of gen_pt with truth (by id) = %.3f\n', rhoRank);
+            testCase.verifyGreaterThanOrEqual(rhoRank, 0.7, sprintf( ...
+                'Per-participant gen_pt does not rank with the participant''s own true value (rho = %.3f).', rhoRank));
             testCase.verifyTrue(all(tab.gen_pt > 0 & tab.gen_pt < 1));
         end
     end

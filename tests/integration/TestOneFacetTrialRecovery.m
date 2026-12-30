@@ -41,6 +41,7 @@ classdef TestOneFacetTrialRecovery < PsyRATTestBase
             dataTbl = table(ids, meas, 'VariableNames', {'id', 'meas'});
 
             rel = localRunIc(testCase, dataTbl, 'recov_trl');
+            psyrat_assume_converged(testCase, rel, 'one facet trial');
 
             for f = {'sig_u', 'sig_trl', 'sig_e'}
                 testCase.verifyTrue(isfield(rel.out, f{1}));
@@ -77,6 +78,7 @@ classdef TestOneFacetTrialRecovery < PsyRATTestBase
             dataTbl = table(ids, meas, 'VariableNames', {'id', 'meas'});
 
             rel = localRunIc(testCase, dataTbl, 'recov_notrl');
+            psyrat_assume_converged(testCase, rel, 'one facet no trial');
             sigThat = mean(rel.out.sig_trl(:));
             sigEhat = mean(rel.out.sig_e(:));
 

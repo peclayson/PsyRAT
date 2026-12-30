@@ -29,10 +29,11 @@ classdef OutputNameFixture
         Shadowed = {'uigetfile', 'uiputfile', 'tempdir', 'uiwait', ...
             'psyrat_startview', 'psyrat_detect_cmdstan_version', ...
             'psyrat_computevarcomp', 'psyrat_checkconv'};
-        %functions that must be the checkout's own copies
+        %functions that must be the checkout's own copies (psyrat_save_result
+        %writes the .psyrat file for the warp since 2026-11-20)
         Real = {'psyrat_computevarcompwarp', 'psyrat_startproc', ...
             'psyrat_preflight_validate', 'psyrat_run', 'psyrat_write_runconfig', ...
-            'psyrat_fopen_unused'};
+            'psyrat_fopen_unused', 'psyrat_save_result'};
     end
 
     methods (Static)

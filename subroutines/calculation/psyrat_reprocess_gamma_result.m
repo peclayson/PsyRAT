@@ -1189,8 +1189,10 @@ function dev = local_check_chol(x, ndraws, s, ID)
 % Complete [ndraws x 2 x 2] Cholesky factor of a 2x2 correlation matrix per
 % draw, as a num2cell block or numeric array. Rows must be unit-norm lower
 % triangular with unit first diagonal; rho = +-1 (L22 = 0) is a valid limit.
-% Tolerance 1e-5 reflects CmdStan's default six-significant-digit CSV output
-% of cholesky_factor_corr draws; it is a structural check, not a numeric floor.
+% Tolerance 1e-5 reflects six-significant-digit CSV output of
+% cholesky_factor_corr draws (CmdStan 2.36.0's default; CmdStan 2.38.0 writes 8
+% by default, which the tolerance also admits); it is a structural check, not a
+% numeric floor.
 tol = 1e-5;
 what = sprintf('chol_corrmat{%d}', s);
 % storage contract (see local_cellmat): the summary reads this block through

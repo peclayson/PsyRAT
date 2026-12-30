@@ -1,4 +1,4 @@
-function idtable = psyrat_ssrel_diff_trt(varargin)
+function [idtable,adm_all] = psyrat_ssrel_diff_trt(varargin)
 %Calculate subject-level TWO-FACET (trial + occasion) difference-score reliability
 %summaries (Rast & Clayson dynamic/conditional reliability, Stage 4b / analysis
 %16). This is the two-facet analogue of psyrat_ssrel_diff (the one-facet
@@ -40,11 +40,16 @@ function idtable = psyrat_ssrel_diff_trt(varargin)
 % er_cov       - residual covariance (scalar or [draws x 1]); default 0
 %                (non-concurrent events).
 % er_cov_ss    - [draws x NSUB] per-subject residual covariance; default none.
+% count_rule   - 'harmonic' (default) or 'nested_shared_trials'; see
+%                psyrat_diffrel_trt for the distinct overlap assumptions.
 %
-%Output
+%Outputs
 % idtable - the input table with per-row reliability columns appended: rel_pt/ll/ul
 %           (phi for the chosen est), icc_pt/ll/ul, sem_pt/ll/ul, plus dep_* aliases
 %           (= rel_*) for compatibility with the existing per-subject table/plot.
+% adm_all - optional: the records behind the warning on negative variances, one
+%           per participant (psyrat_admissibility). A caller that asks for one
+%           participant at a time silences the warning and reports them together.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -84,6 +89,7 @@ er_var_ss1 = psyrat_opt(varargin,'er_var_ss1',[]);
 er_var_ss2 = psyrat_opt(varargin,'er_var_ss2',[]);
 er_cov = psyrat_opt(varargin,'er_cov',0);
 er_cov_ss = psyrat_opt(varargin,'er_cov_ss',[]);
+count_rule = psyrat_opt(varargin,'count_rule','harmonic');
 
 if ~any(reltype == [1 2 3])
     error('varargin:reltype',...
@@ -132,6 +138,7 @@ idtable.sem_ul = zeros(height(idtable),1);
 %counts are essentially never equal, and for the coefficient of stability the
 %UNIVERSE term carries the harmonic-mean-scaled block, not just the error.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for r = 1:height(idtable)
@@ -166,14 +173,15 @@ for r = 1:height(idtable)
         'bp',vals.bp,'bpi',vals.bpi,'bpo',vals.bpo,...
         'bt',vals.bt,'bo',vals.bo,'boi',vals.boi,...
         'er_var',er_draw,'obs',obs,'nocc',[nocc nocc],...
-        'reltype',reltype,'est',est,'CI',vals.CI,'er_cov',ercov_draw);
+        'reltype',reltype,'est',est,'CI',vals.CI,'er_cov',ercov_draw,...
+        'count_rule',count_rule);
 
     %SEM: relative-error SD (gen) or absolute-error SD (dep), per draw, summarized.
     %The person/universe block (vals.bp) is intentionally NOT passed: error variance
     %excludes the universe-score component (it enters only the phi numerator, which
     %comes from psyrat_diffrel_trt above, not from this SEM helper).
     [rel_err,abs_err] = local_diff_trt_errvar(vals.bpi,vals.bpo,...
-        vals.bt,vals.bo,vals.boi,er_draw,obs,[nocc nocc],reltype,ercov_draw);
+        vals.bt,vals.bo,vals.boi,er_draw,obs,[nocc nocc],reltype,ercov_draw,count_rule);
     %NaN rather than a floor at zero, for the reason given in psyrat_ssrel_diff:
     %a negative error variance has no real square root, and flooring it would
     %print a confident small SEM for a quantity that is not a variance.
@@ -201,7 +209,7 @@ for r = 1:height(idtable)
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 %aliases for compatibility with the existing per-subject plotting/table functions
@@ -212,7 +220,7 @@ idtable.dep_ul = idtable.rel_ul;
 end
 
 function [rel_err,abs_err] = local_diff_trt_errvar(bpi,bpo,bt,bo,boi,...
-    er_var,obs,nocc,reltype,er_cov)
+    er_var,obs,nocc,reltype,er_cov,count_rule)
 %Per-draw relative- and absolute-error variances for the two-facet difference
 %score, replicating the error partition in psyrat_diffrel_trt (which returns
 %phi/ICC but not SEM). The person/universe block is deliberately absent: it enters
@@ -240,8 +248,7 @@ er_cov = local_expand(er_cov,ndraw);
 
 obs1 = obs(1); obs2 = obs(2);
 nocc1 = nocc(1); nocc2 = nocc(2);
-hmi = psyrat_harmmean(obs);
-hmo = psyrat_harmmean(nocc);
+[hmi,hmo] = psyrat_difftrt_covcount(obs,nocc,count_rule);
 
 %D-study adjusted difference-score error components (psyrat_diffrel_trt:214-221)
 bpi = (bpi1 ./ obs1) + (bpi2 ./ obs2) - ((2 .* bpi_cov) ./ hmi);

@@ -55,13 +55,14 @@ function psyrat_replace_workbook(target, cells, datatable, namesrow)
 %   beyond the Basic Multilingual Plane, fails here, after writing, and the save
 %   stops.
 %
-%Temporary files: psyrat_stage_<k>.xlsx (the new workbook) and
-%psyrat_backup_<k>.xlsx (the copy of the existing file) in TARGET's folder,
-%where k is the first number whose name no file or folder there uses, compared
-%without regard to case, and which is not TARGET's own name. The names do not
-%grow with TARGET's name. Only files this call created are removed. Whether a
-%removal worked is checked afterwards, and a temporary file still there is
-%reported by its full path, never as removed.
+%Temporary files: psyrat_stage_<token>.xlsx (the new workbook) and
+%psyrat_backup_<token>.xlsx (the copy of the existing file) in TARGET's folder.
+%The token is random, so that two sessions saving into one folder at the same
+%moment never use one file. A name that a file or folder there already has,
+%compared without regard to case, or that is TARGET's own is not used. The names
+%do not grow with TARGET's name. Only files this call created are removed.
+%Whether a removal worked is checked afterwards, and a temporary file still
+%there is reported by its full path, never as removed.
 %
 %Replacing. When TARGET exists, its bytes are first written to a backup file
 %and read back to check the copy. The new workbook is then moved onto TARGET
@@ -445,13 +446,17 @@ end
 % -- files -----------------------------------------------------------------------
 
 function p = local_free_name(folder, prefix, shown)
-%The first <prefix><k>.xlsx that no file or folder in FOLDER uses, compared
-%without regard to case, and that is not the chosen file's own name.
+%A new name, <prefix> plus random characters and .xlsx, that no file or folder
+%in FOLDER uses, compared without regard to case, and that is not the chosen
+%file's own name.
 entries = dir(folder);
 taken = lower({entries.name});
 p = '';
 for k = 1:999
-    candidate = sprintf('%s%d.xlsx', prefix, k);
+    [~, token] = fileparts(tempname);
+    %its start and end are enough, and Windows limits the length of a path
+    token = token([1:min(10, end), max(11, end-11):end]);
+    candidate = [prefix token '.xlsx'];
     if strcmpi(candidate, shown) || any(strcmp(taken, lower(candidate)))
         continue;
     end

@@ -1,4 +1,4 @@
-function sidecarfile = psyrat_write_runconfig(psyrat_data,psyrat_prefs)
+function sidecarfile = psyrat_write_runconfig(psyrat_data,psyrat_prefs,stagingfolder)
 %Write a human-readable run-configuration sidecar next to a saved .psyrat file.
 %
 %The sidecar is a JSON file recording the seed, estimation settings, design
@@ -16,6 +16,8 @@ function sidecarfile = psyrat_write_runconfig(psyrat_data,psyrat_prefs)
 % psyrat_prefs - toolbox preferences (uses .proc for settings and priors, and
 %   .view for the viewer/decision block; a prefs struct without .view falls back
 %   to the psyrat_defaults values).
+% stagingfolder - optional directory exclusively reserved by the Gamma 21
+%   wrapper beside the target for a staged write followed by an atomic move.
 %
 %Output
 % sidecarfile - full path to the JSON sidecar that was written. The file is
@@ -52,7 +54,16 @@ cfg = struct();
 % sidecar still loads and replays unchanged, and nothing in the toolbox branches
 % on this string.
 % 1.2.0 added source_revision; additive, same reader-skips-unknown contract.
-cfg.schema = 'psyrat_runconfig/1.2.0';
+% 1.3.0 added estimation.gamma_difftrt_stop_after_fit, which is PRESENT ONLY in
+% the sidecar of a Gamma analysis 15/16 run that its user stopped; additive, and
+% a reader that does not know it replays as before (it refits wherever the
+% policy allows).
+% 1.4.0 added data.table_columns_digest, PRESENT ONLY in the sidecar of a Gamma
+% analysis 15/16 run: an exact content hash of the loaded table's variables
+% (see the block after the stop entry below); additive. psyrat_run applies a recorded stop only
+% when this hash is present and equal, so a 1.3.0 sidecar that records a stop
+% replays without that stop (psyrat_run, local_recorded_stop).
+cfg.schema = 'psyrat_runconfig/1.4.0';
 cfg.created_utc = local_utc_now();
 cfg.psyrat_version = local_safe_version();
 
@@ -139,6 +150,51 @@ cfg.estimation.verbose     = local_field(pp,'verbose',[]);
 cfg.estimation.adapt_delta   = local_field(pp,'adapt_delta',[]);
 cfg.estimation.max_treedepth = local_field(pp,'max_treedepth',[]);
 
+% Gamma analyses 15/16 only: the fit after which the USER stopped the bounded
+% refits. An interactive run asks before each refit, and its user may decline
+% (or close the dialog). A replay is headless and refits wherever the policy
+% allows, so without this field it would go on to a later fit, with other draws
+% and possibly another qualification, than the run it replays. The saved result
+% records the stop in its refit history (out.conv.gamma_difftrt_refit, written
+% by psyrat_gamma_difftrt_finalize: final_decision_reason and n_fits); this
+% copies the fit number to where psyrat_run('config',...) reads it, and
+% psyrat_gamma_difftrt_postfit then stops the replay after that fit
+% ('stopped_as_recorded'). A replay that stopped for that reason records the
+% same number, so a replay of a replay stops there too.
+% The field is WRITTEN ONLY WHEN THERE IS SUCH A STOP. Every other run (another
+% design, a 15/16 run that passed, one the policy itself ended) has no such
+% field, and its sidecar is what it was before.
+stop_after_fit = local_gamma_difftrt_user_stop(psyrat_data);
+if ~isempty(stop_after_fit)
+    cfg.estimation.gamma_difftrt_stop_after_fit = stop_after_fit;
+end
+
+% Gamma analyses 15/16 only (second review of 999267d, finding 2, and the
+% independent review of the fix, m2): an EXACT content hash of the loaded
+% table, data.table_columns_digest. psyrat_run uses the table hashes to decide
+% that a replay IS the recorded run before it applies a recorded stop (above),
+% and data.table_sha256 (psyrat_hash_struct, local_data_provenance below)
+% hashes the JSON text of the table cast to uint8, which does not tell every
+% pair of different tables apart: the cast maps every character above 255 to
+% 255 (Cyrillic or CJK participant codes that differ only there hash alike),
+% and JSON writes NaN and Inf alike and numbers as decimal text. This hash is
+% psyrat_canonical_digest of the variable names, in their order, and of each
+% column's value: numbers by their bit patterns, text by its code units, and
+% the class and size of every column. WHAT IS NOT HASHED, on purpose: the
+% table properties other than the variable names (row names, descriptions,
+% units, dimension names, user data), which carry no data and can differ
+% between two loaders of one file. A column of a class psyrat_canonical_digest
+% refuses (a datetime, for example) gives no digest. data.table_sha256 is left
+% exactly as it was, because other sidecars and readers use it. It is written
+% for EVERY 15/16 run, not only for a stopped one, so that a replay of a
+% replay (whose stop entry is written again) carries it as well; it is absent
+% for every other design and when the table cannot be hashed, and psyrat_run
+% then applies no stop (an unknown is not a match).
+gdt_table_digest = local_gamma_difftrt_table_digest(psyrat_data);
+if ~isempty(gdt_table_digest)
+    cfg.data.table_columns_digest = gdt_table_digest;
+end
+
 % Estimation engine: the requested preference (0 auto / 1 cmdstan / 2 fitlme /
 % 3 hmc) plus the native-engine knobs, so a replay (psyrat_run 'config')
 % reproduces the same engine choice. engine_used records which engine actually
@@ -158,6 +214,11 @@ if isfield(psyrat_data,'rel') && isstruct(psyrat_data.rel) && ...
         cfg.estimation.bootstrap_failed = local_field(psyrat_data.rel.engine_meta, ...
             'bootstrap_failed',[]);
         cfg.estimation.bootstrap_fits = local_field(psyrat_data.rel.engine_meta,'fits',[]);
+        cfg.estimation.coefficient_point_estimator = local_field(psyrat_data.rel.engine_meta,...
+            'coefficient_point_estimator','bootstrap_mean');
+        if isfield(psyrat_data.rel.engine_meta,'case24_observed_sem_interval')
+            cfg.estimation.case24_observed_sem_interval = psyrat_data.rel.engine_meta.case24_observed_sem_interval;
+        end
         cfg.estimation.bootstrap_draw_layout = local_field(psyrat_data.rel.engine_meta,'draw_layout','legacy');
         if isfield(psyrat_data.rel.engine_meta,'fits')
             cfg.estimation.bootstrap_counts_scope = 'all independent fits';
@@ -171,6 +232,8 @@ end
 % the resolved engine actually used. REML has no Bayesian priors or MCMC.
 cfg.estimation.priors_applied=~strcmpi(cfg.estimation.engine_used,'fitlme');
 cfg.estimation.mcmc_settings_applied=~strcmpi(cfg.estimation.engine_used,'fitlme');
+%Only CmdStan reads adapt_delta and max_treedepth; native HMC ignores them (G234).
+cfg.estimation.sampler_overrides_applied=strcmpi(cfg.estimation.engine_used,'cmdstan');
 
 %Diagnostic records are additive and record-only; replay never treats an old
 %early-workflow verdict as certification of new or final-inference results.
@@ -178,9 +241,16 @@ if isfield(psyrat_data,'rel') && isfield(psyrat_data.rel,'out') && isfield(psyra
     cv=psyrat_data.rel.out.conv;
     cfg.diagnostics=struct();
     for name={'assessment_scope','thresholds','converged','excluded','invalid', ...
-            'diagnostics','final_inference','final_inference_reason','ndivergent'}
+            'diagnostics','final_inference','final_inference_reason'}
         if isfield(cv,name{1}); cfg.diagnostics.(name{1})=cv.(name{1}); end
     end
+    % JSON null denotes an unassessed total. A known subtotal is separate.
+    [total, known, conflict, saved] = psyrat_result_divergences(psyrat_data.rel);
+    cfg.diagnostics.ndivergent = total;
+    cfg.diagnostics.ndivergent_known = known;
+    cfg.diagnostics.ndivergent_complete = ~isnan(total);
+    cfg.diagnostics.ndivergent_conflict = conflict;
+    cfg.diagnostics.ndivergent_saved = saved;
 end
 
 % Design / analysis flags.
@@ -192,6 +262,10 @@ cfg.design.diffwpcov  = local_field(pp,'diffwpcov',1);
 cfg.design.dynrel     = local_field(pp,'dynrel',1);
 cfg.design.splits     = local_field(pp,'splits',1);
 cfg.design.ssrescor   = local_field(pp,'ssrescor',1);
+if isfield(psyrat_data,'rel') && isstruct(psyrat_data.rel)
+    %the fitted value: the wrapper sets 2 to 1 for a design without it (G210)
+    cfg.design.ssrescor = local_field(psyrat_data.rel,'ssrescor',cfg.design.ssrescor);
+end
 % Copula residual-dispersion parameterization for the group-level concurrent gamma
 % difference (1 = per-person log-nu, 2 = global fixed dispersion, [] = unset ->
 % engine context-default); recorded as-is so a replay reproduces the same estimand
@@ -228,10 +302,10 @@ cfg.design.dodmap     = local_field(pp,'dodmap',{});
 %  noccmode  - test-retest occasion convention (1 = default n'_o = 1)
 %  nocc      - explicit occasion n' when noccmode overrides the default ([] = unset)
 %  depvalue  - reliability cutoff on the ONE-FACET viewer
-%              (psyrat_startview_sing:199): the threshold the trial-count
+%              (psyrat_startview_sing): the threshold the trial-count
 %              cutoff and the include/exclude split that follows are read off
 %  relvalue  - the same cutoff on the TEST-RETEST viewer
-%              (psyrat_startview_trt:154)
+%              (psyrat_startview_trt)
 %
 % Neither cutoff names a coefficient of its own. They are paired by VIEWER, not
 % by estimand: each is compared against whichever coefficient that screen's
@@ -271,6 +345,10 @@ end
 cfg.view = struct();
 cfg.view.gcoeff     = local_field(pv,'gcoeff',1);
 cfg.view.reltype    = local_field(pv,'reltype',1);
+if isequal(cfg.design.dynrel,2) && ~isempty(cfg.columns.timeheader)
+    %the dynamic viewer does not read that setting and opens at 3 (G187, ARCH-7)
+    cfg.view.reltype = 3;
+end
 cfg.view.diffgcoeff = local_field(pv,'diffgcoeff',1);
 cfg.view.noccmode   = local_field(pv,'noccmode',1);
 cfg.view.nocc       = local_field(pv,'nocc',[]);
@@ -287,19 +365,110 @@ catch
     txt = jsonencode(cfg);
 end
 
-fid = fopen(sidecarfile,'w');
-if fid == -1
-    error('psyrat_write_runconfig:fopen', ...
-        'Could not open run-config sidecar for writing: %s',sidecarfile);
+%Write a temporary file and rename it, so that a failed write leaves an earlier
+%settings file as it was (G231).
+destination = java.io.File(sidecarfile);
+if ~destination.isAbsolute()
+    destination = java.io.File(fullfile(pwd,sidecarfile));
 end
-cleanupObj = onCleanup(@() fclose(fid));
-fprintf(fid,'%s',txt);
+if nargin == 3
+    writefile = fullfile(stagingfolder,'runconfig.json');
+else
+    writefile = [tempname(char(destination.getParent())) '.json'];
+end
+staged = java.io.File(writefile);
+remove_stage = onCleanup(@() staged.delete()); %#ok<NASGU>
+local_write_text(writefile,txt);
+if ~strcmp(fileread(writefile),txt)
+    error('psyrat_write_runconfig:write', ...
+        'The staged run configuration could not be read back: %s',writefile);
+end
+%Rename over the entry without truncating an existing link's target. A failed
+%rename leaves the previous file intact. movefile, not Java: on macOS Java
+%splits accented letters in two, so a long valid name went over the limit.
+%movefile would put the file inside a folder of that name, so refuse one.
+target = char(destination.getPath());
+if isfolder(target)
+    error('psyrat_write_runconfig:write', ...
+        'A folder already has the name of the run configuration: %s',target);
+end
+[moved,why] = movefile(writefile,target,'f');
+if ~moved
+    error('psyrat_write_runconfig:write', ...
+        'The run configuration could not be saved as %s: %s',target,why);
+end
 
 end
 
 %-------------------------------------------------------------------------
 % Local helpers
 %-------------------------------------------------------------------------
+function local_write_text(writefile,txt)
+fid = fopen(writefile,'w');
+if fid == -1
+    error('psyrat_write_runconfig:fopen', ...
+        'Could not open run-config sidecar for writing: %s',writefile);
+end
+cleanupObj = onCleanup(@() fclose(fid)); %#ok<NASGU>
+fprintf(fid,'%s',txt);
+end
+
+function n = local_gamma_difftrt_user_stop(psyrat_data)
+%The number of the fit after which the user of a Gamma 15/16 run stopped the
+%bounded refits, or [] when the result records no such stop. Read from the
+%refit history of the saved result; never throws.
+n = [];
+try
+    H = psyrat_data.rel.out.conv.gamma_difftrt_refit;
+    reason = H.final_decision_reason;
+    fits = H.n_fits;
+    if ischar(reason) && any(strcmp(reason, ...
+            {'declined_by_user','dialog_dismissed','stopped_as_recorded'})) && ...
+            isnumeric(fits) && isscalar(fits) && isreal(fits) && isfinite(fits) && ...
+            fits >= 1 && fits == round(fits)
+        n = double(fits);
+    end
+catch
+    n = [];   %no result, no refit history, or another design
+end
+end
+
+function hex = local_gamma_difftrt_table_digest(psyrat_data)
+%The exact content hash of the loaded table of a Gamma 15/16 run (block
+%after the stop entry above): psyrat_canonical_digest of a struct that holds
+%the variable names of psyrat_data.raw.data, in their order, and each
+%column's value. psyrat_run computes it the same way from the table it
+%loaded (local_table_columns_digest, used by local_recorded_stop, condition
+%2b); the two computations must stay identical, or no replay would ever
+%match. Table properties other than the variable names are not hashed
+%(block above). A 15/16 result is recognized by its refit history
+%(out.conv.gamma_difftrt_refit, which psyrat_gamma_difftrt_finalize writes
+%for every 15/16 fit), the same record local_gamma_difftrt_user_stop reads.
+%Returns '' for any other design, for a run without a loaded table, when the
+%loaded data are not a table, and when a column has a class
+%psyrat_canonical_digest refuses. Never throws.
+hex = '';
+try
+    if ~isfield(psyrat_data.rel.out.conv,'gamma_difftrt_refit') || ...
+            ~isfield(psyrat_data,'raw') || ~isfield(psyrat_data.raw,'data') || ...
+            ~istable(psyrat_data.raw.data)
+        return
+    end
+    T = psyrat_data.raw.data;
+    names = T.Properties.VariableNames;
+    cols = cell(1,numel(names));
+    for k = 1:numel(names)
+        cols{k} = T.(names{k});
+    end
+    hex = psyrat_canonical_digest(struct('variables',{names},'columns',{cols}));
+    if ~ischar(hex)
+        hex = '';
+    end
+catch
+    hex = '';   %no result, another design, or a column class that is refused
+end
+end
+
 function v = local_field(s,name,default)
 %Return s.(name) if present and non-empty, else the default.
 if isfield(s,name) && ~isempty(s.(name))
@@ -332,6 +501,11 @@ function rev = local_safe_source_revision()
 rev = '';
 try
     tooldir = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+    %git also answers for a parent folder, so a toolbox copied into another
+    %repository recorded that repository's revision
+    if ~isfolder(fullfile(tooldir,'.git')) && ~isfile(fullfile(tooldir,'.git'))
+        return;
+    end
     [st, out] = system(sprintf('git -C "%s" rev-parse --short HEAD', tooldir));
     if st ~= 0
         return;

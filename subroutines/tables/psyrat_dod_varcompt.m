@@ -100,6 +100,7 @@ if ~isnumeric(obs) || numel(obs) ~= 4 || any(~isfinite(obs)) || any(obs <= 0)
 end
 obs = obs(:)';
 
+gaussian9 = psyrat_gaussian9_origin(rel);
 [bp,bt,erlog] = local_groupdraws(rel,groupidx);
 bp = bp(:,map,map);
 bt = bt(:,map,map);
@@ -109,6 +110,7 @@ dep = psyrat_dodiffrel(...
     'bp',bp,...
     'bt',bt,...
     'er_var',erlog,...
+    'gaussian9',gaussian9,...
     'obs',obs,...
     'est','dep',...
     'CI',ciperc);
@@ -116,6 +118,7 @@ gen = psyrat_dodiffrel(...
     'bp',bp,...
     'bt',bt,...
     'er_var',erlog,...
+    'gaussian9',gaussian9,...
     'obs',obs,...
     'est','gen',...
     'CI',ciperc);
@@ -193,7 +196,7 @@ adm = dep.admissibility;
 %because the dep and gen records are bit-identical -- see
 %psyrat_dod_admissibility_note. Empty for a clean run, so both branches below
 %stay exactly as they were before this existed.
-adm_note = psyrat_dod_admissibility_note(dep);
+adm_note = psyrat_dod_admissibility_note(dep,gaussian9);
 meta.adm_note = adm_note;
 
 if gui == 1
@@ -203,7 +206,7 @@ if gui == 1
     %coefficients, so it is exactly where a negative one is visible and needs
     %explaining.
     if ~isempty(adm_note)
-        warndlg(adm_note,'Coefficient is not interpretable as a reliability');
+        warndlg(adm_note,psyrat_admissibility_title(gaussian9));
     end
 elseif savefile == 1
     %The branch the app actually takes. psyrat_startview_dodiff's "Export DoD
@@ -259,6 +262,11 @@ uicontrol(fig,'Style','push','fontsize',13,...
     'String','Save Table',...
     'Position',[figwidth/8 20 figwidth/4 44],...
     'Callback',{@local_save_callback,psyrat_data,varcomptable,meta});
+notes = psyrat_gaussian9_notes(psyrat_data.rel);
+if ~isempty(notes)
+    psyrat_figure_top_note(fig,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+    movegui(fig,'onscreen');
+end
 end
 
 function local_save_callback(varargin)
@@ -286,7 +294,7 @@ head = {};
 head{end+1} = 'Table Generated on';
 head{end+1} = datestr(clock);
 head{end+1} = '';
-head{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+head{end+1} = psyrat_versionline(psyrat_data);
 head{end+1} = '';
 head{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
 head{end+1} = psyrat_iterline(psyrat_data.rel);
@@ -321,7 +329,7 @@ if strcmpi(ext,'.xlsx')
     %a fresh, checked workbook replaces the chosen file (G110)
     psyrat_replace_workbook(outfile,head',varcomptable,length(head));
 elseif strcmpi(ext,'.csv')
-    fid = fopen(outfile,'w');
+    fid = psyrat_open_csv(outfile);
     %quote per the CSV convention (B19): a comma-bearing header line must
     %stay ONE spreadsheet field; comma-free lines stay byte-identical
     for i = 1:numel(head)

@@ -116,6 +116,10 @@ if isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'gcoeff_n
 else
     rel_name = 'Dependability';
 end
+[pair_label,~,event_label,event_problem] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(event_label)
+    rel_name = event_label;
+end
 
 %put data together to display in tables
 for gloc=1:ngroups
@@ -138,10 +142,22 @@ for gloc=1:ngroups
         
         %create a string with the dependability point estimate and credible
         %interval for cutoff data
-        dep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-            psyrat_data.relsummary.group(gloc).event(eloc).rel.m,...
-            psyrat_data.relsummary.group(gloc).event(eloc).rel.ll,...
-            psyrat_data.relsummary.group(gloc).event(eloc).rel.ul);
+        if isempty(event_problem)
+            %Test-retest difference scores (trt_diff) keep the coefficient at
+            %the cutoff in relcutoff; their rel is at the mean or median
+            %observed trial count. The other summaries that reach this table
+            %have no relcutoff and keep this row's value in rel (for
+            %subject-level differences it is at a mean trial count, G60).
+            ev = psyrat_data.relsummary.group(gloc).event(eloc);
+            if isfield(ev,'relcutoff')
+                coef = ev.relcutoff;
+            else
+                coef = ev.rel;
+            end
+            dep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',coef.m,coef.ll,coef.ul);
+        else
+            dep{end+1} = event_problem;
+        end
         if isfield(psyrat_data.relsummary.group(gloc).event(eloc),'cutoff_extrapolated') && ...
                 psyrat_data.relsummary.group(gloc).event(eloc).cutoff_extrapolated
             dep{end} = [dep{end} ' (projection beyond observed data)'];
@@ -159,12 +175,17 @@ for gloc=1:ngroups
         end
         %The one-facet difference score derives its own common trial count
         %(psyrat_diffrel_trlcutoff), so print it rather than suppressing it.
-        %Analyses whose cutoff row is still the observed-trial difference
-        %score, and summaries saved before that count existed, carry no
-        %ntrials field and keep the placeholder.
+        %Analyses without such a count, and summaries saved before it existed,
+        %have no ntrials field and keep the placeholder. For trt_diff the row is
+        %evaluated at the two event cutoffs, or at the observed counts without them.
         diffcut = psyrat_data.relsummary.group(gloc).diffscore.trlcutoff;
         if isfield(diffcut,'ntrials')
             diffntrl = diffcut.ntrials;
+            if ~isempty(event_label) && ...
+                    ~(isnumeric(diffntrl) && isscalar(diffntrl) && isreal(diffntrl) && ...
+                    isfinite(diffntrl) && (diffntrl == -1 || (diffntrl > 0 && diffntrl == fix(diffntrl))))
+                diffntrl = '---';
+            end
         else
             diffntrl = '---';
         end
@@ -172,10 +193,19 @@ for gloc=1:ngroups
 
         %create a string with the dependability point estimate and credible
         %interval for cutoff data
-        dep{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-            psyrat_data.relsummary.group(gloc).diffscore.trlcutoff.pt,...
-            psyrat_data.relsummary.group(gloc).diffscore.trlcutoff.ll,...
-            psyrat_data.relsummary.group(gloc).diffscore.trlcutoff.ul);
+        status = psyrat_gaussian9_pair_status(psyrat_data,gloc,true);
+        if isempty(status)
+            status = sprintf(' %0.2f CI [%0.2f %0.2f]',diffcut.pt,diffcut.ll,diffcut.ul);
+            if strcmp(event_label,'Reliability')
+                status = [status ' (' pair_label ')'];
+            end
+            %G186: the difference score has its own coefficient choice
+            if strcmp(psyrat_data.rel.analysis,'trt_diff') && ...
+                    isfield(diffcut,'est_type') && ~strcmpi(diffcut.est_type,rel_name)
+                status = [status ' (' diffcut.est_type ')'];
+            end
+        end
+        dep{end+1} = status;
         if isfield(diffcut,'cutoff_extrapolated') && diffcut.cutoff_extrapolated
             dep{end} = [dep{end} ' (projection beyond observed data)'];
         end
@@ -207,6 +237,9 @@ if gui == 1
     if any(contains(dep,'projection beyond observed data'))
         figwidth = 900;
         coefficient_width = 480;
+    elseif any(contains(dep,'ability)'))   %a row names its own coefficient (G186)
+        figwidth = 720;
+        coefficient_width = 290;
     end
     figheight = 400;
     
@@ -228,15 +261,15 @@ if gui == 1
     uicontrol(psyrat_inctrl,'Style','text','fontsize',16,...
         'HorizontalAlignment','center',...
         'String',...
-        sprintf('%s Analyses, %0.2f Cutoff\n',rel_name,...
-        psyrat_data.relsummary.depcutoff),...
+        sprintf('%s Analyses, %s Cutoff\n',rel_name,...
+        psyrat_cutoff_text(psyrat_data.relsummary.depcutoff)),...
         'Position',[0 row figwidth 20]);
     
     uicontrol(psyrat_inctrl,'Style','text','fontsize',16,...
         'HorizontalAlignment','center',...
         'String',...
         sprintf('Cutoff Used the %s',...
-        psyrat_data.relsummary.meascutoff),...
+        psyrat_cutoff_measure_label(psyrat_data)),...
         'Position',[0 row-20 figwidth 20]);
     
     %Start a table
@@ -253,6 +286,21 @@ if gui == 1
         'String','Save Table',...
         'Position', [figwidth/8 25 figwidth/4 50],...
         'Callback',{@psyrat_saveinctrltable,psyrat_data,inctrltable});
+
+    psyrat_d_occasion_figure_note(psyrat_inctrl, ...
+        psyrat_d_summary_notice(psyrat_data,{'gcoeff','diffgcoeff'}));
+    lbl = psyrat_trt_coeflabel(psyrat_data);   %empty for one session (G187)
+    if ~isempty(lbl)
+        psyrat_figure_top_note(psyrat_inctrl,lbl,'psyrat_trt_coefficient_note');
+        movegui(psyrat_inctrl,'onscreen');
+    end
+
+    notes = psyrat_gaussian9_notes(psyrat_data.rel);
+    if ~isempty(notes)
+        psyrat_figure_top_note(psyrat_inctrl,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+        movegui(psyrat_inctrl,'onscreen');
+    end
+
 end
 
 end
@@ -278,6 +326,10 @@ if isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'gcoeff_n
 else
     rel_name = 'Dependability';
 end
+[~,~,event_label] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(event_label)
+    rel_name = event_label;
+end
 
 %ask the user where the file should be saved. XLSX now writes cross-platform
 %via writecell/writetable, so both formats are offered on every platform
@@ -294,22 +346,26 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,{'gcoeff','diffgcoeff'});
 
 %save as either excel or csv file
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
     filehead = {'Table Generated on'; datestr(clock);''};
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     filehead{end+1} = '';
     filehead{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
     filehead{end+1} = sprintf('%s Cutoff: %0.4f',...
         rel_name,...
         psyrat_data.relsummary.depcutoff);
     filehead{end+1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        filehead{end+1} = dNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -320,10 +376,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
 elseif strcmpi(ext,'.csv')
     
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Table Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,' \n');
     %quote the runtime-content header lines per the CSV convention (B19,
     %psyrat_quote_csv_header): the filename and threshold text can carry
@@ -336,10 +392,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.depcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
 
     fprintf(fid,'%s', strcat('Label,',L.Cutoff,',',rel_name));

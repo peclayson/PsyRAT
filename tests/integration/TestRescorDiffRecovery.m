@@ -79,6 +79,7 @@ classdef TestRescorDiffRecovery < PsyRATTestBase
                 'diffest', 2, ...
                 'diffwpcov', 2);
 
+            psyrat_assume_converged(testCase, REL, 'rescor diff');
             testCase.assertTrue(isfield(REL, 'out') && isfield(REL.out, 'rescor'), ...
                 'Rescor model did not return REL.out.rescor.');
 

@@ -63,6 +63,10 @@ opts.ScenarioFilter = cellstr(string(opts.ScenarioFilter));
 opts.ReportPrefix = char(string(opts.ReportPrefix));
 
 projectRoot = fileparts(mfilename('fullpath'));
+bundledMpm = fullfile(projectRoot, 'bundled_dependents', 'MatlabProcessManager-0.5.1');
+if isfolder(bundledMpm)
+    addpath(genpath(bundledMpm), '-begin');
+end
 bundledStan = fullfile(projectRoot, 'bundled_dependents', 'MatlabStan-2.15.1.0');
 if exist(bundledStan, 'dir')
     addpath(genpath(bundledStan), '-begin');
@@ -80,33 +84,16 @@ end
 addpath(genpath(fullfile(projectRoot, 'subroutines')), '-begin');
 addpath(fullfile(projectRoot, 'tests', 'helpers'), '-begin');
 
-if isempty(strtrim(getenv('PSYRAT_TEST_CMDSTAN_PATH')))
-    %G51: consult the shared resolver (env vars > toolbox-managed home globs
-    %> MATLAB path, validity-checked; see psyrat_locate_cmdstan/G43) instead
-    %of a path-only which() probe, so an off-path CmdStan the startup gate
-    %accepts is found here too. The resolver already enforces the
-    %makefile+bin criterion the old inline check duplicated. The subroutines
-    %path was prepended above, so the resolver is reachable here.
-    cmdstanHome = psyrat_locate_cmdstan();
-    if ~isempty(cmdstanHome)
-        setenv('PSYRAT_TEST_CMDSTAN_PATH', cmdstanHome);
-    end
+% Check the same installation as the launcher without overriding future
+% discovery. In particular, never turn an external folder into a test pin.
+[cmdstanHome,~,~,cmdstanProblem] = psyrat_locate_ready_cmdstan();
+if isempty(cmdstanHome)
+    error('workflow:cmdstanNotReady','%s',cmdstanProblem);
 end
 
 if isempty(which('PsyRATCmdStanIntegrationFactory'))
     error('workflow:missingfactory', ...
         'PsyRATCmdStanIntegrationFactory is unavailable. Ensure tests/helpers is on path.');
-end
-
-if isempty(which('processManager'))
-    warning('workflow:missingprocessmanager', ...
-        ['processManager is unavailable. Set PSYRAT_TEST_MPM_PATH or add ', ...
-        'MatlabProcessManager to path.']);
-end
-if isempty(which('stan'))
-    warning('workflow:missingstan', ...
-        ['stan is unavailable. Set PSYRAT_TEST_MATLABSTAN_PATH or add ', ...
-        'MatlabStan to path.']);
 end
 
 if strlength(string(opts.CmdStanOutputDir)) == 0

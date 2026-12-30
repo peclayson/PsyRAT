@@ -71,6 +71,28 @@ if ~report.ok
     error(report.errors(1).id,'%s',report.errors(1).message);
 end
 
-save(outfile,'project','-v7.3');
+%Write a new file beside the old one and rename it, so that an interrupted save
+%leaves the earlier project as it was (G231).
+[ok,info] = fileattrib(folder);   %full path, for Java
+if ~ok
+    error('psyrat_project:savePathMissing','Cannot read the save folder %s: %s',folder,info);
+end
+[~,name,ext] = fileparts(outfile);
+outfile = fullfile(info.Name,[name ext]);
+staged = java.io.File([tempname(info.Name) '.mat']);
+remove_stage = onCleanup(@() staged.delete()); %#ok<NASGU>
+save(char(staged.getPath()),'project','-v7.3');
+options = javaArray('java.nio.file.CopyOption',2);
+options(1) = java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+options(2) = java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+target = java.io.File(outfile).toPath();
+try
+    java.nio.file.Files.move(staged.toPath(),target,options);
+catch
+    %some shared folders cannot replace a file in one step
+    options = javaArray('java.nio.file.CopyOption',1);
+    options(1) = java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+    java.nio.file.Files.move(staged.toPath(),target,options);
+end
 
 end

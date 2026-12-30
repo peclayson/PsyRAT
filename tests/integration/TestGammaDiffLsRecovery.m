@@ -127,15 +127,7 @@ classdef TestGammaDiffLsRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.engine, 'cmdstan');
 
             % ---- Convergence gate: skip, never false-pass ------------------------
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma ls diff] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nFinite, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Location-scale difference fit non-converged (max R-hat=%.3f); ' ...
-                'skipping rather than reporting a pass on an unconverged fit.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma ls diff');
 
             % ---- (1) the per-event scale submodel is recovered -------------------
             % Since S17-FIX, REL.out.b_sigma on the case-8 path stores the POOLED
@@ -256,20 +248,8 @@ classdef TestGammaDiffLsRecovery < PsyRATTestBase
             relLs = localRunDiffGamma(testCase, dataTbl, 'recov_gamma_ls_diff_pairA', 2);
             relNu = localRunDiffGamma(testCase, dataTbl, 'recov_gamma_lognu_diff_pairB', 1);
 
-            [rhatLs, nLs] = psyrat_conv_maxrhat(relLs.out.conv.data);
-            [rhatNu, nNu] = psyrat_conv_maxrhat(relNu.out.conv.data);
-            relLs = psyrat_checkconv(relLs);
-            relNu = psyrat_checkconv(relNu);
-            fprintf(['[gamma ls diff identity] ls: max R-hat=%.4f over %d params, ' ...
-                'converged=%d | lognu: max R-hat=%.4f over %d params, converged=%d\n'], ...
-                rhatLs, nLs, relLs.out.conv.converged, ...
-                rhatNu, nNu, relNu.out.conv.converged);
-            testCase.assumeGreaterThan(min(nLs, nNu), 0, ...
-                'Convergence table empty for one of the paired fits.');
-            testCase.assumeEqual(relLs.out.conv.converged, 1, ...
-                'Location-scale fit did not converge; skipping the identity check.');
-            testCase.assumeEqual(relNu.out.conv.converged, 1, ...
-                'Log-nu fit did not converge; skipping the identity check.');
+            relLs = psyrat_assume_converged(testCase, relLs, 'ls diff identity (ls)');
+            relNu = psyrat_assume_converged(testCase, relNu, 'ls diff identity (lognu)');
 
             % Per-event log-mean intercepts are shared by both models (the mean
             % submodel is byte-identical), so either fit supplies b.

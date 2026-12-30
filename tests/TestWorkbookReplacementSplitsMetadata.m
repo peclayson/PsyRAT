@@ -8,7 +8,7 @@ classdef TestWorkbookReplacementSplitsMetadata < PsyRATTestBase
     %
     %THE LARGE DESIGN is the one the probe of 2026-09-23 used: 60 participants,
     %2 occasions, 10 splits in every participant-occasion cell (1,200 rows),
-    %built on the factory's multi-occasion result. Its header line is 33,671
+    %built on the factory's multi-occasion result. Its header line is 33,236
     %characters. Only the design matters here: the coefficients come from the
     %factory's scalar SDs and are not an estimate, and nothing here checks a
     %coefficient. THE SMALL DESIGN is the factory's own 24 rows.
@@ -16,9 +16,10 @@ classdef TestWorkbookReplacementSplitsMetadata < PsyRATTestBase
     %EXPECTATIONS are production parity: the JSON the summary itself encodes
     %(psyrat_splits_summary with the viewer's default fields, then jsonencode)
     %and the table the viewer's own builders make, never a re-derivation. The
-    %design's 36 top-level fields, in order, are the export contract and are
-    %pinned separately (localDesignFields), so a change to them is seen even
-    %when the summary and the export change together.
+    %design's 36 top-level fields, in order, are pinned separately
+    %(localDesignFields), so a change to them is seen even when the summary and
+    %the export change together. A saved file holds 35 of them: it leaves out
+    %the participants' IDs (G204).
     %
     %Three checks for each button: the large design's XLSX save is refused with
     %one error and leaves the chosen file byte-identical; its CSV save keeps
@@ -78,7 +79,7 @@ classdef TestWorkbookReplacementSplitsMetadata < PsyRATTestBase
             %field equal to the summary's, the table's column names, one record
             %per table row with as many fields as the table has columns, and
             %each row's design JSON equal to its stratum's, every JSON decoding
-            %to the 36 contract fields.
+            %to the 35 exported fields.
             env = localEnv(testCase);
             pd = G110WorkbookHarness.withHeader(localLargeDesign());
             x = localExpected(pd, Button);
@@ -99,6 +100,22 @@ classdef TestWorkbookReplacementSplitsMetadata < PsyRATTestBase
             txt = native2unicode(G110WorkbookHarness.fileBytes(target)', 'UTF-8');
             recs = localCsvRecords(txt);
             localVerifyExport(testCase, recs, x, 'CSV');
+        end
+
+        function testSavedFileHoldsNoParticipantId(testCase, Button)
+            %G204: the IDs were in the design column and the design header line
+            %of a table that reports group results only.
+            env = localEnv(testCase);
+            pd = PsyRATTestDataFactory.makeSplitsTRTSummaryData();
+            [~, ~, k] = unique(string(pd.rel.data.id));
+            pd.rel.data.id = "P_SECRET" + k;
+            fig = localOpen(testCase, G110WorkbookHarness.withHeader(pd));
+            target = fullfile(env.work, 'ids.csv');
+            label = 'Save variance table';
+            if strcmp(Button, 'coef'); label = 'Save coefficients'; end
+            r = G110WorkbookHarness.fireSave(fig, label, target);
+            testCase.assertEmpty(r.errText);
+            testCase.verifyFalse(contains(fileread(target), 'P_SECRET'));
         end
 
         function testSmallDesignXlsxSavesExactly(testCase, Button)
@@ -223,7 +240,7 @@ x.headerLines = {};
 x.designs = {};
 for t = 1:numel(summ.strata)
     label = char(string(summ.strata(t).label));
-    json = jsonencode(summ.strata(t).design);
+    json = jsonencode(rmfield(summ.strata(t).design, 'person_ids'));
     x.json(label) = json;
     x.headerLines{end + 1} = sprintf('Design %s: %s', label, json);
     x.designs{end + 1} = summ.strata(t).design;
@@ -244,6 +261,12 @@ f = {'group', 'event', 'participant_count', 'person_ids', 'occasion_ids', ...
     'row_residual_assumption', 'fixed_facet_target', 'mode', 'score_rule', ...
     'projection_nsplit', 'projection_nocc', 'coefficient_factors', 'obs_override', ...
     'nocc_override', 'reference_nsplit', 'reference_nocc', 'pooled_harmonic_items'};
+end
+
+function f = localExportFields()
+%What a saved file holds: the summary's fields without the participants' IDs
+%(G204, owner ruling 2026-12-24).
+f = setdiff(localDesignFields(), {'person_ids'}, 'stable');
 end
 
 function localVerifyContract(testCase, x)
@@ -311,14 +334,14 @@ end
 end
 
 function localVerifyDecoded(testCase, json, where)
-%One exported design JSON decodes to the 36 contract fields, in order.
+%One exported design JSON decodes to the 35 exported fields, in order.
 try
     got = fieldnames(jsondecode(json))';
 catch ME
     got = {['<jsondecode failed: ' ME.message '>']};
 end
-testCase.verifyEqual(got, localDesignFields(), ...
-    sprintf('%s: the design metadata must decode to the 36 contract fields, in order', where));
+testCase.verifyEqual(got, localExportFields(), ...
+    sprintf('%s: the design metadata must decode to the 35 exported fields, in order', where));
 end
 
 function s = localFirstDiff(a, b)

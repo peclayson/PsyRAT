@@ -40,6 +40,15 @@ rpt = PsyRATBaselineCapture.compare(root, 'trt_time', ...
 As of the W0 capture, all four scenarios verified `bitIdentical = true`,
 `maxAbsDiff = 0`.
 
+Limit of that check (G221). The comparison used then looked only at numeric
+arrays of equal size and skipped cell arrays. It was complete for `ic_base` and
+`trt_time` (analyses 1 and 5), partial for `ic_sserr_base` (analysis 6, where
+three of six draw fields are numeric arrays), and compared no draw field for
+`ic_diff_event` (analysis 7, which stores every draw in cells). `PsyRATBaselineCapture.compareResults`
+now goes into cells, sizes and classes, lists the convergence table apart and
+reports `ncompared`; zero fields compared counts as not identical. Analyses 6 and
+7 need a fresh capture and compare once the estimation code is final.
+
 ## Scenarios captured
 
 | Baseline | Design family | Notes |

@@ -18,14 +18,12 @@ function [ssrel,drawlevel] = psyrat_ssrel_dodiffdynrel_gamma_ls(varargin)
 %     covariance divisors), not a two-event difference through
 %     psyrat_ssrel_diff.
 %
-% (2) NO DEPENDENCE MODULE EXISTS. All six pairwise OBSERVATION-level
-%     residual covariances are fixed to exactly zero (the four constituents
-%     are assumed nonconcurrent - a counterfactual estimand; see
-%     REL.out.dod_labels). There is no copula, no rho, no quadrature: the
-%     residual cross channel carries ONLY the mean-surface person x trial
-%     terms, which PSYRAT_GAMMA_DOD_COMPONENTS_LS wires in as a bit-identity
-%     (cov_e_obs = 0). Consequently the per-participant DoD residual variance
-%     is EXACTLY the sum of the four per-cell residual variances.
+% (2) NO DEPENDENCE MODULE EXISTS. All six error covariances between the
+%     four constituents are exactly zero (they are assumed nonconcurrent - a
+%     counterfactual estimand; see REL.out.dod_labels and
+%     PSYRAT_GAMMA_DOD_COMPONENTS_LS). There is no copula, no rho, no
+%     quadrature. Consequently the per-participant DoD residual variance is
+%     EXACTLY the sum of the four per-cell residual variances.
 %
 % (3) TWO D-STUDY DESIGNS PER PARTICIPANT. 'actual' uses the participant's
 %     own per-cell trial counts (idtable.trls1..trls4); 'standardized' uses

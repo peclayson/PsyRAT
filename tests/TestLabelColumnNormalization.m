@@ -127,6 +127,63 @@ classdef TestLabelColumnNormalization < PsyRATTestBase
                 'Two same-day sessions must remain two distinct occasions.');
         end
 
+        function testTimesWithinOneSecondStayApart(testCase)
+            % Whole seconds merged these pairs into one level without a
+            % message. Milliseconds are added only where whole seconds would
+            % merge two times, so all other labels keep their spelling.
+            day = datetime(2026,1,5,9,30,0);
+            shown = seconds([1800.25; 1800.75]);
+            shown.Format = 'hh:mm:ss';
+            cases = { ...
+                'two times in one second', day + seconds([.25; .75]), ...
+                    {'2026-01-05 09:30:00.250'; '2026-01-05 09:30:00.750'}; ...
+                'fractions that are not needed', day + seconds([.25; 3600.5]), ...
+                    {'2026-01-05 09:30:00'; '2026-01-05 10:30:00'}; ...
+                'times of day shown in whole seconds', shown, ...
+                    {'00:30:00.250'; '00:30:00.750'}; ...
+                'times of day with their own format', seconds([1800.25; 1800.75]), ...
+                    cellstr(seconds([1800.25; 1800.75]))};
+            for k = 1:size(cases,1)
+                tbl = table(cases{k,2}, [1.1; 2.1], 'VariableNames', {'time','meas'});
+                out = psyrat_normalize_label_columns(tbl);
+                testCase.verifyEqual(out.time, cases{k,3}, cases{k,1});
+                testCase.verifyNumElements(unique(out.time), 2, cases{k,1});
+            end
+        end
+
+        function testSpreadsheetNoiseDoesNotSplitASession(testCase)
+            % A time computed in a spreadsheet can differ by about a
+            % microsecond from the same time typed in. Both are one session.
+            % MATLAB cuts fractions off when it writes a time, so a value just
+            % below the full second would otherwise read 09:29:59.
+            noise = seconds([0; 1e-6; 2e-6; -1e-6]);
+            shown = seconds(1800) + noise;
+            shown.Format = 'hh:mm:ss';
+            cases = {datetime(2026,1,5,9,30,0) + noise, '2026-01-05 09:30:00'; ...
+                shown, '00:30:00'};
+            for k = 1:size(cases,1)
+                testCase.assertNumElements(unique(cases{k,1}), 4, 'fixture: four distinct values');
+
+                out = psyrat_normalize_label_columns( ...
+                    table(cases{k,1}, [1.1; 2.1; 3.1; 4.1], 'VariableNames', {'time','meas'}));
+
+                testCase.verifyEqual(unique(out.time), cases(k,2));
+            end
+        end
+
+        function testRepeatedClockHourKeepsBothPasses(testCase)
+            % When daylight saving time ends, 01:30 occurs twice. The two
+            % sessions are an hour apart and need the offset to stay apart.
+            t = datetime(2026,11,1,7,30,0,'TimeZone','UTC') + hours([0; 1]);
+            t.TimeZone = 'America/Denver';
+
+            out = psyrat_normalize_label_columns( ...
+                table(t, [1.1; 2.1], 'VariableNames', {'time','meas'}));
+
+            testCase.verifyEqual(out.time, ...
+                {'2026-11-01 01:30:00-06:00'; '2026-11-01 01:30:00-07:00'});
+        end
+
         function testDurationLabelColumnsBecomeCellstr(testCase)
             tbl = table(duration({'00:30:00'; '01:00:00'}), [1.1; 2.1], ...
                 'VariableNames', {'time','meas'});
@@ -539,9 +596,9 @@ classdef TestLabelColumnNormalization < PsyRATTestBase
             % version of this fix normalized at the very END of psyrat_loadfile,
             % roughly 175 lines AFTER the which* row filters.
             %
-            % Those filters compare the column against the user's selection with
-            % strcmpi, and strcmpi returns a scalar false for a datetime or
-            % categorical column instead of matching element-wise (measured).
+            % The check that a selected label exists compared the column with the
+            % selection by strcmpi (strcmp since G205), which returns a scalar false for a datetime
+            % column instead of matching element-wise (measured for strcmpi).
             % So selecting an occasion on a dated column failed with a
             % misleading 'times:occasionmismatch' -- reporting that the occasion
             % does not exist in data that plainly contains it.

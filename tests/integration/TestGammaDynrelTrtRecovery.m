@@ -72,13 +72,7 @@ classdef TestGammaDynrelTrtRecovery < PsyRATTestBase
                 'beta',beta,'b_nu',b_nu,'s_v',s_v,'cov_pv',cov_pv, ...
                 'zgrid',zgrid,'G',trueG,'D',trueD,'ntrl',ntrl,'nocc',nocc),dataTbl, ...
                 fullfile(localCmdStanOutputDir(testCase.projectRoot()),'recov_gamma_dynrel_trt'));
-            [maxRhat,nConvParams]=psyrat_conv_maxrhat(rel.out.conv.data);
-            rel=psyrat_checkconv(rel);
-            fprintf('[2C recovery] max Rhat=%.6g over %d parameters; converged=%d\n', ...
-                maxRhat,nConvParams,rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams,0);
-            testCase.assumeEqual(rel.out.conv.converged,1, ...
-                'Early workflow convergence gate failed; recovery remains unvalidated.');
+            rel = psyrat_assume_converged(testCase, rel, 'gamma dynrel trt');
             testCase.verifyEqual(rel.analysis, 'ic_dynrel_trt');
             testCase.verifyEqual(rel.family, 'gamma');
             testCase.verifyEqual(rel.engine, 'cmdstan');

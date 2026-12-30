@@ -53,8 +53,19 @@ if ndims(data) == 3 && size(data,3) > 1
     channel_labels = localChannelLabels(EEG,nChan);
     fs_hz = localFs(EEG,time_ms);
 
-    [subject_id,event_id,occasion_id,group_id,session_id,nUnresolvedEvents] = ...
+    [subject_id,event_id,occasion_id,group_id,session_id,nUnresolvedEvents,byPosition] = ...
         localTrialMeta(EEG,nTrials,filepath);
+
+    nMarked = localMarkedEpochs(EEG,nTrials);
+    if nMarked > 0
+        out.warnings{end+1} = sprintf(['%d of %d epochs are marked for rejection in this file. ',...
+            'PsyRAT scores every epoch, also the marked ones. To leave them out, remove them ',...
+            'in EEGLAB or ERPLAB and import the new file into a new project.'],nMarked,nTrials);
+    end
+    if byPosition
+        out.warnings{end+1} = ['This EEGLAB file has no epoch information. The events were matched ',...
+            'to the epochs by position. Verify the condition (event) labels.'];
+    end
 
     if nUnresolvedEvents > 0
         out.warnings{end+1} = sprintf(['%d of %d EEGLAB epochs contained multiple ',...
@@ -170,7 +181,27 @@ else
 end
 end
 
-function [sub,event,occ,grp,sess,nUnresolved] = localTrialMeta(EEG,nTrials,filepath)
+function n = localMarkedEpochs(EEG,nTrials)
+%Number of epochs with a rejection mark of any kind (G85). EEGLAB keeps one
+%vector per method, with one value for each epoch; ERPLAB's artifact detection
+%writes to rejmanual.
+marked = false(1,nTrials);
+if isfield(EEG,'reject') && isstruct(EEG.reject) && isscalar(EEG.reject)
+    for method = {'manual','thresh','const','jp','kurt','freq','global'}
+        for field = {['rej' method{1}],['icarej' method{1}]}
+            if isfield(EEG.reject,field{1})
+                marks = EEG.reject.(field{1});
+                if (isnumeric(marks) || islogical(marks)) && numel(marks) == nTrials
+                    marked = marked | (marks(:).' ~= 0);
+                end
+            end
+        end
+    end
+end
+n = nnz(marked);
+end
+
+function [sub,event,occ,grp,sess,nUnresolved,byPosition] = localTrialMeta(EEG,nTrials,filepath)
 [~,fname] = fileparts(filepath);
 
 if isfield(EEG,'subject') && ~isempty(EEG.subject)
@@ -182,12 +213,29 @@ sub = repmat({sid},nTrials,1);
 
 event = repmat({''},nTrials,1);
 nUnresolved = 0;
+byPosition = false;
 if isfield(EEG,'epoch') && numel(EEG.epoch) >= nTrials
     % Resolve the time-locking event per epoch (eventlatency closest to zero),
     % not the first listed event; see psyrat_eeglab_epoch_events.
     [event,nUnresolved] = psyrat_eeglab_epoch_events(EEG.epoch,nTrials);
 elseif isfield(EEG,'event') && ~isempty(EEG.event)
-    for i = 1:min(nTrials,numel(EEG.event))
+    % Without epoch information the position is the only link, and only one
+    % event for each epoch makes it usable (G233).
+    usable = numel(EEG.event) == nTrials;
+    if usable && isfield(EEG.event,'epoch')
+        %the events name their epochs, so these must be 1, 2, 3 and so on
+        numbers = {EEG.event.epoch};
+        usable = all(cellfun(@(x) isnumeric(x) && isscalar(x),numbers)) && ...
+            isequal(double([numbers{:}]),1:nTrials);
+    end
+    if ~usable
+        error('psyrat_import:eeglabNoEpochEvents', ...
+            ['This EEGLAB file has %d epochs and %d events but no epoch information (EEG.epoch), ',...
+            'so PsyRAT cannot tell which event belongs to which epoch. How to fix: open the file in EEGLAB, run eeg_checkset ',...
+            'with ''eventconsistency'', save it and import it again.'],nTrials,numel(EEG.event));
+    end
+    byPosition = true;
+    for i = 1:nTrials
         if isfield(EEG.event(i),'type')
             event{i} = char(string(EEG.event(i).type));
         end

@@ -1,6 +1,9 @@
 function [ll,pt,ul] = psyrat_icc(varargin)
 %Calculate ICCs using standard deviation draws from CmdStan
 %
+%The toolbox no longer calls this function; it uses psyrat_rel_sing ('metric','icc'). It is
+%kept for scripts that call it (G5).
+%
 %[ll,pt,ul] = psyrat_icc('bp',sig_u,'wp',sig_e,'CI',.95)
 %
 %
@@ -74,8 +77,8 @@ if ~isempty(varargin)
         ciperc = varargin{ind+1};
         if ciperc > 1 || ciperc < 0
             error('varargin:ci',... %Error code and associated error
-                strcat('WARNING: Size of credible interval should ',...
-                'be a value between 0 and 1\n',...
+                strcat('WARNING: Size of credible interval should',...
+                ' be a value between 0 and 1\n',...
                 'A value of ',sprintf(' %2.2f',ciperc),...
                 ' is invalid\n',...
                 'See help psyrat_icc for more information \n'));

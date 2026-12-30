@@ -145,6 +145,8 @@ end
 
 function pd = localFixture()
 pd = PsyRATTestDataFactory.makeDoDRelData();
+%The shared heatmap remains available for static Gamma DoD.
+pd.rel.family = 'gamma';
 if ~isfield(pd, 'ver'); pd.ver = '0-test'; end
 if ~isfield(pd, 'proc') || ~isfield(pd.proc, 'measheader')
     pd.proc.measheader = 'meas';

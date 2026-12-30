@@ -1,8 +1,8 @@
 # PsyRAT test and tutorial data
 
 This directory holds the small data files used by the PsyRAT test suite and the
-user manual's tutorials. The `manual_ern_*` files are simulated analysis
-datasets meant to be opened by readers; everything else is a test fixture.
+user manual's tutorials. The five `manual_*` files are the simulated tutorial
+datasets, meant to be opened by readers; everything else is a test fixture.
 
 ## Tutorial datasets (simulated; ship in releases)
 

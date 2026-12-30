@@ -360,10 +360,14 @@ classdef TestCalculationAccuracyOracle < PsyRATTestBase
                     'AbsTol', 1e-12);
             end
 
-            % Non-mirror structural assertions: every component matrix is
+            % Non-mirror structural assertions: events that were not measured
+            % together have no error covariance, every component matrix is
             % symmetric with strictly positive diagonals, and the residual
             % diagonal strictly exceeds the mean-surface remainder (it pools
             % + sigma^2 > 0 on top).
+            between = ~eye(4);
+            testCase.verifyEqual(nnz(one.pi_e(:, between)), 0);
+            testCase.verifyEqual(nnz(two.pio_e(:, between)), 0);
             for key = {'p', 'i', 'pi_e'}
                 V = one.(key{1});
                 testCase.verifyEqual(V, permute(V, [1 3 2]), 'AbsTol', 0, ...

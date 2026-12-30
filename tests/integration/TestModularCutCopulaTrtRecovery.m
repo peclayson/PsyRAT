@@ -54,9 +54,15 @@ classdef TestModularCutCopulaTrtRecovery < PsyRATTestBase
     % is compared against an INDEPENDENT brute-force Monte-Carlo of the
     % concurrent two-facet difference at the planted parameters (EMS
     % decomposition on a large crossed universe, the fix-nu sibling's method).
-    % The MC matches the surface's documented estimand: person MEAN effects
-    % random, residual SD at the TYPICAL person (person scale effect = 0) -
-    % see the psyrat_rel_diffdynrel_trt_gamma_ls header. Tolerances reuse the
+    % ESTIMAND MISMATCH, KNOWN AND NOT YET RESOLVED (G150, 2026-11-12). The
+    % MC draws person MEAN effects at random but holds the residual SD at the
+    % TYPICAL person (person scale effect = 0). The surface does not: its
+    % residual variance has always been averaged over the person scale
+    % effects, and since G150 its copula covariance is too. The comparison
+    % below is therefore between different estimands and holds only within
+    % its wide tolerance. A population-average truth (a scale effect drawn per
+    % person) is owed before this test is read as evidence for the new
+    % surface; it has not been run since G150. Tolerances reuse the
     % fix-nu sibling's (point +/-0.08, CI containment slack 0.04).
     %
     % RUNTIME. Stage 1 is the MARGINS model (no copula factor in Stan), so the
@@ -119,15 +125,7 @@ classdef TestModularCutCopulaTrtRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.family, 'gamma');
             testCase.verifyEqual(rel.gammascale, 2);
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[modular-cut trt recovery] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Two-facet ', ...
-                'margins fit non-converged (max R-hat=%.3f); mapping not validated ', ...
-                'in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'modular-cut trt');
 
             % ---- Check 1: the facet-index mapping, via swap-contrast bounds ----
             % Targets are the REALIZED sample SDs; bounds are the geometric

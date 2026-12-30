@@ -46,6 +46,25 @@ classdef TestPlotLabelInterpreter < PsyRATTestBase
             testCase.verifyTitlesAndLegends(fig, testCase.Events, testCase.Groups);
         end
 
+        function testForestPlotWithoutGroupsHasNoLegend(testCase)
+            %G244: without a group column the only group name is empty, and a
+            %legend would put an unlabeled symbol inside the axes that looks
+            %like another estimate. A single group with a name keeps its legend.
+            for events = {testCase.Events, testCase.Events(1)}
+                pd = localExpand(PsyRATTestDataFactory.makeICSummaryData(), ...
+                    {'none'}, events{1});
+                pd.rel.groups = 'none';
+                named = localExpand(pd, testCase.Groups(1), events{1});
+                for stat = {'icc', 'bet'}
+                    h = psyrat_ptintervalplot('psyrat_data', pd, 'stat', stat{1});
+                    testCase.verifyEmpty(h(1).Parent.Legend, stat{1});
+                    testCase.verifyNumElements(h(1).YData, numel(events{1}));
+                    h = psyrat_ptintervalplot('psyrat_data', named, 'stat', stat{1});
+                    testCase.verifyForestAxes(h(1).Parent, events{1}, testCase.Groups(1));
+                end
+            end
+        end
+
         function testTestRetestCurvePlot(testCase)
             pd = localExpand(PsyRATTestDataFactory.makeTRTSummaryData(), ...
                 testCase.Groups, testCase.Events);
@@ -157,6 +176,8 @@ classdef TestPlotLabelInterpreter < PsyRATTestBase
             close('all', 'force');
             cleanup = onCleanup(@() close('all', 'force')); %#ok<NASGU>
             pd = PsyRATTestDataFactory.makeDoDRelData();
+            %Static Gamma DoD retains both heatmaps and literal event labels.
+            pd.rel.family = 'gamma';
             if ~isfield(pd, 'ver'); pd.ver = '0-test'; end
             if ~isfield(pd, 'proc') || ~isfield(pd.proc, 'measheader')
                 pd.proc.measheader = 'meas';

@@ -58,6 +58,7 @@ classdef TestGammaDodRecovery < PsyRATTestBase
 
             % ---- Fit ----
             rel = localRunDodGamma(testCase, dataTbl, 'recov_gamma_dod');
+            psyrat_assume_converged(testCase, rel, 'gamma DoD');
 
             testCase.verifyEqual(rel.analysis, 'ic_dodiff');
             testCase.verifyEqual(rel.family, 'gamma');

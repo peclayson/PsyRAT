@@ -1,0 +1,165 @@
+{
+ "software": {
+  "numpy": "2.5.0"
+ },
+ "files": {
+  "uniforms": {
+   "file": "uniforms.bin",
+   "rows": 20000,
+   "cols": 3,
+   "precision": "float32 little endian, column major",
+   "sha256": "10c36bd8fe6ac8eadd4764357fa33c6955106542dfb1c5890a62108deccb8833",
+   "seed": 2026111901
+  },
+  "synthetic_nocc2": {
+   "file": "synthetic_nocc2.bin",
+   "rows": 8000,
+   "cols": 7,
+   "precision": "float32 little endian, column major",
+   "sha256": "a80a9a7aeada1c56b503cc6523025ba5df3e06f4518f25f5058a99059dd646a8",
+   "seed": 2026111902,
+   "nocc": 2,
+   "fitted": {
+    "family": "halfnormal",
+    "scale": 0.15,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O12",
+    "O22"
+   ]
+  },
+  "synthetic_nocc3": {
+   "file": "synthetic_nocc3.bin",
+   "rows": 8000,
+   "cols": 9,
+   "precision": "float32 little endian, column major",
+   "sha256": "f4f60da44a102fb2362cb7778287b7aefacfb43f8040ccf427b684ba5e66eec9",
+   "seed": 2026111903,
+   "nocc": 3,
+   "fitted": {
+    "family": "halft3",
+    "scale": 0.35,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O31",
+    "O12",
+    "O22",
+    "O32"
+   ]
+  },
+  "calibration_nocc2_halft3_050": {
+   "file": "calibration_nocc2_halft3_050.bin",
+   "rows": 8000,
+   "cols": 7,
+   "precision": "float32 little endian, column major",
+   "sha256": "6217e4b31eb9d1e938da9d1ab8a697be933316d1570d30eeb151244c63e363a0",
+   "seed": 2026111904,
+   "nocc": 2,
+   "fitted": {
+    "family": "halft3",
+    "scale": 0.5,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O12",
+    "O22"
+   ]
+  },
+  "calibration_nocc2_halfnormal_005": {
+   "file": "calibration_nocc2_halfnormal_005.bin",
+   "rows": 8000,
+   "cols": 7,
+   "precision": "float32 little endian, column major",
+   "sha256": "ef848b23cc1690cfa0b94d380e5ce1eca295739e61e9f11f04e1c0d50958e8a2",
+   "seed": 2026111905,
+   "nocc": 2,
+   "fitted": {
+    "family": "halfnormal",
+    "scale": 0.05,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O12",
+    "O22"
+   ]
+  },
+  "calibration_nocc3_halfnormal_015": {
+   "file": "calibration_nocc3_halfnormal_015.bin",
+   "rows": 8000,
+   "cols": 9,
+   "precision": "float32 little endian, column major",
+   "sha256": "9ab98891e12ef55e1d2106d43aea4b824faeec859532caed358b61aee3fbdc6c",
+   "seed": 2026111906,
+   "nocc": 3,
+   "fitted": {
+    "family": "halfnormal",
+    "scale": 0.15,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O31",
+    "O12",
+    "O22",
+    "O32"
+   ]
+  },
+  "calibration_nocc3_halfnormal_005": {
+   "file": "calibration_nocc3_halfnormal_005.bin",
+   "rows": 8000,
+   "cols": 9,
+   "precision": "float32 little endian, column major",
+   "sha256": "a0f14a65f8df030e8b5f047002e99ec7df9ff225f686d215fb9dedcd53e88b70",
+   "seed": 2026111907,
+   "nocc": 3,
+   "fitted": {
+    "family": "halfnormal",
+    "scale": 0.05,
+    "tail_scale": 1.0,
+    "lkj": 1.0
+   },
+   "columns": [
+    "s1",
+    "s2",
+    "rho",
+    "O11",
+    "O21",
+    "O31",
+    "O12",
+    "O22",
+    "O32"
+   ]
+  }
+ }
+}

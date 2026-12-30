@@ -72,8 +72,8 @@ if ~isempty(varargin)
     metric = lower(char(string(metric)));
     if ~any(strcmp(metric,{'global','icc'}))
         error('varargin:metric',... %Error code and associated error
-            strcat('WARNING: metric is invalid. Valid values are ',...
-            '''global'' or ''icc''\n'));
+            strcat('WARNING: metric is invalid. Valid values are',...
+            ' ''global'' or ''icc''\n'));
     end
     
     bp = psyrat_req(varargin,'bp','Please input bp.');
@@ -88,8 +88,8 @@ if ~isempty(varargin)
     ciperc = psyrat_req(varargin,'CI','Please input CI.');
     if ciperc > 1 || ciperc < 0
         error('varargin:ci',... %Error code and associated error
-            strcat('WARNING: Size of credible interval should ',...
-            'be a value between 0 and 1\n',...
+            strcat('WARNING: Size of credible interval should',...
+            ' be a value between 0 and 1\n',...
             'A value of ',sprintf(' %2.2f',ciperc),...
             ' is invalid\n',...
             'See help psyrat_rel_sing for more information \n'));
@@ -194,6 +194,6 @@ elseif length(v) == ndraw
     out = v;
 else
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: Posterior draw sizes do not align for ',name,'.\n'));
+        ['WARNING: Posterior draw sizes do not align for ',name,'.\n']);
 end
 end

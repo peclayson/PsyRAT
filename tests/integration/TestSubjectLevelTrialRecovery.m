@@ -53,6 +53,7 @@ classdef TestSubjectLevelTrialRecovery < PsyRATTestBase
             dataTbl = table(ids, meas, 'VariableNames', {'id', 'meas'});
 
             rel = localRunSserr(testCase, dataTbl, 'ssrecov_trl');
+            psyrat_assume_converged(testCase, rel, 'subject-level trial');
 
             % (a) sig_trl is estimated and finite, and recovers sigma_i.
             testCase.verifyTrue(isfield(rel.out, 'sig_trl'));
@@ -104,6 +105,7 @@ classdef TestSubjectLevelTrialRecovery < PsyRATTestBase
             dataTbl = table(ids, meas, 'VariableNames', {'id', 'meas'});
 
             rel = localRunSserr(testCase, dataTbl, 'ssrecov_notrl');
+            psyrat_assume_converged(testCase, rel, 'subject-level no trial');
 
             sigThat = mean(rel.out.sig_trl(:));
             testCase.verifyLessThan(sigThat, 1.0);
@@ -152,7 +154,8 @@ end
 
 function rel = localRunSserr(testCase, dataTbl, tag)
 % Run the subject-level error-variance pipeline (sserrvar = 2) with a fixed
-% seed.
+% seed. With 500 + 500 iterations per chain, one of the two fits did not
+% converge with CmdStan 2.40.0 (G220).
 baseDir = localCmdStanOutputDir(testCase.projectRoot());
 outDir = fullfile(baseDir, tag);
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -160,8 +163,8 @@ rel = psyrat_computevarcomp( ...
     'data', dataTbl, ...
     'sserrvar', 2, ...
     'chains', 2, ...
-    'warmup', 500, ...
-    'sampling', 500, ...
+    'warmup', 2000, ...
+    'sampling', 2000, ...
     'seed', 12345, ...
     'verbose', 1, ...
     'showgui', 1, ...

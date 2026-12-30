@@ -18,6 +18,56 @@ classdef TestSplitsNonparallel < PsyRATTestBase
 
     methods (Test)
 
+        function testNativeAbsoluteSemObservedFacets(testCase)
+            rel = localTrtREL(localTrtPars());
+            rel.engine = 'fitlme';
+            historical = psyrat_splits_summary(rel);
+            rel.engine_meta.case24_observed_sem_interval = 'generalized_pivotal_01_96';
+            current = psyrat_splits_summary(rel);
+            % The fixture increases one unit per split and four per occasion.
+            % Its person-by-facet interactions vanish, giving exact scalar pivots.
+            for r = 1:2
+                levels = [4 2];
+                variances = [var(1:4)/4 var([1 5])/2];
+                df = levels(r)-1;
+                expected = sqrt(variances(r)*df./chi2inv([.99 .04],df));
+                old = historical.strata.coef(r);
+                new = current.strata.coef(r);
+                testCase.verifyEqual(new.SEM_abs([1 3]),expected,'RelTol',5e-9);
+                testCase.verifyEqual(new.SEM_abs(2),old.SEM_abs(2));
+                testCase.verifyEqual(new.SEM_rel,old.SEM_rel);
+                testCase.verifyEqual(new.G,old.G);
+                testCase.verifyEqual(new.D,old.D);
+            end
+            testCase.verifyEqual(current.strata.coef(3),historical.strata.coef(3));
+            [cells,cols] = psyrat_splits_coef_rows(current,psyrat_unitlabels(3));
+            testCase.verifyEqual(cells(:,end),{'generalized_pivotal_01_96';'generalized_pivotal_01_96';'bootstrap_percentile'});
+            testCase.verifyEqual(cols{end},'Absolute SEM interval method');
+            testCase.verifyEqual(cells{1,end-2},current.strata.coef(1).SEM_abs(1));
+            testCase.verifyEqual(psyrat_interval_label(rel),'Confidence interval');
+            projected = psyrat_splits_summary(rel,'obs',4,'nocc',2);
+            testCase.verifyEqual(projected.strata.coef,historical.strata.coef);
+            otherLevel = psyrat_splits_summary(rel,'CI',.90);
+            testCase.verifyEqual(otherLevel.strata.design.absolute_sem_interval_methods,repmat({'bootstrap_percentile'},1,3));
+        end
+
+        function testNativeAbsoluteSemIrregularAndHistorical(testCase)
+            rel = localTrtGroupREL(localTrtGroupPars());
+            rel.data(1,:) = [];
+            rel.engine = 'fitlme';
+            old = psyrat_splits_summary(rel);
+            rel.engine_meta.case24_observed_sem_interval = 'generalized_pivotal_01_96';
+            new = psyrat_splits_summary(rel);
+            testCase.verifyEqual(new.strata(1).coef,old.strata(1).coef);
+            testCase.verifyEqual(new.strata(1).design.absolute_sem_interval_methods,repmat({'bootstrap_percentile'},1,3));
+            testCase.verifyEqual(new.strata(2).design.absolute_sem_interval_methods{1},'generalized_pivotal_01_96');
+            rel.engine_meta.case24_observed_sem_interval = 'bootstrap_percentile';
+            testCase.verifyEqual(psyrat_splits_summary(rel),old);
+            rel.engine = 'cmdstan';
+            rel.engine_meta.case24_observed_sem_interval = 'generalized_pivotal_01_96';
+            testCase.verifyEqual(psyrat_splits_summary(rel),old);
+        end
+
         % ---- single occasion (ic_splits, Rocha Table 4) ----------------------
 
         function testSingleOccasionMatchesOracle(testCase)
@@ -100,6 +150,10 @@ classdef TestSplitsNonparallel < PsyRATTestBase
             % relative error drops sigma_s^2/S_p per person: 4.5 and 0.585, mean 2.5425
             testCase.verifyEqual(c.G(2), 4/(4 + 2.5425), 'AbsTol', 1e-10);
             testCase.verifyEqual(c.SEM_rel(2)^2, 2.5425, 'AbsTol', 1e-10);
+            testCase.verifyFalse(c.gbias);
+            projected = psyrat_splits_summary(REL,'obs',3);
+            testCase.verifyTrue(projected.strata(1).coef.gbias);
+            testCase.verifySubstring(projected.gbias_note,'Balanced split-count projection');
             % the independent effective design reproduces the same coefficient
             % through the unchanged closed form
             [obs_eff, nbar_eff] = PsyRATAccuracyOracle.splitsEffectiveDesign( ...
@@ -250,6 +304,15 @@ classdef TestSplitsNonparallel < PsyRATTestBase
             RELt = localTrtREL(localTrtPars());
             testCase.verifyError(@() psyrat_splits_summary(RELt, 'nocc', [2 4]), ...
                 'splits:badnocc');
+            % G227: NaN became a count of 1
+            testCase.verifyError(@() psyrat_splits_summary(REL, 'obs', NaN), 'splits:badobs');
+            testCase.verifyError(@() psyrat_splits_summary(RELt, 'nocc', NaN), 'splits:badnocc');
+        end
+
+        function testDesignWithoutOccasionsKeepsOneOccasion(testCase)
+            % G227: the count was stored and shown although nothing used it.
+            s = psyrat_splits_summary(localSingleREL(localSinglePars()), 'nocc', 5);
+            testCase.verifyEqual(s.strata(1).nocc, 1);
         end
 
     end

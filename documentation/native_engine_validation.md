@@ -4,21 +4,26 @@ This is the record of the **live CmdStan-vs-native-HMC validation** for the
 native MATLAB estimation engines (the CmdStan-optional fallback). It complements,
 and is stronger than, the unit/accuracy suites:
 
-- The **accuracy suite is regression-only** (the oracle duplicates the production
-  formulas, so green means "unchanged," not "correct").
-- The **recovery tests** (`tests/integration/Test*NativeHmcRecovery.m`) show each
-  native engine recovers *known simulated truth* within Monte Carlo tolerance.
-  That proves internal self-consistency, not that the native engine returns the
+- The **regression class of the accuracy suite** (`TestCalculationAccuracyOracle`) is
+  regression-only (the oracle duplicates the production formulas, so green means
+  "unchanged," not "correct"). Its other classes add independent checks (see
+  `validation_and_testing.md`).
+- The **recovery tests** (`tests/integration/Test*NativeHmcRecovery.m`) check that the
+  native HMC engine recovers *known simulated truth* within Monte Carlo tolerance.
+  (with the two reservations below). That shows internal self-consistency, not that the native engine returns the
   same posterior CmdStan would on the same data.
 - This validation closes that gap: the **same dataset and seed** are run through
   CmdStan (`engine=1`) and native HMC (`engine=3`), and the variance-component
   posterior **means** are compared directly.
 
+The scripts of these comparisons were not kept. The tables below are the record, and they do not
+say whether the fits had divergent transitions.
+
 ## Method
 
 For each design a balanced known-truth dataset is generated, then estimated twice
 (CmdStan, then native HMC) with identical `chains/warmup/sampling/seed`. Native
-HMC and CmdStan use different samplers (MATLAB `hmcSampler` NUTS vs CmdStan NUTS)
+HMC and CmdStan use different samplers (MATLAB `hmcSampler` Hamiltonian Monte Carlo vs CmdStan NUTS)
 with independent warmup/mass-matrix adaptation, so they are **not** bit-identical;
 agreement is expected only within Monte Carlo error. Well-identified components
 should match closely; components estimated from few levels under wide priors are
@@ -93,8 +98,8 @@ the person / person-by-facet difference variances (id 0.9%, tid 0.6%, oid 3.2%) 
 match closely. The larger gaps are confined to the **few-level facet main-effect
 variances** (occasion = 3 levels, trial = 4 levels) and the small `b(loss)` mean,
 which are weakly identified at 2 chains x 600 and carry the most Monte Carlo
-noise. Case 5 shows these same kinds of components converge to <1% once the
-iteration count is raised, so the divergence is sampling noise, not a structural
+noise. In case 5, which had more iterations, the SDs of occasion, trial and trial by
+occasion differ by 2.8% at most (about 6% as variances), so the divergence is sampling noise, not a structural
 mismatch in the log-posterior.
 
 ## Interpretation
@@ -108,7 +113,7 @@ every design.
 
 ## Coverage and remaining work
 
-This is a **representative** validation, not an exhaustive 19-design sweep. The
+This is a **representative** validation, not an exhaustive sweep of all 18 analyses. The
 four designs were chosen to cover each distinct estimation mechanism:
 
 - plain-Gaussian scalar crossed random effects (case 5 `trt`);
@@ -122,13 +127,25 @@ The remaining native designs are compositions or extensions of these validated
 mechanisms (for example case 11 `dynrel` = case 6 + fixed dimension slopes; the
 case 12-22 dynamic / concurrent / subject-level difference families combine the
 case 6/7/10 pieces with dimension slopes, a bivariate residual, or a 4-D person
-block), and each additionally passes a known-truth recovery test and an
-AD-vs-finite-difference gradient check. A full live sweep of all 19 designs is
+block), and each additionally has a known-truth recovery test and an
+AD-vs-finite-difference gradient check. Two reservations hold for the recovery tests: until
+2026-12-24 they did not look at convergence, and the one of case 9 simulated trial effects per
+participant, which is not the fitted design. All 20 native recovery tests ran on 2026-12-24 with
+both points corrected: 14 passed, and six fits did not converge at the short run lengths of the tests
+(cases 10 with correlated residuals, 12, 13, 15, 20 and 22; 2 chains of 250 + 250 or 300 + 300). Those six ran
+once more on 2026-12-25 with only the run length changed, to 1,000 + 1,000: all converged (largest R-hat 1.010
+to 1.029) and passed. Each is one simulated data set. The tests keep their short run length, because the
+longer runs took 1.5 to 12 hours each, so these six can still be skipped for want of convergence. A full live sweep of all 18 analyses is
 impractical here (the high-dimensional native HMC runs are slow — case 10 took
-~40 min at 2 chains x 600 and ~3 h at 4 chains x 2000), but any specific design
-can be added to the harness on request.
+~40 min at 2 chains x 600 and ~3 h at 4 chains x 2000), but a comparison of any
+specific design can be written on request.
 
 CmdStan remains the default and is byte-identical when present; these native
 engines are the CmdStan-optional fallback, flagged as approximate / not
 bit-identical wherever results surface (`psyrat_engine_notice`, the run-config
 sidecar, and the non-suppressible cascade warnings).
+
+The intervals of a `fitlme` fit are approximate frequentist intervals from a parametric bootstrap.
+When a variance component is weakly identified, its REML estimate is often exactly 0, so the
+bootstrap values can pile up at 0. A posterior from CmdStan or native HMC
+has no point mass at exactly 0, although it can also lie close to 0.

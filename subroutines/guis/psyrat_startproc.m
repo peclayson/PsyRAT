@@ -125,7 +125,8 @@ vcollist{end+1} = '(none)';
 %after the chains did not converge
 if ~exist('psyrat_prefs','var')
     [psyrat_prefs,~] = psyrat_findprefsdata(varargin);
-elseif isempty(psyrat_prefs)
+end
+if isempty(psyrat_prefs)
     %load default preferences for processing and viewing data
     psyrat_prefs = psyrat_defaults;
 
@@ -536,8 +537,8 @@ dim_help = ['Optional. Continuous, between-person covariate (one value per ',...
     'participant, e.g., a questionnaire total). Selecting Dimension 1 runs ',...
     'the Rast & Clayson dynamic-reliability model, reporting reliability as a ',...
     'function of the standardized dimension(s). Works with single-session or ',...
-    'test-retest data, and with non-difference or two-event difference scores ',...
-    '(including subject-level error variances).'];
+    'test-retest data, with non-difference or two-event difference scores, and ',...
+    'with four-event differences when subject-specific error variances are on.'];
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Dimension 1 (dynamic):','Tooltip',dim_help,...
@@ -594,10 +595,12 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'String','Residual correlation:','Tooltip',ssrescor_help,...
     'Position', [lcol row figwidth/4 25]);
 
+%No subset button on this row, so the popup also takes that slot (as the engine
+%popup below does) and "Population (shared)" shows whole.
 inplists(8) = uicontrol(psyrat_gui,'Style','pop','fontsize',psyrat_prefs.guis.fsize,...
     'String',{'Population (shared)','Per-subject'},'Value',psyrat_prefs.proc.ssrescor,...
     'Tooltip',ssrescor_help,'Enable',ssrescor_enable,...
-    'Position', [rcol row subset_pop_w 25]);
+    'Position', [rcol row subset_pop_w+5+subset_btn_w 25]);
 
 %next row: reliability with data splits (Rocha Tables 4-5). Selecting an
 %items-per-split (n_i) column declares that each row is a split mean (the
@@ -636,10 +639,12 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'String','Split type:','Tooltip',splittype_help,...
     'Position', [lcol row figwidth/4 25]);
 
+%No subset button here either: the popup takes that slot so both split types
+%show whole.
 inplists(10) = uicontrol(psyrat_gui,'Style','pop','fontsize',psyrat_prefs.guis.fsize,...
     'String',{'Parallel (equal n_i)','Nonparallel (unequal n_i)'},...
     'Value',psyrat_prefs.proc.splitsmode,...
-    'Tooltip',splittype_help,'Position', [rcol row subset_pop_w 25]);
+    'Tooltip',splittype_help,'Position', [rcol row subset_pop_w+5+subset_btn_w 25]);
 
 %next row: estimation engine. Default Automatic uses CmdStan when installed and
 %otherwise falls back to the first native engine that supports the design (native
@@ -678,9 +683,12 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'String','Estimation engine:','Tooltip',engine_help,...
     'Position', [lcol row figwidth/4 25]);
 
+%G125: the engine row has no subset button, so the popup also takes that
+%button's slot (5 px gap + subset_btn_w). At subset_pop_w alone the default
+%"Automatic (recommended)" showed truncated on a native macOS desktop.
 inplists(11) = uicontrol(psyrat_gui,'Style','pop','fontsize',psyrat_prefs.guis.fsize,...
     'String',engine_strings,'Value',engine_value,...
-    'Tooltip',engine_help,'Position', [rcol row subset_pop_w 25]);
+    'Tooltip',engine_help,'Position', [rcol row subset_pop_w+5+subset_btn_w 25]);
 
 %define summary strings for subset selections
 meas_status = psyrat_measurestatus(psyrat_data,psyrat_prefs);
@@ -816,7 +824,7 @@ if ~isfield(psyrat_prefs.proc,'seed') || isempty(psyrat_prefs.proc.seed)
     psyrat_prefs.proc.seed = 12345;
 end
 %legacy preference files may not include the optional sampler overrides. Empty
-%([]) is the intended default (use per-analysis delta / CmdStan max_depth=10), so
+%([]) is the intended default (use per-analysis delta and maximum depth), so
 %only add the field when it is missing; a user-set value is preserved.
 if ~isfield(psyrat_prefs.proc,'adapt_delta')
     psyrat_prefs.proc.adapt_delta = [];
@@ -924,10 +932,13 @@ newprefs.nchains = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.g
 row = row - rowspace;
 
 %input for specifying the number of warmup iterations to run
+iter_str = ['Gamma analyses 15 and 16 (difference scores with a dimension and '...
+    'occasions) run 1,000 warmup and 2,000 sampling iterations unless you '...
+    'change one of the two counts here.'];
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Warmup iterations:',...
-    'Tooltip','Number of warmup (burn-in) iterations run in Stan',...
+    'Tooltip',['Number of warmup (burn-in) iterations run in Stan. ' iter_str],...
     'Position', [lcol row labelw labelh]);
 
 newprefs.nwarmup = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.guis.fsize,...
@@ -941,7 +952,7 @@ row = row - rowspace;
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Sampling iterations:',...
-    'Tooltip','Number of post-warmup draws to save per chain in Stan',...
+    'Tooltip',['Number of post-warmup draws to save per chain in Stan. ' iter_str],...
     'Position', [lcol row labelw labelh]);
 
 newprefs.nsampling = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.guis.fsize,...
@@ -955,11 +966,11 @@ row = row - rowspace;
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Random seed:',...
-    'Tooltip','CmdStan RNG seed. Reusing the same seed reproduces the same estimates (default 12345).',...
+    'Tooltip','CmdStan RNG seed (default 12345). The same seed alone does not guarantee the same estimates.',...
     'Position', [lcol row labelw labelh]);
 
 newprefs.seed = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.guis.fsize,...
-    'String',psyrat_prefs.proc.seed,...
+    'String',sprintf('%d',psyrat_prefs.proc.seed),...
     'Position', [rcol row+5 inputw 34]);
 
 %next row
@@ -971,8 +982,12 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
     'String','Adapt delta (blank = model default):',...
     'Tooltip',['NUTS target acceptance rate passed to CmdStan. Leave blank to ',...
-    'use each model''s tuned default (0.90-0.98). Enter a value between 0 and 1 ',...
-    '(e.g., 0.95 or 0.99) to reduce divergent transitions at the cost of speed.'],...
+    'use each model''s own default (0.80-0.99, depending on the design; manual ',...
+    'Chapter 7 lists them). To reduce divergent transitions at the cost of speed, ',...
+    'enter a value above that default, typically 0.99. ',...
+    'Gamma analysis 21 fixes its target acceptance and refuses an entry. ',...
+    'Gamma analysis 10 with separate trials already uses 0.99; enter 0.999 and ',...
+    'Max tree depth 12 there.'],...
     'Position', [lcol row labelw labelh]);
 
 newprefs.adapt_delta = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.guis.fsize,...
@@ -983,13 +998,15 @@ newprefs.adapt_delta = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_pre
 row = row - rowspace;
 
 %input for specifying the NUTS maximum tree depth (max_treedepth). Leave blank to
-%keep CmdStan's default of 10; a positive integer overrides it.
+%keep the model's default; a positive integer overrides it.
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
-    'String','Max tree depth (blank = 10):',...
-    'Tooltip',['NUTS maximum tree depth passed to CmdStan. Leave blank to use ',...
-    'CmdStan''s default of 10. Enter a positive integer (e.g., 12-15) to avoid ',...
-    'premature trajectory termination on hard posteriors.'],...
+    'String','Max tree depth (optional):',...
+    'Tooltip',['NUTS maximum tree depth passed to CmdStan. Leave blank to use '...
+    'the model''s default: 10 on most designs, and 12 on the gamma concurrent '...
+    'difference designs without Dimension 1 (analyses 7, 8 and 10) and on gamma '...
+    'analyses 15, 16 and 18. Gamma analysis 21 fixes 10 and refuses an entry. Enter a '...
+    'positive integer to avoid premature trajectory termination on hard posteriors.'],...
     'Position', [lcol row labelw labelh]);
 
 newprefs.max_treedepth = uicontrol(psyrat_gui,'Style','edit','fontsize',psyrat_prefs.guis.fsize,...
@@ -1065,9 +1082,20 @@ expl_str = ['Observation likelihood for the single-trial scores. Gaussian '...
     'with a population residual correlation at one or two facets, '...
     'and the person-specific dynamic difference-of-differences designs '...
     '(single-occasion or test-retest). '...
-    'Gamma is NOT available for the trial+occasion two-facet dynamic DIFFERENCE '...
-    'designs, the group-level concurrent dynamic difference designs, the '...
-    'per-subject-correlation variants, or any split design, and it always runs '...
+    'The nonconcurrent trial+occasion dynamic difference designs (15/16) are '...
+    'available with location-scale parameterization and shared ordinal trial levels. '...
+    'The concurrent subject-level form with a participant-specific residual '...
+    'correlation (analysis 21) is available for one visit, two events, one '...
+    'dimension and no group column (a single group chosen with Select Groups is '...
+    'refused too), and only when Gamma scale parameterization is set '...
+    'to Location-scale, Adapt delta and Max tree depth are blank, within-chain '...
+    'parallelization is off, and Preferences hold at least 1 warmup and 64 '...
+    'sampling iterations. '...
+    'Group-level concurrent Gamma differences with a dimension (analyses 17 and 18) require complete, position-matched positive pairs and a shared shape per event. '...
+    'One visit is experimental. Repeated visits are development-only. '...
+    'Gamma is unavailable for the '...
+    'participant-specific-correlation design with an occasion (time) column, or any '...
+    'split design, and it always runs '...
     'on CmdStan (the native engines fit Gaussian designs only). '...
     'Non-positive data are rejected under Gamma.'];
 
@@ -1101,6 +1129,9 @@ row = row - rowspace;
 expl_str = ['Which quantity the Gamma dispersion submodel is built on. '...
     'Automatic (recommended) lets the analysis choose: location-scale for every '...
     'design that supports it, log-nu for the rest. '...
+    'One exception: the concurrent difference design with a participant-specific '...
+    'residual correlation (analysis 21) runs only when Location-scale is chosen '...
+    'here; under Automatic it stops with a message. '...
     'Log-nu models RELATIVE dispersion (constant coefficient of variation), so '...
     'an event, person or dimension contrast on it blends amplitude with error. '...
     'Location-scale models the ABSOLUTE residual SD directly, which is what you '...
@@ -1160,7 +1191,7 @@ newprefs.diffest = uicontrol(psyrat_gui,'Style','pop',...
 row = row - rowspace;
 
 expl_str = ['Enable CmdStan within-chain parallelization for all Stan ',...
-    'models in PsyRAT. Threads per chain are selected automatically ',...
+    'models in PsyRAT except gamma analysis 21. Threads per chain are selected automatically ',...
     'so at least 2 CPU cores remain free after chains*threads_per_chain.'];
 
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
@@ -1232,7 +1263,7 @@ if psyrat_prefs.proc.inp.time ~= length(psyrat_data.proc.collist) && ...
         psyrat_prefs.proc.niter < 10000
     str = {'Test-retest workflows usually require at least 10,000 iterations.'};
     str{end+1} = 'You currently selected fewer iterations, which may prevent convergence.';
-    str{end+1} = 'How to fix: open Preferences and increase warmup and/or sampling iterations.';
+    str{end+1} = 'How to fix: increase Warmup iterations and/or Sampling iterations on this screen.';
     errordlg(str,'Recommended Iteration Increase');
 end
 
@@ -1275,7 +1306,7 @@ nchains = str2double(newprefs.nchains.String);
 nwarmup = str2double(newprefs.nwarmup.String);
 nsampling = str2double(newprefs.nsampling.String);
 
-if ~isreal(nchains) || isnan(nchains) || nchains < 3
+if ~isreal(nchains) || isnan(nchains) || nchains < 3 || mod(nchains,1) ~= 0
     errordlg({'Number of chains is invalid.';...
         'How to fix: set "Number of Chains" to an integer value of 3 or higher.'},...
         'Invalid Number of Chains','modal');
@@ -1327,7 +1358,7 @@ else
     if ~isreal(adapt_delta) || isnan(adapt_delta) || adapt_delta <= 0 || adapt_delta >= 1
         errordlg({'Adapt delta is invalid.';...
             ['How to fix: leave "Adapt delta" blank to use the model default, ',...
-            'or set a value between 0 and 1 (e.g., 0.95).']},...
+            'or set a value between 0 and 1 (e.g., 0.99).']},...
             'Invalid Adapt Delta','modal');
         if ishghandle(newprefs.adapt_delta)
             uicontrol(newprefs.adapt_delta);
@@ -1343,14 +1374,40 @@ else
     max_treedepth = str2double(max_treedepth_str);
     if ~isreal(max_treedepth) || isnan(max_treedepth) || max_treedepth <= 0 || mod(max_treedepth,1) ~= 0
         errordlg({'Max tree depth is invalid.';...
-            ['How to fix: leave "Max tree depth" blank to use CmdStan''s ',...
-            'default of 10, or set a positive integer (e.g., 12).']},...
+            ['How to fix: leave "Max tree depth" blank to use the model ',...
+            'default, or set a positive integer (e.g., 12).']},...
             'Invalid Max Tree Depth','modal');
         if ishghandle(newprefs.max_treedepth)
             uicontrol(newprefs.max_treedepth);
         end
         return;
     end
+end
+
+%Gamma analyses 15/16 only read this field (psyrat_gamma_difftrt_prefit).
+%Those analyses ship with 1,000 warmup and 2,000 sampling iterations, and
+%the prefit function substitutes that setting when the user did not choose
+%the counts. It cannot see a choice from the numbers alone: 5,000 + 5,000 is
+%the toolbox default, so it reads as "not chosen" even when the user typed
+%it. A COUNT THE USER CHANGED IN THIS DIALOG IS AN EXPLICIT CHOICE, and it
+%is recorded here so that a deliberate 5,000 + 5,000 is fitted as requested.
+%WHAT "CHANGED" IS COMPARED WITH. psyrat_prefs here is the struct this
+%dialog was built from: psyrat_procprefs fills the two edit boxes from
+%psyrat_prefs.proc.nwarmup and nsampling (after psyrat_sync_samplingprefs
+%has rounded them) and hands the same struct to this callback, and nothing
+%in between writes those two fields. So the comparison below is "what was
+%typed" against "what the dialog showed when it opened". It is made BEFORE
+%the two fields are overwritten.
+%WHAT IT DOES NOT DO. Untouched counts leave the field as it was, so
+%untouched defaults keep the shipped setting. The field is never set to
+%false here: once a count was changed, the counts stay the user's for the
+%rest of the session, also when a later visit sets them back to the toolbox
+%defaults (to return to the shipped setting, enter 1,000 and 2,000). The
+%preferences live in memory for one session and are never written to disk,
+%so nothing carries over to the next session.
+if ~isequal(nwarmup,psyrat_prefs.proc.nwarmup) || ...
+        ~isequal(nsampling,psyrat_prefs.proc.nsampling)
+    psyrat_prefs.proc.iter_explicit = true;
 end
 
 %pull the preferences and store them in psyrat_prefs
@@ -1630,8 +1687,7 @@ if psyrat_prefs.proc.inp.group == length(psyrat_data.proc.collist)
 end
 
 %pull a list of groups from the file based on the input from psyrat_gui
-gnames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-    psyrat_prefs.proc.inp.group}));
+gnames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.group);
 
 %check whether this function has been called before and whether the column
 %assigned to group has changed
@@ -1639,22 +1695,13 @@ if isempty(psyrat_prefs.proc.inp.whichgroupscol) || ...
         (~isempty(psyrat_prefs.proc.inp.whichgroupscol) && ...
         psyrat_prefs.proc.inp.whichgroupscol ~= psyrat_prefs.proc.inp.group)
     psyrat_prefs.proc.inp.whichgroupscol = psyrat_prefs.proc.inp.group;
-    psyrat_prefs.proc.inp.whichgroups = gnames;
+    psyrat_prefs.proc.inp.whichgroups = psyrat_storedlevels(gnames);
     gind = 1:length(gnames);
 
     %if the column assigned to group is the same, then pull the previous inputs
 elseif (~isempty(psyrat_prefs.proc.inp.whichgroupscol) && ...
         psyrat_prefs.proc.inp.whichgroupscol == psyrat_prefs.proc.inp.group)
-    gind = zeros(1,length(psyrat_prefs.proc.inp.whichgroups));
-    for ii = 1:length(psyrat_prefs.proc.inp.whichgroups)
-        if ~isnumeric(gnames)
-            gind(ii) = find(strcmp(psyrat_prefs.proc.inp.whichgroups{ii},...
-                gnames));
-        elseif isnumeric(gnames)
-            gind(ii) = find(gnames(:) == ...
-                psyrat_prefs.proc.inp.whichgroups{ii});
-        end
-    end
+    gind = psyrat_levelpositions(gnames,psyrat_prefs.proc.inp.whichgroups);
 end
 
 %define parameters for figure position
@@ -1818,8 +1865,7 @@ if psyrat_prefs.proc.inp.event == length(psyrat_data.proc.collist)
 end
 
 %pull a list of events from the file based on the input from psyrat_gui
-enames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-    psyrat_prefs.proc.inp.event}));
+enames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.event);
 
 %check whether this function has been called before and whether the column
 %assigned to event has changed
@@ -1827,22 +1873,13 @@ if isempty(psyrat_prefs.proc.inp.whicheventscol) || ...
         (~isempty(psyrat_prefs.proc.inp.whicheventscol) && ...
         psyrat_prefs.proc.inp.whicheventscol ~= psyrat_prefs.proc.inp.event)
     psyrat_prefs.proc.inp.whicheventscol = psyrat_prefs.proc.inp.event;
-    psyrat_prefs.proc.inp.whichevents = enames;
+    psyrat_prefs.proc.inp.whichevents = psyrat_storedlevels(enames);
     eind = 1:length(enames);
 
     %if the column assigned to event is the same, then pull the previous inputs
 elseif (~isempty(psyrat_prefs.proc.inp.whicheventscol) && ...
         psyrat_prefs.proc.inp.whicheventscol == psyrat_prefs.proc.inp.event)
-    eind = zeros(1,length(psyrat_prefs.proc.inp.whichevents));
-    for ii = 1:length(psyrat_prefs.proc.inp.whichevents)
-        if ~isnumeric(enames)
-            eind(ii) = find(strcmp(psyrat_prefs.proc.inp.whichevents{ii},...
-                enames));
-        elseif isnumeric(enames)
-            eind(ii) = find(enames(:) == ...
-                psyrat_prefs.proc.inp.whichevents{ii});
-        end
-    end
+    eind = psyrat_levelpositions(enames,psyrat_prefs.proc.inp.whichevents);
 end
 
 %define parameters for figure position
@@ -2026,7 +2063,7 @@ if ~isempty(ind)
 end
 
 if ~isfield(psyrat_prefs.proc,'diffest') || psyrat_prefs.proc.diffest ~= 3
-    errordlg({'DoD contrast setup is only used when diffest = 3.';...
+    errordlg({'DoD contrast setup is only used for four-event differences.';...
         'How to fix: open Preferences and set "Estimate internal consistency of difference scores" to "Yes: 4-event DoD".'},...
         'DoD mode not enabled','modal');
     return;
@@ -2055,6 +2092,14 @@ end
 eind = zeros(1,4);
 for i = 1:4
     eind(i) = find(strcmp(dodmap{i},events),1);
+end
+
+%close the setup window only now, so that a refusal above leaves it open. Save
+%and Back open a new one (as in selecttime_call).
+psyrat_gui = findobj('Tag','psyrat_gui');
+if ~isempty(psyrat_gui)
+    psyrat_prefs.guis.pos = psyrat_gui.Position;
+    close(psyrat_gui);
 end
 
 %layout
@@ -2117,7 +2162,7 @@ row = row - rowspace*1.2;
 
 uicontrol(psyrat_gui_dod,'Style','text','fontsize',10,...
     'HorizontalAlignment','left',...
-    'String','Each ERP must be unique. This mapping is required before Analyze when diffest=3.',...
+    'String','Each ERP must be unique. This mapping is required before Analyze.',...
     'Position',[lcol row figwidth-(2*lcol) 22]);
 
 uicontrol(psyrat_gui_dod,'Style','push','fontsize',12,...
@@ -2228,8 +2273,7 @@ if psyrat_prefs.proc.inp.time == length(psyrat_data.proc.collist)
 end
 
 %pull a list of occasions from the file based on the input from psyrat_gui
-tnames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-    psyrat_prefs.proc.inp.time}));
+tnames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.time);
 
 %check whether this function has been called before and whether the column
 %assigned to event has changed
@@ -2237,22 +2281,13 @@ if isempty(psyrat_prefs.proc.inp.whichtimescol) || ...
         (~isempty(psyrat_prefs.proc.inp.whichtimescol) && ...
         psyrat_prefs.proc.inp.whichtimescol ~= psyrat_prefs.proc.inp.time)
     psyrat_prefs.proc.inp.whichtimescol = psyrat_prefs.proc.inp.time;
-    psyrat_prefs.proc.inp.whichtimes = tnames;
+    psyrat_prefs.proc.inp.whichtimes = psyrat_storedlevels(tnames);
     tind = 1:length(tnames);
 
     %if the column assigned to occasion is the same, then pull the previous inputs
 elseif (~isempty(psyrat_prefs.proc.inp.whichtimescol) && ...
         psyrat_prefs.proc.inp.whichtimescol == psyrat_prefs.proc.inp.time)
-    tind = zeros(1,length(psyrat_prefs.proc.inp.whichtimes));
-    for ii = 1:length(psyrat_prefs.proc.inp.whichtimes)
-        if ~isnumeric(tnames)
-            tind(ii) = find(strcmp(psyrat_prefs.proc.inp.whichtimes{ii},...
-                tnames));
-        elseif isnumeric(tnames)
-            tind(ii) = find(tnames(:) == ...
-                psyrat_prefs.proc.inp.whichtimes{ii});
-        end
-    end
+    tind = psyrat_levelpositions(tnames,psyrat_prefs.proc.inp.whichtimes);
 end
 
 %define parameters for figure position
@@ -2500,10 +2535,10 @@ if psyrat_prefs.proc.dynrel == 2
         if ~dodDynrelOk
             errordlg({['Dynamic reliability supports difference-of-differences '...
                 '(DoD) scores only as the person-specific nonconcurrent design: '...
-                'subject-level reliability must be Yes.'];...
-                ['How to fix: set subject-level reliability to Yes, or set '...
-                'difference scores to No or to Yes with exactly two events, '...
-                'or clear the Dimension columns.']},...
+                '"Estimate subject-specific error variances" must be Yes.'];...
+                ['How to fix: in Preferences, set it to Yes, or set "Estimate '...
+                'internal consistency of difference scores" to No or to '...
+                '"Yes: 2-event difference". Or clear the Dimension columns.']},...
                 'Dynamic reliability','modal');
             return;
         end
@@ -2575,11 +2610,10 @@ if psyrat_prefs.proc.inp.event ~= length(psyrat_data.proc.collist) && ...
         psyrat_prefs.proc.inp.whicheventscol ~= psyrat_prefs.proc.inp.event)
 
     %pull a list of events from the file based on the input from psyrat_gui
-    enames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-        psyrat_prefs.proc.inp.event}));
+    enames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.event);
 
     psyrat_prefs.proc.inp.whicheventscol = psyrat_prefs.proc.inp.event;
-    psyrat_prefs.proc.inp.whichevents = enames;
+    psyrat_prefs.proc.inp.whichevents = psyrat_storedlevels(enames);
 
 end
 
@@ -2592,11 +2626,10 @@ if psyrat_prefs.proc.inp.group ~= length(psyrat_data.proc.collist) && ...
         psyrat_prefs.proc.inp.whichgroupscol ~= psyrat_prefs.proc.inp.group)
 
     %pull a list of groups from the file based on the input from psyrat_gui
-    gnames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-        psyrat_prefs.proc.inp.group}));
+    gnames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.group);
 
     psyrat_prefs.proc.inp.whichgroupscol = psyrat_prefs.proc.inp.group;
-    psyrat_prefs.proc.inp.whichgroups = gnames;
+    psyrat_prefs.proc.inp.whichgroups = psyrat_storedlevels(gnames);
 
 end
 
@@ -2609,11 +2642,10 @@ if psyrat_prefs.proc.inp.time ~= length(psyrat_data.proc.collist) && ...
         psyrat_prefs.proc.inp.whichtimescol ~= psyrat_prefs.proc.inp.time)
 
     %pull a list of occasions from the file based on the input from psyrat_gui
-    tnames = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{...
-        psyrat_prefs.proc.inp.time}));
+    tnames = psyrat_columnlevels(psyrat_data,psyrat_prefs.proc.inp.time);
 
     psyrat_prefs.proc.inp.whichtimescol = psyrat_prefs.proc.inp.time;
-    psyrat_prefs.proc.inp.whichtimes = tnames;
+    psyrat_prefs.proc.inp.whichtimes = psyrat_storedlevels(tnames);
 
 end
 
@@ -2741,9 +2773,10 @@ if (psyrat_prefs.proc.inp.time ~= length(psyrat_data.proc.collist) && ...
     dlg = {'Single-subject error variance estimation is not supported for';...
         'DIFFERENCE scores when an occasion/time facet is present';...
         '(test-retest workflow).'; ...
-        'How to fix: set subject-level reliability off (ssubjrel = 1),';...
-        'remove the occasion/time facet, or turn off difference scores';...
-        'for this run.'};
+        'How to fix: in Preferences, set "Estimate subject-specific error';...
+        'variances" or "Estimate internal consistency of difference scores"';...
+        'to No, or remove the occasion/time column. Four-event differences';...
+        'with occasions work with a Dimension column.'};
     errordlg(dlg, 'Single-subject error variance not supported for retest','modal');
     return;
 end
@@ -2782,10 +2815,11 @@ if any(psyrat_prefs.proc.diffest == [2 3])
             ~(psyrat_prefs.proc.diffest == 2 && psyrat_prefs.proc.ssubjrel == 1)
         dlg = {'This difference-score configuration is not supported when';...
             'an occasion/time facet is present (test-retest workflow).'; ...
-            'Two-event difference scores (diffest = 2) are supported;';...
-            'difference-of-differences (diffest = 3) is not.';...
-            'How to fix: set diffest = 1 or 2 for test-retest runs,';...
-            'or remove the occasion/time facet and run single-session DoD.'};
+            'Four-event differences with occasions need a Dimension column and';...
+            'subject-specific error variances.';...
+            'How to fix: add both, or in Preferences set "Estimate internal';...
+            'consistency of difference scores" to No or "Yes: 2-event';...
+            'difference", or remove the occasion/time column.'};
         errordlg(dlg, 'Difference score reliability is not supported for retest','modal');
         return;
     end
@@ -2858,7 +2892,7 @@ if any(psyrat_prefs.proc.diffest == [2 3])
         %
         %KEYED ON diffwpcov ALONE, matching the ssrescor gate earlier in this
         %file: the two names are ONE setting. The rule that decides is the
-        %ENGINE's own normalization at psyrat_computevarcomp.m:461-467 (NOT the
+        %ENGINE's own normalization in psyrat_computevarcomp (`if diffwpcov == 2`; NOT the
         %warp, which resolves the pair in whichever direction the present field
         %dictates; the engine's version also holds for direct calls):
         %  diffwpcov==2                    -> diffrescor:=2, engine REJECTS
@@ -2888,10 +2922,29 @@ if any(psyrat_prefs.proc.diffest == [2 3])
             %The gamma-scale line INSTRUCTS Automatic rather than assuming it:
             %gammascale persists across runs, so a user who once chose Log-nu
             %still has it. Naming a concrete value would misroute one of the
-            %two populations that reach this dialog -- a static concurrent
+            %populations that reach this dialog: a static concurrent
             %two-event gamma run is analyses 7/8/10 under log-nu, but a
-            %subject-level dynamic one is 19/20, which :1465 rejects unless
-            %gammascale==2. Automatic resolves each correctly (:1370-1372).
+            %subject-level dynamic one is 19/20, which the engine rejects
+            %unless gammascale==2; Automatic resolves those correctly. The
+            %exception is a Gamma run with Dimension 1 selected, subject-specific
+            %error variances and a Per-subject Residual correlation. With no
+            %occasion column it routes to analysis 21, which runs only when
+            %Location-scale is chosen explicitly, so the dialog names that
+            %choice for it alone; that design is also refused at run time
+            %outside the rest of its scope (a group column, Dimension 2, a
+            %sampler override), so the dialog points to the manual section
+            %that lists it. Location-scale is refused for a Gaussian run and
+            %for every Gamma concurrent run outside analyses 19 to 21, which all
+            %need Dimension 1 and subject-specific error variances. With an
+            %occasion column the same run routes to analysis 22, which is
+            %refused under every gamma scale; with Residual correlation set to
+            %Population (shared) it routes to analysis 20 instead, which
+            %Automatic resolves to Location-scale, so the dialog sends it there.
+            %The dialog is reached with the four DoD events selected, and with
+            %more than two events the two-event difference stops at its own
+            %check (Only 2 events for difference score), so it says to choose
+            %two. Select Events, Occasion ID and Residual correlation are on
+            %Specify Inputs, not in Preferences, so the dialog names that screen.
             dlg = {'Residual covariance is not available for difference-of-differences.';...
                 'The four-event contrast is estimated with the within-person';...
                 'residual covariance defined to be zero, in every family.'; ...
@@ -2900,7 +2953,15 @@ if any(psyrat_prefs.proc.diffest == [2 3])
                 'supported for the two-event difference score, so you can';...
                 'instead switch "Estimate internal consistency of difference';...
                 'scores" to "Yes: 2-event difference" and set the gamma scale';...
-                'to "Automatic (recommended)".'};
+                'to "Automatic (recommended)", then click "Select Events" on';...
+                'Specify Inputs and choose exactly two events. A Gamma run with';...
+                'Dimension 1 selected, subject-specific error variances, and';...
+                'Residual correlation set to "Per-subject" needs one more change.';...
+                'With "Occasion ID:" set to "(none)", choose "Location-scale';...
+                '(absolute residual SD)" for the gamma scale (Section 15.5 of';...
+                'the manual lists the rest of its scope). With an occasion';...
+                'column, set Residual correlation on Specify Inputs to';...
+                '"Population (shared)".'};
             errordlg(dlg,'Residual covariance not supported for DoD','modal');
             return;
         end
@@ -3028,7 +3089,7 @@ if psyrat_prefs.proc.diffest == 3 && numel(run_measheaders) > 1
     %psyrat_startview.m's engine and convergence notices.
     uiwait(warndlg({'Difference-of-differences mode currently processes one measurement at a time.';...
         ['Using only the first selected measurement: ' run_measheaders{1}];...
-        'How to fix: select a single measurement column when diffest is set to "Yes: 4-event DoD".'},...
+        'How to fix: select a single measurement column when difference scores are set to "Yes: 4-event DoD".'},...
         'DoD mode: single measurement only','modal'));
 end
 
@@ -3186,7 +3247,8 @@ end
 
 if nmeas == 1 && runsuccess == 1
     %single-measurement workflow keeps the existing auto-open behavior.
-    psyrat_startview('psyrat_prefs',psyrat_prefs,'psyrat_data',lastsuccess);
+    psyrat_startview('psyrat_prefs',psyrat_prefs,'psyrat_data',lastsuccess, ...
+        'from_processing_gui');
 else
     str = {sprintf('Completed %d measurement runs.',nmeas); ...
         sprintf('Successful: %d',runsuccess); ...
@@ -3219,74 +3281,51 @@ end
 
 end
 
-function [haspairs,badpairs] = psyrat_checkdiffpairs(datatable)
-%verify matched event counts so rows can be paired for co-occurring events
-
-haspairs = true;
-badpairs = table;
-
-if ~all(ismember({'id','event'},datatable.Properties.VariableNames))
-    haspairs = false;
-    return;
+function levels = psyrat_columnlevels(psyrat_data,colind,varargin)
+%levels of one raw-data column, spelled as psyrat_loadfile spells them.
+%readtable imports a date column as datetime and a time-of-day column as
+%duration. The loader turns both into text before it applies the which*
+%selections, so a selection that still holds dates matches no row
+%(times:occasionmismatch), and a listbox cannot show it. The loader's own
+%converter is used here, so the two spellings cannot drift. Text and numeric
+%columns are returned as unique() gives them. Missing dates are left out;
+%the loader rejects them with their row (labels:missingvalues).
+%varargin goes to unique (for example 'stable').
+levels = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{colind}),varargin{:});
+if isdatetime(levels) || isduration(levels)
+    levels = psyrat_normalize_label_columns(table(levels(~ismissing(levels)),...
+        'VariableNames',{'time'}));
+    levels = unique(levels.time,varargin{:});
 end
 
-eventnames = unique(datatable.event(:));
-if length(eventnames) ~= 2
-    haspairs = false;
-    return;
 end
 
-hasgroup = any(strcmpi(datatable.Properties.VariableNames,'group'));
-idvals = string(datatable.id);
-eventvals = string(datatable.event);
-eventnames = string(eventnames);
-
-if hasgroup
-    groupvals = string(datatable.group);
-end
-
-if hasgroup
-    keytab = unique(datatable(:,{'group','id'}),'rows');
-    bad_group = {};
-    bad_id = {};
-    bad_n1 = [];
-    bad_n2 = [];
+function stored = psyrat_storedlevels(levels)
+%the form in which the selected levels of a facet are kept: a cell array with
+%one level per cell. The Save buttons of the Select dialogs write that form,
+%and the readers index it with braces. psyrat_columnlevels returns numeric
+%codes as a plain array, which stopped those readers with an error.
+if iscell(levels)
+    stored = levels;
 else
-    keytab = unique(datatable(:,{'id'}),'rows');
-    bad_id = {};
-    bad_n1 = [];
-    bad_n2 = [];
+    stored = num2cell(levels);
 end
 
-for ii = 1:height(keytab)
-    if hasgroup
-        ind = (idvals == string(keytab.id(ii))) & ...
-            (groupvals == string(keytab.group(ii)));
-    else
-        ind = idvals == string(keytab.id(ii));
-    end
-
-    n1 = sum(eventvals(ind) == eventnames(1));
-    n2 = sum(eventvals(ind) == eventnames(2));
-
-    if n1 ~= n2
-        haspairs = false;
-        if hasgroup
-            bad_group{end+1,1} = char(string(keytab.group(ii))); %#ok<AGROW>
-        end
-        bad_id{end+1,1} = char(string(keytab.id(ii))); %#ok<AGROW>
-        bad_n1(end+1,1) = n1; %#ok<AGROW>
-        bad_n2(end+1,1) = n2; %#ok<AGROW>
-    end
 end
 
-if ~haspairs
-    if hasgroup
-        badpairs = table(bad_group,bad_id,bad_n1,bad_n2,...
-            'VariableNames',{'group','id','event1_count','event2_count'});
-    else
-        badpairs = table(bad_id,bad_n1,bad_n2,...
-            'VariableNames',{'id','event1_count','event2_count'});
+function ind = psyrat_levelpositions(levels,stored)
+%positions of the stored levels in the list a Select dialog shows. A blank cell
+%in a column of numeric codes is NaN, which does not equal itself, so blanks are
+%matched explicitly. unique() lists one NaN per blank cell; they are selected
+%together.
+if isnumeric(levels)
+    stored = [stored{:}];
+    ind = find(ismember(levels(:),stored(:)) | ...
+        (isnan(levels(:)) & any(isnan(stored))))';
+else
+    ind = zeros(1,length(stored));
+    for ii = 1:length(stored)
+        ind(ii) = find(strcmp(stored{ii},levels));
     end
 end
 
@@ -3320,7 +3359,7 @@ if isempty(colind) || colind >= length(psyrat_data.proc.collist)
     return;
 end
 
-allvals = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{colind}));
+allvals = psyrat_columnlevels(psyrat_data,colind);
 ntotal = numel(allvals);
 
 if isempty(prevcol) || prevcol ~= colind || isempty(selected)
@@ -3753,7 +3792,7 @@ if psyrat_prefs.proc.inp.event == length(psyrat_data.proc.collist)
 end
 
 colind = psyrat_prefs.proc.inp.event;
-rawvals = unique(psyrat_data.raw.data.(psyrat_data.proc.collist{colind}),'stable');
+rawvals = psyrat_columnlevels(psyrat_data,colind,'stable');
 allvals = cellstr(string(rawvals(:)));
 
 if isfield(psyrat_prefs.proc,'inp') && ...
@@ -3833,7 +3872,7 @@ function dodstr = psyrat_dodcontraststatus(psyrat_data,psyrat_prefs)
 %build status message for DoD contrast setup on process screen
 
 if ~isfield(psyrat_prefs.proc,'diffest') || psyrat_prefs.proc.diffest ~= 3
-    dodstr = 'Off (enable diffest = 3 in Preferences)';
+    dodstr = 'Off (set 4-event DoD in Preferences)';
     return;
 end
 

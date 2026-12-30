@@ -34,7 +34,7 @@ function depvers = psyrat_dependentsversions
 %
 
 depvers = struct;
-depvers.cmdstan = '2.38.0';
+depvers.cmdstan = '2.40.0';
 depvers.matlabstan = '2.15.1.0';
 
 %PsyRAT patches its vendored MatlabStan, and MatlabStan itself records no
@@ -42,7 +42,7 @@ depvers.matlabstan = '2.15.1.0';
 %patched bundle from an unpatched one. This is the patch level PsyRAT expects,
 %compared against the stamp in bundled_dependents/MatlabStan-<ver>/
 %PSYRAT_PATCHLEVEL.txt. Bump BOTH in the same commit; see that file for when.
-depvers.matlabstanpatch = '2';
+depvers.matlabstanpatch = '10';
 depvers.matlabprocessmanager = '0.5.1';
 
 end

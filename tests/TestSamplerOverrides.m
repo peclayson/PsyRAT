@@ -189,6 +189,73 @@ classdef TestSamplerOverrides < PsyRATTestBase
                 'default adapt delta of 0.8 should be emitted');
         end
 
+        function testStanCommandOmitsSigFigsUnlessRequested(testCase)
+            % The number of significant digits CmdStan writes to its output
+            % file is an optional setting of the bundled MatlabStan. A run
+            % that does not ask for it must get the same command line as
+            % before the setting existed, so no 'sig_figs' argument at all.
+            model = localBuildStanModel(testCase);
+            testCase.verifyEmpty(model.sig_figs);
+            cmd = sprintf('%s', model.command{:});
+            testCase.verifyFalse(contains(cmd, 'sig_figs'), ...
+                'sig_figs must not be emitted unless it was requested');
+            % Any other setting leaves it unset.
+            model.set('refresh', 50);
+            testCase.verifyEmpty(model.sig_figs);
+            testCase.verifyFalse(contains(sprintf('%s', model.command{:}), 'sig_figs'));
+        end
+
+        function testStanCommandCarriesSigFigsAndInit(testCase)
+            % Analyses that reuse the saved draw files at full precision ask
+            % for 15 significant digits and a small initialization radius.
+            % Both must reach the CmdStan command line, sig_figs inside the
+            % output group (after 'output', before any later top-level
+            % argument is not required by CmdStan, but it must follow the
+            % word 'output').
+            model = localBuildStanModel(testCase);
+            model.set('sig_figs', 15, 'init', 0.1);
+            testCase.verifyEqual(model.sig_figs, 15);
+            cmd = sprintf('%s', model.command{:});
+            testCase.verifyTrue(contains(cmd, 'sig_figs=15'), ...
+                'the requested sig_figs should appear as sig_figs=15');
+            testCase.verifyTrue(contains(cmd, 'init=0.1'), ...
+                'the requested init radius should appear as init=0.1');
+            testCase.verifyGreaterThan(strfind(cmd, 'sig_figs=15'), strfind(cmd, 'output '));
+            % A later call that does not mention it keeps the request.
+            model.set('refresh', 50);
+            testCase.verifyTrue(contains(sprintf('%s', model.command{:}), 'sig_figs=15'));
+            % Clearing it restores the command line without the argument.
+            model.sig_figs = [];
+            testCase.verifyEmpty(model.sig_figs);
+            testCase.verifyFalse(contains(sprintf('%s', model.command{:}), 'sig_figs'));
+        end
+
+        function testStartValueFileIsFoundFromAnotherFolder(testCase)
+            % Gamma analysis 17 starts from a file. sampling() copies the model and
+            % applies its settings again, and CmdStan may run in another folder, so
+            % the command must name the file by its whole path.
+            model = localBuildStanModel(testCase);
+            writelines("{""y"": 0.5}", 'start.json');
+            model.set('init', 'start.json');
+            back = cd(tempdir); restore = onCleanup(@() cd(back)); %#ok<NASGU>
+            other = copy(model);
+            other.set('refresh', 10);
+            named = regexp(sprintf('%s', other.command{:}), 'init=(\S+)', 'tokens', 'once');
+            testCase.assertNotEmpty(named);
+            testCase.verifyTrue(startsWith(named{1}, filesep) || contains(named{1}, ':'));
+            testCase.verifyTrue(isfile(named{1}));
+        end
+
+        function testStanSigFigsRejectsInvalidValues(testCase)
+            % CmdStan accepts 1 to 18 significant digits.
+            model = localBuildStanModel(testCase);
+            for bad = {0, 19, 2.5, -1, [6 7], 'six', NaN}
+                testCase.verifyError(@() model.set('sig_figs', bad{1}), ...
+                    'StanModel:sig_figs:InputFormat');
+            end
+            testCase.verifyEmpty(model.sig_figs);
+        end
+
     end
 end
 

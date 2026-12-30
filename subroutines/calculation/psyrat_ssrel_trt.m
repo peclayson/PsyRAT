@@ -46,13 +46,13 @@ end
 %plausible number for a coefficient the caller did not ask for.
 if ~any(vals.gcoeff == [1 2])
     error('varargin:gcoeff',... %Error code and associated error
-        strcat('WARNING: gcoeff is invalid. Valid values are 1 (absolute) ',...
-        'or 2 (relative)\n'));
+        strcat('WARNING: gcoeff is invalid. Valid values are 1 (absolute)',...
+        ' or 2 (relative)\n'));
 end
 if ~any(vals.reltype == [1 2 3])
     error('varargin:reltype',... %Error code and associated error
-        strcat('WARNING: reltype is invalid. Valid values are 1 (equivalence), ',...
-        '2 (stability), or 3 (equivalence and stability)\n'));
+        strcat('WARNING: reltype is invalid. Valid values are 1 (equivalence),',...
+        ' 2 (stability), or 3 (equivalence and stability)\n'));
 end
 
 idtable = vals.idtable;

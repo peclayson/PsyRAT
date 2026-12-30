@@ -1,4 +1,4 @@
-function diffscore = psyrat_diffrel_trt(varargin)
+function [diffscore,draws] = psyrat_diffrel_trt(varargin)
 %Calculate two-facet difference score reliability from GT variance terms
 %
 %diffscore = psyrat_diffrel_trt('bp',bp,'bpi',bpi,'bpo',bpo,...
@@ -25,13 +25,17 @@ function diffscore = psyrat_diffrel_trt(varargin)
 % CI - size of credible interval in decimal format: .95 = 95%
 %
 %Optional Inputs
-% er_cov - residual covariance term sigma_XY(poi,e). This should only be
-%  supplied when X and Y are concurrently measured and covariance is
-%  estimated in the model. Default: 0 (non-concurrent events).
+% er_cov - model-implied residual covariance sigma_XY(poi,e). Default:0.
+%  New Gamma15/16 include nonlinear highest-order mean covariance here even
+%  though their observation errors are independent.
+% count_rule - 'harmonic' (default) preserves the established convention;
+%  'nested_shared_trials' uses exact ordinal trial overlap and equal shared
+%  occasion counts. The latter is selected explicitly by new Gamma15/16.
 %
 %Outputs
 % diffscore - structure containing reliability estimates and covariance
 % summaries for Table 6 two-facet formulas.
+% draws - optional unaveraged coefficient and single-observation ICC, in input order.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -101,8 +105,8 @@ if ~isempty(varargin)
         ciperc = varargin{ind+1};
         if ciperc > 1 || ciperc < 0
             error('varargin:ci',... %Error code and associated error
-                strcat('WARNING: Size of credible interval should ',...
-                'be a value between 0 and 1\n',...
+                strcat('WARNING: Size of credible interval should',...
+                ' be a value between 0 and 1\n',...
                 'A value of ',sprintf(' %2.2f',ciperc),...
                 ' is invalid\n',...
                 'See help psyrat_diffrel_trt for more information \n'));
@@ -198,8 +202,12 @@ obs2 = obs(2);
 nocc1 = nocc(1);
 nocc2 = nocc(2);
 
-hmi = psyrat_harmmean(obs);
-hmo = psyrat_harmmean(nocc);
+%The historical harmonic policy remains the default for existing designs.
+%New gamma dynamic 15/16 use exact overlap for nested ordinal trial sets:
+%Cov(mean_A,mean_B) = C*min(nA,nB)/(nA*nB) = C/max(nA,nB).
+%Occasions are the same shared set in both events.
+count_rule = psyrat_opt(varargin,'count_rule','harmonic');
+[hmi,hmo] = psyrat_difftrt_covcount(obs,nocc,count_rule);
 
 %difference-score component variances/covariances
 bp_raw = bp1 + bp2 - (2 .* bp_cov);
@@ -325,6 +333,9 @@ switch lower(est)
         est_type = 'generalizability';
 end
 
+if nargout>1
+    draws = struct('coeff',rel,'icc',icc);
+end
 temp = quantile(rel,[ciedge, 1-ciedge]);
 ll = temp(1);
 ul = temp(2);
@@ -389,8 +400,8 @@ if ~isempty(ind)
     value = args{ind+1};
 else
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: ',msg,' \n\n',...
-        'Please input ',name,'. See help psyrat_diffrel_trt for more information \n'));
+        ['WARNING: ',msg,' \n\n',...
+        'Please input ',name,'. See help psyrat_diffrel_trt for more information \n']);
 end
 end
 
@@ -401,12 +412,12 @@ elseif length(inp) == 2
     counts = inp(:)';
 else
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: ',name,' should be a scalar or 2-element vector.\n'));
+        ['WARNING: ',name,' should be a scalar or 2-element vector.\n']);
 end
 
 if any(counts <= 0)
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: ',name,' values should be positive.\n'));
+        ['WARNING: ',name,' values should be positive.\n']);
 end
 end
 
@@ -421,7 +432,7 @@ end
 
 if ndims(inp) ~= 3 || size(inp,2) ~= 2 || size(inp,3) ~= 2
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: ',name,' should be [posterior draws x 2 x 2].\n'));
+        ['WARNING: ',name,' should be [posterior draws x 2 x 2].\n']);
 end
 
 v1 = inp(:,1,1);
@@ -441,6 +452,6 @@ elseif length(v) == ndraw
     out = v;
 else
     error(['varargin:' lower(name)],... %Error code and associated error
-        strcat('WARNING: Posterior draw sizes do not align for ',name,'.\n'));
+        ['WARNING: Posterior draw sizes do not align for ',name,'.\n']);
 end
 end

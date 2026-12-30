@@ -174,6 +174,46 @@ classdef TestDynrelTrtReliability < PsyRATTestBase
             testCase.verifyEqual(st.G.pt(1), Gcf, 'AbsTol', 1e-8);
         end
 
+        function testSummaryRefusesAMistypedOccasionCount(testCase)
+            %G227: these counted as one occasion, without a message
+            REL = localFabricateRel(localPars(), 1);
+            for bad = {'observd', [2 3], NaN, Inf, 0, {5}}
+                testCase.verifyError(@() psyrat_dynrel_summary(REL, 'nocc', bad{1}), ...
+                    'dynrel:badOccasionCounts');
+            end
+            for good = {3, 'observed', "OBSERVED"}   %localPars has two observed occasions
+                summ = psyrat_dynrel_summary(REL, 'nocc', good{1});
+                testCase.verifyEqual(summ.strata.nocc, 3 - ~isnumeric(good{1}));
+            end
+        end
+
+        function testChosenPointsJoinTheGrid(testCase)
+            %G203: a table of the curve must be able to show the coefficients one SD
+            %below the mean, at the mean and one SD above
+            p = localPars();
+            REL = localFabricateRel(p, 1);           %observed range -1.5 to 1.5
+            plain = psyrat_dynrel_summary(REL, 'ngrid', 4).strata;
+            testCase.verifyEqual(plain.z1, linspace(-1.5, 1.5, 4), 'AbsTol', 0);
+            st = psyrat_dynrel_summary(REL, 'ngrid', 4, 'zpoints', [1 0 -1 2]).strata;
+            testCase.verifyEqual(st.z1, [-1.5 -1 -.5 0 .5 1 1.5]);   %2 lies outside
+            p.nocc = 1;
+            for a = [2 4 6]
+                testCase.verifyEqual(st.G.pt(a), ...
+                    localTrtClosed(3, 2, p, exp(p.log0 + p.bsig * st.z1(a))), 'AbsTol', 1e-8);
+            end
+            testCase.verifyEqual(st.G.pt([1 3 5 7]), plain.G.pt, 'AbsTol', 0);
+            for wrong = {'1', {1}, [0 NaN], 1i}
+                testCase.verifyError(@() psyrat_dynrel_summary(REL, 'zpoints', wrong{1}), ...
+                    'dynrel:badZpoints');
+            end
+            REL = localFabricateRel(localPars(), 2);
+            REL.out.dimz = {[-1.5 -.5; -.5 1.5; .5 0; 1.5 .5]};
+            st = psyrat_dynrel_summary(REL, 'ngrid', 4, 'zpoints', [-1 0 1]).strata;
+            testCase.verifyEqual(st.z1, [-1.5 -1 -.5 0 .5 1 1.5]);
+            testCase.verifyTrue(ismember(1, st.z2) && ~ismember(-1, st.z2));
+            testCase.verifySize(st.G.pt, [numel(st.z1) numel(st.z2)]);
+        end
+
         function testSummaryVarcompTable(testCase)
             p = localPars();
             REL = localFabricateRel(p, 1);
@@ -188,6 +228,12 @@ classdef TestDynrelTrtReliability < PsyRATTestBase
             testCase.verifyEqual(localVc(T, 'sigma^2_to'), p.txo^2, 'AbsTol', 1e-8);
             testCase.verifyEqual(localVc(T, 'sigma^2_pto,e(0)'), exp(p.log0)^2, ...
                 'AbsTol', 1e-8);
+            % The row holds the typical person also when the curve is the
+            % population average, so its label has to say so.
+            T = psyrat_dynrel_summary(REL, 'marginal', 1).strata.varcomp;
+            testCase.verifyEqual(localVc(T, 'sigma^2_pto,e(0)'), exp(p.log0)^2, 'AbsTol', 1e-8);
+            testCase.verifyEqual(char(T.component(strcmp(T.symbol, 'sigma^2_pto,e(0)'))), ...
+                'Residual variance at z = 0 (typical person)');
         end
 
     end

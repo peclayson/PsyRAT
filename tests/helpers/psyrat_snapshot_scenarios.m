@@ -90,7 +90,7 @@ scenarioMap.ic_gamma_sserr = gammaSserr;
 % SD (log sigma = Intercept_sigma + ind_sd[id], nu derived as 2*(mu/sigma)^2), so
 % unlike the log-nu scenario above this is NOT byte-identical to ic_gamma_base:
 % analyses 1-4 have no location-scale variant, being single-mean designs whose
-% coefficients the parameterization leaves unchanged. It is therefore a scenario
+% coefficients the parameterization would change little. It is therefore a scenario
 % of its own and is deliberately NOT added to the delegation pair list in
 % TestStanModelSnapshots, which pins the gammascale = 1 identities only.
 gammaSserrLs = gammaSserr;
@@ -246,10 +246,11 @@ scenarioMap.ic_gamma_diff_trt = gammaDiffTrt;
 
 % Gamma family, two-facet (test-retest) two-event difference score under the
 % LOCATION-SCALE parameterization (analysis 10, gammascale = 2, NON-concurrent).
-% Same design and same data as ic_gamma_diff_trt; only the scale submodel differs,
-% so the emitted mean submodel - the per-event intercepts, the person mean effects
-% and ALL FIVE crossed factor blocks - is byte-identical, and the diff between the
-% two goldens is the estimand-invariance argument made visible.
+% Same design and same data as ic_gamma_diff_trt; only the scale submodel differs.
+% The mean submodel - the per-event intercepts, the person mean effects and ALL FIVE
+% crossed factor blocks - is the same model in both. Both programs are written in cell
+% coordinates (psyrat_gamma_trt_cellcoord), so their text differs in more than the
+% scale submodel.
 %
 % NO DELEGATION PAIR, unlike ic_gamma_ls_diff_sserr <- ic_gamma_ls_diff_event.
 % Analysis 10 has no static subject-level twin: psyrat_computevarcomp routes
@@ -439,8 +440,8 @@ scenarioMap.trt_diff_rescor_event_time = diffTrtRescor;
 % Partial structs are sufficient: psyrat_computevarcomp merges them over the
 % defaults (psyrat_merge_priors), so only the tested family needs values.
 singlePriors = struct('single', struct('mu', 123.5, 'sig_u', 33, 'sig_e', 27));
-trtPriors = struct('trt', struct('sig_id', 12, 'sig_occ', 6, 'sig_trl', 11, ...
-    'sig_err', 22, 'sig_trlxid', 4, 'sig_occxid', 3, 'sig_trlxocc', 2));
+trtPriors = struct('trt', struct('mu', 44, 'sig_id', 12, 'sig_occ', 6, ...
+    'sig_trl', 11, 'sig_err', 22, 'sig_trlxid', 4, 'sig_occxid', 3, 'sig_trlxocc', 2));
 diffPriors = struct('diff', struct('b', 7, 'b_sigma', 8, 'sd_id', 9, ...
     'sd_trl', 11, 'sd_id_sigma', 3, 'rescor_mu', 2, 'sd_rescor', 1.5));
 % Two-facet difference builder (psyrat_build_stan_diff_trt) prior substitution.
@@ -770,6 +771,12 @@ dynreldifftrt.isDynrel = true;
 dynreldifftrt.isDynrelDiffTrt = true;
 scenarioMap.dynrel_diff_trt_onefacet = dynreldifftrt;
 
+dynreldifftrtGamma = dynreldifftrt;
+dynreldifftrtGamma.name = 'dynrel_gamma_ls_diff_trt_onefacet';
+dynreldifftrtGamma.family = 'gamma';
+dynreldifftrtGamma.gammascale = 2;
+scenarioMap.dynrel_gamma_ls_diff_trt_onefacet = dynreldifftrtGamma;
+
 % Dynamic/conditional reliability, trial + occasion two-facet SUBJECT-LEVEL
 % difference score (Rast & Clayson; analysis 16). dynrel=2 + a time/occasion facet
 % (ntime>0) + two events + diffest=2 + sserrvar=2 routes to
@@ -794,6 +801,12 @@ dynreldiffsstrt.isDynrel = true;
 dynreldiffsstrt.isDynrelDiffSserrTrt = true;
 scenarioMap.dynrel_diff_sserr_trt_onefacet = dynreldiffsstrt;
 
+dynreldiffsstrtGamma = dynreldiffsstrt;
+dynreldiffsstrtGamma.name = 'dynrel_gamma_ls_diff_sserr_trt_onefacet';
+dynreldiffsstrtGamma.family = 'gamma';
+dynreldiffsstrtGamma.gammascale = 2;
+scenarioMap.dynrel_gamma_ls_diff_sserr_trt_onefacet = dynreldiffsstrtGamma;
+
 % Dynamic/conditional reliability, one-facet group-level CONCURRENT difference
 % (Rast & Clayson; analysis 17). dynrel=2 + diffest=2 + sserrvar=1 + diffwpcov=2
 % (=> diffrescor=2) routes to psyrat_build_stan_diffdynrel_rescor (the static
@@ -817,6 +830,11 @@ dynreldiffrescor.isDynrel = true;
 dynreldiffrescor.isDynrelDiffRescor = true;
 scenarioMap.dynrel_diff_rescor_onefacet = dynreldiffrescor;
 
+gamma17 = dynreldiffrescor;
+gamma17.name = 'gamma17_shared_shape';
+gamma17.family = 'gamma';
+scenarioMap.gamma17_shared_shape = gamma17;
+
 % Dynamic/conditional reliability, trial + occasion two-facet group-level
 % CONCURRENT difference (Rast & Clayson; analysis 18). dynrel=2 + a time/occasion
 % facet + diffest=2 + sserrvar=1 + diffwpcov=2 routes to
@@ -838,6 +856,11 @@ dynreldiffrescortrt.expectedErrorId = '';
 dynreldiffrescortrt.isDynrel = true;
 dynreldiffrescortrt.isDynrelDiffRescorTrt = true;
 scenarioMap.dynrel_diff_rescor_trt_onefacet = dynreldiffrescortrt;
+
+gamma18 = dynreldiffrescortrt;
+gamma18.name = 'gamma18_shared_shape';
+gamma18.family = 'gamma';
+scenarioMap.gamma18_shared_shape = gamma18;
 
 % Dynamic/conditional reliability, one-facet SUBJECT-LEVEL CONCURRENT difference
 % (Rast & Clayson; analysis 19). dynrel=2 + diffest=2 + sserrvar=2 + diffwpcov=2

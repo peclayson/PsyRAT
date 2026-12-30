@@ -221,6 +221,62 @@ classdef TestTrtDiffCurveWiring < PsyRATTestBase
             testCase.verifyTrue(all(contains(diff,'Generalizability')));
         end
 
+        function testCurveNamesItsIntervalWidth(testCase)
+            %G229 row 1: the title said 95% credible interval for every width.
+            out = localSummary(testCase, 0, 3, 1, 1);
+            out.rel.engine = 'fitlme';
+            for k = [1 3]
+                before = findall(groot, 'Type', 'figure');
+                psyrat_trt_diffvtrialsplot('psyrat_data', out, 'trials', [1 4], ...
+                    'relcutoff', 0.5, 'relline', k, 'CI', 0.9);
+                fig = setdiff(findall(groot, 'Type', 'figure'), before);
+                limit = {'Lower', '', 'Upper'};
+                testCase.verifySubstring(strjoin({fig.Name}, ' '), ...
+                    [limit{k} ' Limit of 90% Bootstrap Interval']);
+                close(fig);
+            end
+        end
+
+        function testTablesNameTheCoefficientOfEachRow(testCase)
+            %G186: the conditions follow gcoeff, the difference score follows
+            %diffgcoeff. The variance table holds condition rows only, so its
+            %headings follow gcoeff; where the two differ, the difference row of
+            %the cutoff and overall tables names its own coefficient.
+            suffix = {'Dep', 'Gen'}; word = {'(dependability)', '(generalizability)'};
+            for gc = 1:2
+                for dg = 1:2
+                    out = localSummary(testCase, 0, 3, gc, dg);
+                    what = sprintf('gcoeff %d, diffgcoeff %d', gc, dg);
+                    v = psyrat_variancet('psyrat_data', out, 'gui', 0);
+                    testCase.verifyEqual(v.Properties.VariableNames(4:5), ...
+                        {['SEM_' suffix{gc}], ['ICC_' suffix{gc}]}, what);
+                    c = psyrat_depcutofft('psyrat_data', out, 'gui', 0);
+                    o = psyrat_depoverallt('psyrat_data', out, 'gui', 0);
+                    cells = {c{:, end}, o.(4)};
+                    for t = 1:2
+                        named = contains(string(cells{t}), word{dg});
+                        isdiff = contains(string(c.Label), 'diff score');
+                        testCase.verifyEqual(named, isdiff & gc ~= dg, what);
+                    end
+                end
+            end
+        end
+
+        function testCutoffDialogNamesTheSelectedCoefficient(testCase)
+            %G186 (c): a cutoff that no trial count reaches, at generalizability.
+            [pd, ~] = localBuildREL(testCase, 0, 4, 8);
+            prefs = localViewPrefs(2, 1);
+            prefs.view.relvalue = 0.9999;
+            cleanup = onCleanup(@() close('all','force')); %#ok<NASGU>
+            close('all','force');
+            psyrat_relfigures('psyrat_data', pd, 'psyrat_prefs', prefs, 'analysis', 'trt_diff');
+            dlg = findall(groot, 'Type', 'figure', 'Tag', 'Msgbox_Cutoff not calculable');
+            testCase.assertNumElements(dlg, 1);
+            txt = findall(dlg, 'Type', 'text');
+            testCase.verifySubstring(strjoin(cellstr(txt(1).String)', ' '), ...
+                'cutoffs for adequate generalizability could not be calculated');
+        end
+
         function testDiffCurveWarnsOnceNotOncePerTrialCount(testCase)
             % The kernel warns per CALL and the curve calls it once per trial
             % count. At obs = [n n] every adjusted block reduces to raw/n, so an

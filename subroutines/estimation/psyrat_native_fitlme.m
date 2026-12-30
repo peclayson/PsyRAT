@@ -72,6 +72,9 @@ end
 warncleanup = onCleanup(@()lastwarn(oldmsg,oldid)); %#ok<NASGU>
 
 %reproducibility: the native engine uses the MATLAB RNG seeded with the run seed
+%and the caller's random stream comes back afterward (G4)
+rngstate = rng;
+restorerng = onCleanup(@() rng(rngstate)); %#ok<NASGU>
 rng(double(seed),'twister');
 
 switch key
@@ -266,7 +269,7 @@ function fit = local_fit_splits_trt(data,B,nchains)
 %CAVEATS: this is the heaviest native fitter (seven crossed REs, one with one row
 %per level) and inherits BOTH the few-occasions identifiability of test-retest
 %(sig_occ) and the weighted near-confounding of splits (sig_posxid vs sig_err).
-%Treat as a rough approximation; prefer CmdStan/HMC. Requires a 'weight' field.
+%Treat as a rough approximation; prefer CmdStan. Requires a 'weight' field.
 if ~isfield(data,'weight')
     error('PsyRAT:fitlmeSplitsTrtWeight',['The native ''splits_trt'' fitter ' ...
         'requires a ''weight'' (items-per-split n_i) field.']);
@@ -690,16 +693,16 @@ if nok < nmin
         'of the native fitlme %s model failed; at least %d successful refits ' ...
         'are required (90%% of the requested count, and 200 when 200 or more are ' ...
         'requested), so no interval was formed from the %d surviving replicates. ' ...
-        'How to fix: use CmdStan or the native HMC engine, request more ' ...
-        'replicates, or simplify the design.'],nfail,B,label,nmin,nok);
+        'How to fix: use %s, request more ' ...
+        'replicates, or simplify the design.'],nfail,B,label,nmin,nok,local_alternative(label));
 end
 if nfail > 0
     warning('PsyRAT:fitlmeBootstrapFailures', ...
         ['%d of %d (%.0f%%) parametric-bootstrap refits of the native fitlme ' ...
         '%s model failed and were dropped; the interval uses the %d successful ' ...
         'replicates. Failed refits can signal a weakly identified model; treat ' ...
-        'the interval as approximate and prefer CmdStan/HMC.'], ...
-        nfail,B,100*nfail/B,label,nok);
+        'the interval as approximate and prefer %s.'], ...
+        nfail,B,100*nfail/B,label,nok,local_alternative(label));
 end
 end
 
@@ -722,4 +725,10 @@ for k = 1:numel(f)
     v = d.(f{k});
     d.(f{k}) = v(ok);
 end
+end
+
+function txt = local_alternative(label)
+%The engines that fit this design besides fitlme (NUM-813).
+txt = 'CmdStan';
+if strcmp(label,'test-retest'); txt = 'CmdStan or the native HMC engine'; end
 end

@@ -64,13 +64,7 @@ classdef TestGammaDodLsRecovery < PsyRATTestBase
             % says nothing. Use the established idiom - psyrat_conv_maxrhat takes
             % REL.out.conv.data (not the REL), and psyrat_checkconv returns a REL
             % whose out.conv.converged is the flag (not a scalar code).
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('\n[DoD LS recovery] max R-hat %.4f over %d params (converged = %d)\n', ...
-                maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Fit did not converge (max R-hat %.4f); recovery is not ' ...
-                'interpretable, so the run is skipped rather than failed.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'DoD LS');
 
             % Estimator cell order (id_varcov cells follow rel.events).
             evOrder = cellstr(string(rel.events(:)));
@@ -145,18 +139,8 @@ classdef TestGammaDodLsRecovery < PsyRATTestBase
             relLs = localRunDodGamma(testCase, dataTbl, 'recov_gamma_dod_ls_pairA', 2);
             relNu = localRunDodGamma(testCase, dataTbl, 'recov_gamma_dod_ls_pairB', 1);
 
-            [rhatLs, nLs] = psyrat_conv_maxrhat(relLs.out.conv.data);
-            [rhatNu, nNu] = psyrat_conv_maxrhat(relNu.out.conv.data);
-            relLs = psyrat_checkconv(relLs);
-            relNu = psyrat_checkconv(relNu);
-            fprintf(['\n[DoD LS identity] LS max R-hat %.4f over %d (conv %d) | ' ...
-                'log-nu max R-hat %.4f over %d (conv %d)\n'], ...
-                rhatLs, nLs, relLs.out.conv.converged, ...
-                rhatNu, nNu, relNu.out.conv.converged);
-            testCase.assumeEqual(relLs.out.conv.converged, 1, ...
-                'Location-scale fit did not converge; identity check skipped.');
-            testCase.assumeEqual(relNu.out.conv.converged, 1, ...
-                'Log-nu fit did not converge; identity check skipped.');
+            relLs = psyrat_assume_converged(testCase, relLs, 'DoD LS identity (ls)');
+            relNu = psyrat_assume_converged(testCase, relNu, 'DoD LS identity (lognu)');
 
             % (a) The PERSON and TRIAL observed-scale (co)variance matrices are
             % built from the log-mean submodel alone, so the two fits must agree

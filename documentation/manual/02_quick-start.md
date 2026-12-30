@@ -34,27 +34,30 @@ psyrat_start
 ```
 
 A short banner prints before any window appears. It confirms that the toolbox
-files are on the path and that CmdStan, MatlabProcessManager, and MatlabStan
-were found, and it reports whether each dependency is at the version the
-toolbox was tested against. It prints the PsyRAT version you are running, which
-is the version to quote in a bug report. PsyRAT also checks for a newer release
+files are on the path, gives the version and the folder of the CmdStan in use,
+and reports the state of MatlabProcessManager and MatlabStan. It prints the
+PsyRAT version you are running, which is the version to quote in a bug report.
+PsyRAT also checks for a newer release
 the first time `psyrat_start` gets past its dependency check in a MATLAB
 session; later launches in the same session reuse that result and say so on
 the console. If PsyRAT finds a newer release, it raises a window you have to
 answer before you can go on, and it raises it on every launch while that
 result stands. The window reads "You are using an old version of PsyRAT.
 It is recommended that you update the toolbox. Would you like to do
-so now?" and offers Yes and No. If the toolbox is current but a dependency is
-older than the tested version, a different window asks whether to update the
-dependents instead ([Chapter 3](03_installation.md)).
+so now?" and offers Yes and No.
 
-![The startup banner and dependency check printed by psyrat_start.](images/console_banner.png)
+PsyRAT uses its own copies of MatlabStan and MatlabProcessManager and puts them
+first on the MATLAB path when it starts. If another copy still takes their place,
+for example one in the current folder, startup stops and names the bundled file
+that it expected ([Chapter 3](03_installation.md)).
 
-If the dependency check fails, PsyRAT does not open the home screen at all. It
-prints a warning that the dependencies were not found and opens a window
-offering Install Dependents or Exit, which is
-[Chapter 3](03_installation.md)'s territory. Come back once the banner reports
-that CmdStan was found.
+![The startup banner and dependency check printed by psyrat_start, shown as an illustration from 0.1.1-beta; your banner prints your installed version. Newer versions replace the third and fourth lines shown here with one line that gives the CmdStan version and its folder.](images/console_banner.png)
+
+If no CmdStan 2.40.0 is ready, PsyRAT does not open the home screen at all. It
+prints "PsyRAT could not select a ready CmdStan installation." and the reason.
+When it finds none, it also opens a window offering Install Dependents or Exit,
+which is [Chapter 3](03_installation.md)'s territory. Come back once the banner
+says that CmdStan was verified.
 
 The home screen asks "What would you like to do?" and offers three buttons:
 Process New Data, Import + Score ERP, and View Results. The first two labels
@@ -195,7 +198,6 @@ Working on event 1 of 1
 This may take a while depending on the amount of data
 
 Model is being run in cmdstan
-We have to compile the model first...
 compile: --- Translating Stan model to C++ code ---
 compile: bin/stanc  --o=...
 compile: --- Compiling C++ code ---
@@ -224,8 +226,8 @@ CmdStan, and the warning has no bearing on the fit. Some chains then print
 with an exception naming a location parameter that is not finite. In this run two
 of the four chains did so, several times each, and every one of those messages
 came before that chain's first iteration line (the one reading Iteration: 1 /
-10000, followed by (Warmup)): they are the sampler trying random starting
-values during initialization, not sampling going wrong. A rejection message
+10000, followed by (Warmup)): they are the sampler looking for its first step
+size, not sampling going wrong. A rejection message
 that appears after sampling has begun is the one to read, and even then a few
 in early warmup are adaptation finding its footing rather than a failure.
 
@@ -248,15 +250,17 @@ asking whether to rerun with more iterations. Clicking Rerun doubles warmup and
 sampling and starts over. Clicking Do Not Rerun saves the non-converged fit,
 which is occasionally useful for diagnosis and never useful as a result.
 
-> CAUTION. Every run ends with a dialog titled Estimation diagnostics. On a
-> clean run it opens beside the results window, repeats the two check lines
-> above, and does not block. When the fit failed the check, produced divergent
-> transitions, excluded a parameter from the check, or read its diagnostics
-> from a degraded summary, the dialog opens BEFORE the results window and the
-> toolbox WAITS for you to dismiss it. It is not always drawn in front of the
-> MATLAB desktop. If the cursor looks busy and nothing further happens, MATLAB
+> CAUTION. Every run of one measurement ends with a dialog titled Estimation
+> diagnostics. On a clean run it opens beside the results window, repeats the two
+> check lines above, and does not block. When the fit failed the check, produced
+> divergent transitions, excluded a parameter from the check, or read its
+> diagnostics from a degraded summary, the dialog opens BEFORE the results window
+> and the toolbox WAITS for you to dismiss it. It is not always drawn in front of
+> the MATLAB desktop. If the cursor looks busy and nothing further happens, MATLAB
 > is not hung: the dialog is sitting behind another window. Bring it forward
-> and click it. Until you do, the results window will not open.
+> and click OK. Closing the dialog instead cancels the viewing. The result file is
+> saved either way, and View Results on the home screen reopens it. Until you
+> click OK, the results window will not open.
 
 ## 2.8 Read the result
 
@@ -283,15 +287,15 @@ In both rows the Dependability column and the five trial-summary columns read
 `---`, while the counts stay numeric: 0 included and 40 excluded for each group.
 The trial cutoff (the smallest number of trials at which the dependability
 point estimate reaches the 0.8 in the Reliability Cutoff box) lies beyond
-every participant's error-trial count, so neither group retains anyone, and a
-coefficient averaged over zero retained participants would not mean anything.
+every participant's error-trial count, so neither group retains anyone, and there
+is no trial count of retained participants at which to evaluate the coefficient.
 
 The coefficient was still estimated. With nobody retained, PsyRAT evaluates it
-over the whole roster instead of a retained subset and keeps it in the saved
-summary as a full-sample reference value rather than a retained-sample
-estimate; the window does not print it, and neither does its Save Table export
-(`psyrat_report` reports the reference in its retention note,
-[Chapter 14](14_scripting.md)). For GroupA that value is .72, with a 95% credible interval of
+at the mean trial count of all participants instead. The value is kept as a
+reference in the summary that `psyrat_relsummary` returns, not in the `.psyrat`
+file. The window does not print it, and neither does its Save Table export
+(`psyrat_report` only names the reference in its retention note,
+[Chapter 14](14_scripting.md)). For GroupA that value is .71, with a 95% credible interval of
 [.56, .83]. Read it this way. Of the variance in GroupA's mean
 incongruent-error scores, computed at the average number of
 error trials its participants actually have, roughly that proportion reflects
@@ -315,9 +319,9 @@ threshold that chapter argues for, the cutoffs land inside the data.
 
 Selecting Save Table opens a dialog headed "Where would you like to save table?"
 offering Excel and comma-separated formats. The saved file carries a header block
-above the table with the toolbox version, the dataset name, the cutoff to four
+above the table with the toolbox version, the dataset name, the measure, the cutoff to four
 decimal places, and the run's provenance (seed, estimation engine, the
-convergence check and its readiness line). Keep it. [Chapter 17](17_reporting.md) says which of those lines belong
+convergence check with its two extreme values and its readiness line). Keep it. [Chapter 17](17_reporting.md) says which of those lines belong
 in a manuscript.
 
 Back on View Results Setup, selecting Close PsyRAT Outputs closes the figures
@@ -351,7 +355,7 @@ of this properly, with the formulas.
 
 [Chapter 10](10_tutorial-single-session.md) reruns this analysis carefully, with
 the incongruent-correct event added, and interprets what comes out. After that,
-[Chapter 11](11_tutorial-test-retest.md) covers test-retest,
+[Chapter 11](11_tutorial-test-retest.md) teaches the test-retest workflow with a historical example,
 [Chapter 12](12_tutorial-difference-scores.md) covers difference scores, and
 [Chapter 13](13_tutorial-splits.md) covers reliability from data splits. If you
 would rather have the theory before the practice, read

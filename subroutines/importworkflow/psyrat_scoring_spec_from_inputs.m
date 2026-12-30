@@ -44,13 +44,16 @@ pol = lower(strtrim(localGet(in,'polarity','positive')));
 params = struct();
 switch method
     case 'local_peak_amplitude'
-        n = round(str2double(localGet(in,'neighborhood','')));
-        %COMPLEX-LITERAL GUARD. ~isreal LEADS because round() acts on BOTH
-        %parts of a complex (so it stays complex), isfinite is TRUE for one,
-        %and n < 1 reads the real part alone. Complex text therefore falls back
-        %to the conventional default, exactly as 'abc' already does.
-        if ~isreal(n) || ~isfinite(n) || n < 1
-            n = 3;   % conventional default neighborhood
+        %blank keeps the conventional default; anything else must be valid (G230)
+        n = localGet(in,'neighborhood','');
+        if isempty(strtrim(n)), n = '3'; end
+        n = str2double(n);
+        %~isreal LEADS: isfinite is TRUE for a complex literal such as '7-4i',
+        %and n < 1 reads the real part alone.
+        if ~isreal(n) || ~isfinite(n) || n < 1 || mod(n,1) ~= 0
+            error('psyrat_scoring:localPeakParams', ...
+                ['Neighborhood samples must be a whole number of at least 1. ',...
+                'How to fix: enter such a number, or leave the field empty for 3.']);
         end
         params.neighborhood_samples = n;
     case 'centroid_latency'
@@ -60,12 +63,11 @@ switch method
         end
         params.weight_mode = wm;
     case 'fractional_area_latency'
-        af = str2double(localGet(in,'area_fraction',''));
-        %COMPLEX-LITERAL GUARD: isreal() leads the accept clause, so complex
-        %text leaves the field unset and takes the 0.5 default below, exactly
-        %as 'abc' already does.
-        if isreal(af) && isfinite(af)
-            params.area_fraction = af;
+        af = localGet(in,'area_fraction','');
+        if ~isempty(strtrim(af))
+            %text that is no number becomes NaN, which psyrat_scoring_spec_create
+            %refuses like any other value outside 0 to 1 (G230)
+            params.area_fraction = str2double(af);
         end
         % If left blank, psyrat_scoring_spec_create fills the 0.5 default.
 end

@@ -64,8 +64,8 @@ function [trlcutoff,diffscore] = psyrat_diffrel_trlcutoff(varargin)
 % (see psyrat_relsummary).
 %
 %Note on the search
-% Every posterior draw's coefficient is uni / (uni + errvar / n) with both
-% terms non-negative, which is monotonically increasing in n. Point estimates
+% Unless a draw has a negative error variance (above), its coefficient is
+% uni / (uni + errvar / n) with both terms non-negative, which is monotonically increasing in n. Point estimates
 % and credible-interval limits inherit that monotonicity, so the first trial
 % count that reaches the threshold is the smallest one that does, and the
 % search can stop there. This mirrors how the per-event cutoffs are found in
@@ -115,6 +115,9 @@ else
     wp_cov = [];
 end
 
+ind = find(strcmpi('gaussian9',varargin),1);
+gaussian9 = ~isempty(ind) && varargin{ind+1};
+
 if length(meascutoff) ~= 1 || ~any(meascutoff == [1 2 3])
     %G58 alignment: this guard is the precedent the psyrat_relsummary parse
     %guards mirror, so it gains the same scalar length test (a vector slips
@@ -142,6 +145,11 @@ end
 trlcutoff = -1;
 diffscore = [];
 
+%one warning per search, not one per trial count (G239)
+adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws));
+adm_all = [];
+
 for ntrl = 1:ntrials
 
     %evaluate the difference score with BOTH measures at the same trial count.
@@ -153,8 +161,12 @@ for ntrl = 1:ntrials
         'er_var',er_var,...
         'wp_cov',wp_cov,...
         'obs',[ntrl ntrl],...
+        'gaussian9',gaussian9,...
         'est',est,...
         'CI',ciperc);
+    if isfield(ds,'admissibility')
+        adm_all = [adm_all, ds.admissibility]; %#ok<AGROW>
+    end
 
     %compare whichever part of the credible interval the user asked for
     switch meascutoff
@@ -174,6 +186,9 @@ for ntrl = 1:ntrials
     end
 
 end
+
+clear restoreWarning
+psyrat_admissibility_warn(adm_all,gaussian9);
 
 end
 

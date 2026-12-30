@@ -52,7 +52,13 @@ classdef TestConvPrefixCoverage < PsyRATTestBase
                         if strcmp(prefixes{p}, 'lp__')
                             continue;   % sampler quantity, never a model declaration
                         end
-                        if ~any(strncmp(declared, prefixes{p}, numel(prefixes{p})))
+                        if endsWith(prefixes{p}, '[')
+                            % 'cor_id[' reads the elements of cor_id alone.
+                            named = any(strcmp(declared, prefixes{p}(1:end-1)));
+                        else
+                            named = any(strncmp(declared, prefixes{p}, numel(prefixes{p})));
+                        end
+                        if ~named
                             dead{end+1} = prefixes{p}; %#ok<AGROW>
                         end
                     end
@@ -178,6 +184,90 @@ classdef TestConvPrefixCoverage < PsyRATTestBase
                 end
             end
         end
+        function testTheCorrelationsOfGammaAnalysisNineAreMonitored(testCase)
+            % The correlations between the four conditions enter the coefficient, so
+            % they are checked as well (G234). Their unit diagonals have no R-hat.
+            % The rule for constant rows has to excuse exactly those; otherwise no
+            % fit of this analysis could pass.
+            lists = localParseConvPrefix(testCase);
+            diagonal = [compose('cor_id[%d,%d]', [1:4; 1:4]'); ...
+                compose('cor_trl[%d,%d]', [1:4; 1:4]')]';
+            pairs = [compose('cor_id[%d,%d]', nchoosek(1:4,2)); ...
+                compose('cor_trl[%d,%d]', nchoosek(1:4,2))]';
+            for design = {34, 52; 'ic_gamma_dodiff', 'ic_gamma_ls_dodiff'}
+                prefixes = lists(design{1});
+                for label = pairs
+                    testCase.verifyTrue(any(cellfun(@(p) strncmp(label{1}, p, ...
+                        numel(p)), prefixes)), [design{2} ': ' label{1}]);
+                end
+                % The 8-by-8 matrix also holds the correlation of a participant's
+                % mean and dispersion in each condition. It enters the coefficient
+                % under the log-nu scale (34) and not under location-scale (52).
+                testCase.verifyEqual(any(cellfun(@(p) strncmp('cor_id_full[1,5]', p, ...
+                    numel(p)), prefixes)), design{1} == 34, design{2});
+                full = [compose('cor_id_full[%d,%d]', [1:8; 1:8]')', {'cor_id_full[1,5]'}];
+                constant = psyrat_constant_contract( ...
+                    localReadGolden(testCase, design{2}), struct(), [diagonal pairs full]);
+                testCase.verifyEqual(sort(constant.names), sort([diagonal full(1:8)]), design{2});
+            end
+        end
+
+        function testEverySampledCellCoordinateIsMonitored(testCase)
+            % Analyses 10, 15, 16 and 18 under the Gamma family sample cell coordinates, and b
+            % is a fresh draw made from them afterwards. A chain that has not mixed can
+            % therefore show only in the coordinates. Every name of the parameters block has to
+            % be matched by the list of its code, and so do the sums that b is drawn from, the
+            % log density, and the quantities from which the results are computed. Codes 63 and
+            % 64 read cor_p under its other name, cor_id[1,2].
+            lists = localParseConvPrefix(testCase); goldens = localGoldenMap();
+            results = {'b','sd_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to', ...
+                'cor_p','cor_t','cor_o','cor_pt','cor_po','cor_ot'};
+            for code = [33 39 51 63 64 118]
+                prefixes = lists(code);
+                for golden = goldens(code)
+                    file = fullfile(testCase.projectRoot(),'tests','golden','stan',[golden{1} '.stan']);
+                    block = regexp(fileread(file),'\nparameters \{\n(.*?)\n\}\n','tokens','once');
+                    testCase.assertNotEmpty(block, golden{1});
+                    sampled = regexp(block{1},'^\s*\w+(?:<[^>]*>)?(?:\[[^\]]*\])?\s+(\w+)\s*;','tokens','lineanchors');
+                    sampled = [sampled{:}];
+                    testCase.assertEqual(numel(sampled), nnz(~cellfun(@isempty, ...
+                        regexp(strsplit(block{1},newline),'^\s*[a-z]','once'))), golden{1});
+                    testCase.verifyTrue(all(ismember({'w_pop','u_po1','u_po2','w_trl','w_tid','w_to', ...
+                        'L_id','L_trl','L_occ','L_tid','L_oid','L_to'},sampled)), golden{1});
+                    testCase.verifyTrue(all(ismember(results,localDeclaredNames(testCase,golden{1}))), golden{1});
+                    names = [sampled, results, {'lp__','level_total','cor_id'}];
+                    if any(code == [63 64]), names = setdiff(names,{'cor_p'}); end
+                    for name = names
+                        testCase.verifyTrue(any(cellfun(@(p) strncmp(name{1},p,numel(p)),prefixes)), ...
+                            sprintf('Code %d does not read %s of %s.',code,name{1},golden{1}));
+                    end
+                end
+            end
+        end
+        function testListsOfAnalyses15And16ExemptOnlyTheFixedEntries(testCase)
+            lists=localParseConvPrefix(testCase); maps=localGoldenMap();
+            for code=[63 64]
+                prefixes=lists(code); golden=maps(code);
+                declared=localDeclaredNames(testCase,golden{1});
+                file=fullfile(testCase.projectRoot(),'tests','golden','stan',[golden{1} '.stan']);
+                names={'L_id[1,1]','L_id[1,2]','L_id[2,1]','L_trl[1,1]', ...
+                    'u_po1[1,1]','w_disp[1,1]','w_pop[1]','w_to[1,1]'};
+                contract=psyrat_constant_contract(fileread(file),struct('NSUB',8),names);
+                %A sampled value that happens to be constant receives no exemption.
+                testCase.verifyEqual(sort(contract.names),sort(names([1 2 4])));
+                %Every monitored prefix must match something the program saves: a
+                %prefix that matches nothing would mean a coordinate the list was
+                %written for is no longer checked.
+                for k=1:numel(prefixes)
+                    if strcmp(prefixes{k},'lp__'), continue; end
+                    testCase.verifyTrue(any(strncmp(declared,prefixes{k},numel(prefixes{k}))), ...
+                        sprintf('Monitor prefix %s of code %d matches no saved name.',prefixes{k},code));
+                end
+                %Among the saved names, only declared Cholesky factors begin with L_.
+                testCase.verifyEqual(sort(declared(strncmp(declared,'L_',2))), ...
+                    {'L_id','L_occ','L_oid','L_tid','L_to','L_trl'});
+            end
+        end
     end
 end
 
@@ -273,8 +363,7 @@ pairs = { ...
     51, {'ic_gamma_ls_diff_trt'}; ...                      % analysis 10 (gamma, LS)
     ...% The four-event DIFFERENCE-OF-DIFFERENCES location-scale design (same
     ...% ruling), which completes the static family. Code 34 names 'b_nu', which
-    ...% prefixes nothing in this golden. Like 34 it excludes the cross-cell
-    ...% correlation matrices, whose constant unit diagonals have no R-hat, so the
+    ...% prefixes nothing in this golden, so the
     ...% list is 34's with b_nu -> b_sigma. There is no delegation twin: analysis 9
     ...% is selected by diffest==3 && sserrvar==1 and has neither a subject-level
     ...% nor a concurrent variant.
@@ -338,7 +427,17 @@ pairs = { ...
     ...% records WHICH design was fit, and reusing 59/60 would erase the
     ...% family from the convergence record.
     61, {'dynrel_dodiff_sserr_onefacet'}; ...                   % analysis 28 (Gaussian)
-    62, {'dynrel_dodiff_sserr_trt_onefacet'}};                  % analysis 29 (Gaussian)
+    62, {'dynrel_dodiff_sserr_trt_onefacet'}; ...                  % analysis 29 (Gaussian)
+    63, {'dynrel_gamma_ls_diff_trt_onefacet'}; ...                % analysis 15 (Gamma)
+    64, {'dynrel_gamma_ls_diff_sserr_trt_onefacet'}; ...           % analysis 16 (Gamma)
+    ...% The marginal fit of Gamma analysis 21 (participant-specific residual
+    ...% correlation, estimated after the fit on retained marginal draws). The
+    ...% program is analysis 19's stage-1 margins program byte for byte, so the
+    ...% list is 57's verbatim; the code is separate so that the convergence
+    ...% record says which design was fit.
+    117, {'gamma17_shared_shape'}; ...
+    118, {'gamma18_shared_shape'}; ...
+    65, {'dynrel_gamma_ls_diff_sserr_rescor_onefacet'}};           % analysis 21 (gamma, LS)
 
 m = containers.Map('KeyType', 'double', 'ValueType', 'any');
 for k = 1:size(pairs, 1)
@@ -579,14 +678,14 @@ body = tail(2:closeIdx-1);
 end
 
 function stmts = localTopLevelStatements(body)
-% Split on semicolons that sit outside any nested braces (loops in transformed
-% parameters / generated quantities), so only declarations survive intact.
+% End top-level statements at semicolons OR completed nested blocks. Without
+% the latter, a declaration immediately following a loop is swallowed by it.
 stmts = {};
 if isempty(body)
     return;
 end
 depth = cumsum((body == '{') - (body == '}'));
-cuts = find(body == ';' & depth == 0);
+cuts = find((body == ';' | body == '}') & depth == 0);
 prev = 1;
 for k = 1:numel(cuts)
     stmts{end+1} = strtrim(body(prev:cuts(k)-1)); %#ok<AGROW>

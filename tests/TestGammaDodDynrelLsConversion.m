@@ -23,9 +23,9 @@ classdef TestGammaDodDynrelLsConversion < matlab.unittest.TestCase
     %    channel structure this design does not have).
     %  - THE NONCONCURRENT BOUNDARY IS STRUCTURAL: the component assembler
     %    hard-rejects any residual-coupling vocabulary on its signature, and
-    %    its pooled residual cross terms are BIT-identical to the
-    %    mean-surface-only cross terms (cov_e_obs = 0), with a positive
-    %    control proving that assertion could fail.
+    %    its error covariances are literal zeros (owner ruling, 2026-11-09).
+    %    The positive control is the converter's log-link term for the same
+    %    inputs, which the assembler leaves out and which is not zero.
     %
     % Tolerance grammar (repo convention): AbsTol 1e-12 for same-arithmetic
     % routes evaluated in a different order; RelTol 1e-9 (with a 1e-12
@@ -179,37 +179,49 @@ classdef TestGammaDodDynrelLsConversion < matlab.unittest.TestCase
                 'AbsTol', 1e-12, 'Scaled residual contrast must match.');
         end
 
-        function testZeroResidualCovarianceBitIdentity(testCase)
-            %Reference check 4, as structure. The assembled residual channel's
-            %off-diagonals must be BIT-identical (AbsTol 0) to the
-            %mean-surface-only cross terms: bit-identity is the correct
-            %expectation because the assembler reaches them through the same
-            %concurrent helper with cov_e_obs wired to literal zero, and this
-            %test pins that wiring. The positive control shows a nonzero
-            %coupling WOULD move the value, so the bit-identity assertion can
-            %fail.
+        function testErrorCovariancesAreExactlyZero(testCase)
+            %Events that were not measured together have no error covariance,
+            %so the error matrix is exactly diagonal in both designs. The
+            %converters still compute the term that the log link adds. It is
+            %not zero in either fixture, so these checks can fail.
             fx = localOnefacetFixture(50);
             mats = psyrat_gamma_dod_components_ls('facet', 'trial', ...
                 'alpha', fx.alpha, 'log_sigma', fx.log_sigma, ...
                 'sd_p', fx.sd_p, 'cor_p', fx.cor_p, ...
                 'sd_trl', fx.sd_trl, 'cor_trl', fx.cor_trl);
+            f2 = localTwofacetFixture(50);
+            mats2 = psyrat_gamma_dod_components_ls('facet', 'trial_occasion', ...
+                'alpha', f2.alpha, 'log_sigma', f2.log_sigma, ...
+                'sd_p', f2.sd_p, 'cor_p', f2.cor_p, ...
+                'sd_trl', f2.sd_trl, 'cor_trl', f2.cor_trl, ...
+                'sd_occ', f2.sd_occ, 'cor_occ', f2.cor_occ, ...
+                'sd_tid', f2.sd_tid, 'cor_tid', f2.cor_tid, ...
+                'sd_oid', f2.sd_oid, 'cor_oid', f2.cor_oid, ...
+                'sd_to', f2.sd_to, 'cor_to', f2.cor_to);
             for a = 1:3
                 for b = (a+1):4
-                    cv0 = psyrat_gamma_crosscov_rescor( ...
+                    pair = sprintf('events %d and %d', a, b);
+                    testCase.verifyEqual(mats.pi_e(:,a,b), zeros(50,1), pair);
+                    testCase.verifyEqual(mats.pi_e(:,b,a), zeros(50,1), pair);
+                    testCase.verifyEqual(mats2.pio_e(:,a,b), zeros(50,1), pair);
+                    testCase.verifyEqual(mats2.pio_e(:,b,a), zeros(50,1), pair);
+
+                    cv = psyrat_gamma_crosscov_rescor( ...
                         fx.alpha(:,a), fx.sd_p(:,a), fx.sd_trl(:,a), ...
                         fx.alpha(:,b), fx.sd_p(:,b), fx.sd_trl(:,b), ...
                         fx.cor_p(:,a,b), fx.cor_trl(:,a,b), 0);
-                    testCase.verifyEqual(mats.pi_e(:,a,b), cv0.cov_pi_e_obs, ...
-                        'AbsTol', 0, sprintf(['Residual channel (%d,%d) must ', ...
-                        'be bit-identical to the zero-coupling cross term.'], a, b));
-                    %positive control: a coupled call differs, so the
-                    %bit-identity above is falsifiable
-                    cv1 = psyrat_gamma_crosscov_rescor( ...
-                        fx.alpha(:,a), fx.sd_p(:,a), fx.sd_trl(:,a), ...
-                        fx.alpha(:,b), fx.sd_p(:,b), fx.sd_trl(:,b), ...
-                        fx.cor_p(:,a,b), fx.cor_trl(:,a,b), 0.37);
-                    testCase.verifyTrue(any(mats.pi_e(:,a,b) ~= cv1.cov_pi_e_obs), ...
-                        'The positive control must differ, or the identity is vacuous.');
+                    testCase.verifyTrue(all(cv.cov_pi_e_obs ~= 0), pair);
+                    cv = psyrat_gamma_crosscov_trt_rescor( ...
+                        f2.alpha(:,a), f2.sd_p(:,a), f2.sd_occ(:,a), f2.sd_trl(:,a), ...
+                        f2.sd_oid(:,a), f2.sd_tid(:,a), f2.sd_to(:,a), ...
+                        f2.alpha(:,b), f2.sd_p(:,b), f2.sd_occ(:,b), f2.sd_trl(:,b), ...
+                        f2.sd_oid(:,b), f2.sd_tid(:,b), f2.sd_to(:,b), ...
+                        f2.cor_p(:,a,b), f2.cor_occ(:,a,b), f2.cor_trl(:,a,b), ...
+                        f2.cor_oid(:,a,b), f2.cor_tid(:,a,b), f2.cor_to(:,a,b), 0);
+                    testCase.verifyTrue(all(cv.cov_res_e_obs ~= 0), pair);
+                    %the other covariances are kept, among them person x trial
+                    testCase.verifyEqual(mats2.pi(:,a,b), cv.cov_pt, pair);
+                    testCase.verifyTrue(all(cv.cov_pt ~= 0), pair);
                 end
             end
 
@@ -386,7 +398,9 @@ end
 % ---------------------------------------------------------------------------
 % Independent transcription of the reference's SUBTRACTION forms
 % (reliability.R:93-153). Deliberately not the toolbox's product-identity
-% forms: two algebraically identical routes evaluated differently.
+% forms: two algebraically identical routes evaluated differently. One term is
+% left out: the reference keeps the log-link part of the error covariance, which
+% PsyRAT sets to zero (ruling of 2026-11-09).
 % ---------------------------------------------------------------------------
 
 function ref = localRefOnefacet(fx)
@@ -410,8 +424,7 @@ for a = 1:3
         ci = fx.cor_trl(:,a,b) .* fx.sd_trl(:,a) .* fx.sd_trl(:,b);
         p = pref .* expm1(cp);
         i = pref .* expm1(ci);
-        total = pref .* expm1(cp + ci);
-        vals = {p, i, total - p - i};
+        vals = {p, i, zeros(nd,1)};   %no error covariance
         keys = {'p', 'i', 'pi_e'};
         for k = 1:3
             ref.(keys{k})(:,a,b) = vals{k};
@@ -456,9 +469,7 @@ for a = 1:3
         pi_ = comp(cp + ci + cpi) - p - i;
         po_ = comp(cp + co + cpo) - p - o;
         io_ = comp(ci + co + cio) - i - o;
-        total = comp(cp + ci + co + cpi + cpo + cio);
-        pio_mean = total - p - i - o - pi_ - po_ - io_;
-        vals = {p, i, o, pi_, po_, io_, pio_mean};
+        vals = {p, i, o, pi_, po_, io_, zeros(nd,1)};   %no error covariance
         keys = {'p', 'i', 'o', 'pi', 'po', 'io', 'pio_e'};
         for k = 1:7
             ref.(keys{k})(:,a,b) = vals{k};

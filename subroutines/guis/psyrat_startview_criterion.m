@@ -57,10 +57,6 @@ end
 if ~isfield(psyrat_prefs.view,'tablecriterion')
     psyrat_prefs.view.tablecriterion = 1;
 end
-if ~isfield(psyrat_prefs.view,'criterioncutoff')
-    psyrat_prefs.view.criterioncutoff = psyrat_criterion_defaultcut(psyrat_data);
-end
-
 analysis = 'sing';
 ind = find(strcmpi('analysis',varargin),1);
 if ~isempty(ind)
@@ -68,6 +64,32 @@ if ~isempty(ind)
 end
 if ~any(strcmp(analysis,{'sing','trt'}))
     analysis = 'sing';
+end
+
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel,analysis);
+cutoffLabel = 'Criterion Cutoff:';
+defaultCutoff = false;
+if ~isempty(meanNotice)
+    if ~isfield(psyrat_prefs.view,'criterioncutoff') || isempty(psyrat_prefs.view.criterioncutoff)
+        psyrat_prefs.view.criterioncutoff = 0;
+        cutoffLabel = 'Criterion Cutoff (default 0):';
+        defaultCutoff = true;
+    end
+    cutoff = psyrat_prefs.view.criterioncutoff;
+    cutoffText = '';
+    if isnumeric(cutoff) && isscalar(cutoff) && isreal(cutoff) && isfinite(cutoff)
+        cutoffText = sprintf('%.17g',cutoff);
+    end
+    muText = 'Average Score (mu): Withheld (no finite posterior mean)';
+    muTooltip = meanNotice;
+else
+    if ~isfield(psyrat_prefs.view,'criterioncutoff')
+        psyrat_prefs.view.criterioncutoff = psyrat_criterion_defaultcut(psyrat_data);
+    end
+    cutoffText = num2str(psyrat_prefs.view.criterioncutoff);
+    muText = sprintf('Average Score (mu): %0.4f',psyrat_criterion_mu_display(psyrat_data));
+    muTooltip = sprintf(['Average score (mu) across currently loaded data used by\n'...
+        'criterion dependability calculations.']);
 end
 
 if ~isfield(psyrat_prefs,'guis') || ~isfield(psyrat_prefs.guis,'fsize')
@@ -121,15 +143,16 @@ str = sprintf(['Criterion score to evaluate cut-score reliability formulas.\n'..
     'This is a score threshold on the measurement scale (not a reliability threshold).']);
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
-    'String','Criterion Cutoff:',...
+    'String',cutoffLabel,...
     'Tooltip',str,...
     'Position',[lcol row figwidth/3 25]);
 
 inputs.cutoff = uicontrol(psyrat_gui,...
     'Style','edit',...
     'fontsize',psyrat_prefs.guis.fsize,...
-    'String',num2str(psyrat_prefs.view.criterioncutoff),...
+    'String',cutoffText,...
     'Position',[rcol row+6 figwidth/4 25]);
+inputs.defaultCutoff = defaultCutoff;
 
 inputs.cut_error = uicontrol(psyrat_gui,'Style','text',...
     'fontsize',max(psyrat_prefs.guis.fsize-1,8),...
@@ -151,13 +174,10 @@ uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
 
 row = row - rowspace;
 
-muval = psyrat_criterion_mu_display(psyrat_data);
-str = sprintf(['Average score (mu) across currently loaded data used by\n'...
-    'criterion dependability calculations.']);
 uicontrol(psyrat_gui,'Style','text','fontsize',psyrat_prefs.guis.fsize,...
     'HorizontalAlignment','left',...
-    'String',sprintf('Average Score (mu): %0.4f',muval),...
-    'Tooltip',str,...
+    'String',muText,...
+    'Tooltip',muTooltip,...
     'Position',[lcol row figwidth-lcol 25]);
 
 if strcmp(analysis,'trt')
@@ -172,12 +192,15 @@ if strcmp(analysis,'trt')
         'Tooltip',str,...
         'Position',[lcol row figwidth/3 25]);
 
+    %Widened leftward (right edge on the Criterion Cutoff box, left edge clear of
+    %the label box) so "Equivalence + Stability" shows whole.
+    reltype_w = 260;
     inputs.reltype = uicontrol(psyrat_gui,...
         'Style','pop',...
         'fontsize',psyrat_prefs.guis.fsize,...
         'String',{'Equivalence' 'Stability' 'Equivalence + Stability'},...
         'Value',psyrat_prefs.view.reltype,...
-        'Position',[rcol row figwidth/4 25]);
+        'Position',[rcol+figwidth/4-reltype_w row reltype_w 25]);
 end
 
 row = row - (rowspace+6);
@@ -283,7 +306,8 @@ ind = find(strcmpi('inputs',varargin),1);
 inputs = varargin{ind+1};
 
 cutval = str2double(inputs.cutoff.String);
-if psyrat_criterion_cutcheck(cutval) ~= 0
+if psyrat_criterion_cutcheck(cutval) ~= 0 || (~isfinite(cutval) && ...
+        ~isempty(psyrat_gamma_trt_mean_notice(psyrat_data.rel,analysis)))
     if isfield(inputs,'cut_error') && ishandle(inputs.cut_error)
         inputs.cut_error.Visible = 'on';
     end
@@ -297,7 +321,12 @@ if isfield(inputs,'cut_error') && ishandle(inputs.cut_error)
     inputs.cut_error.Visible = 'off';
 end
 
-psyrat_prefs.view.criterioncutoff = cutval;
+if inputs.defaultCutoff && cutval == 0
+    % Let the renderer record the source of the displayed fixed default.
+    psyrat_prefs.view = rmfield(psyrat_prefs.view,'criterioncutoff');
+else
+    psyrat_prefs.view.criterioncutoff = cutval;
+end
 psyrat_prefs.view.plotcriterion = inputs.plotcriterion.Value;
 psyrat_prefs.view.tablecriterion = inputs.tablecriterion.Value;
 if isfield(inputs,'reltype') && ishghandle(inputs.reltype)

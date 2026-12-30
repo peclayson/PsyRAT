@@ -255,6 +255,23 @@ if ~isempty(varargin) && (isempty(psyrat_prefs) || isempty(psyrat_data))
     %Only non-empty selections are stored, so unspecified filters stay inactive
     %(local_has_proc_field requires the field to be present and non-empty).
     psyrat_data = struct('proc', struct());
+
+    %A list without its column would be skipped below, and every row analyzed.
+    %psyrat_run and the setup screen come in by the other path; psyrat_run makes
+    %its own check there, because a replay may leave a column out on purpose.
+    lists = {'whichgroups',whichgroups,'groupcol',groupcolname
+        'whichevents',whichevents,'eventcol',eventcolname
+        'whichtimes',whichtimes,'timecol',timecolname};
+    for ii = 1:size(lists,1)
+        if ~isempty(lists{ii,2}) && isempty(lists{ii,4})
+            error('psyrat_loadfile:whichWithoutColumn',... %Error code and associated error
+                ['Error: ''%s'' lists labels to process, but no column was\n',...
+                'named with ''%s''\n\n',...
+                'Name the column, or leave the list out to process every row\n',...
+                'See help psyrat_loadfile for more information\n'],lists{ii,[1 3]});
+        end
+    end
+
     if ~isempty(whichgroups)
         psyrat_data.proc.whichgroups = whichgroups;
     end
@@ -287,6 +304,20 @@ end
 colnames = dataraw.Properties.VariableNames;
 dataout = table;
 dataout.Properties.Description = filename;
+
+%a header is matched without regard to letter case, so two columns named, for
+%example, Meas and meas would both be read for the one role
+headers = {'participant ID',idcolname; 'measurement',meascolname; ...
+    'group',groupcolname; 'event',eventcolname; 'occasion',timecolname};
+for ii = 1:size(headers,1)
+    if sum(strcmpi(colnames,headers{ii,2})) > 1
+        error('varargin:ambiguousheader',... %Error code and associated error
+            ['Error: The %s header matches more than one column\n',...
+            'The header specified was ''%s''\n',...
+            'Column names have to differ in more than letter case\n',...
+            'See help psyrat_loadfile for more information\n'],headers{ii,:});
+    end
+end
 
 %ensure that the id column is present
 if ~sum(strcmpi(colnames,idcolname)) 
@@ -466,8 +497,8 @@ end
 %already completed.
 %
 %THIS MUST RUN BEFORE THE which* FILTERS BELOW, and the reason is measured,
-%not assumed. Those filters compare the column against the user's selection
-%with strcmpi, and strcmpi returns a scalar false for a datetime or
+%not assumed. The check that a requested label exists compares the column
+%with strcmp, and strcmp returns a scalar false for a datetime or
 %categorical column rather than matching element-wise. Placed after them, a
 %dated occasion column plus an occasion selection dies with a misleading
 %'times:occasionmismatch' instead of loading.
@@ -487,30 +518,22 @@ if ~isempty(groupcolname) && local_has_proc_field(psyrat_data,'whichgroups')
     for ii = 1:length(psyrat_data.proc.whichgroups)
         if iscell(psyrat_data.proc.whichgroups)
             if ~isnumeric(psyrat_data.proc.whichgroups{ii})
-                if ~any(strcmpi(dataout.group,psyrat_data.proc.whichgroups{ii}))
-                    error('groups:groupmismatch',... %Error code and associated error
-                        strcat('Error: Specified groups to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.group,psyrat_data.proc.whichgroups{ii}))
+                    local_nolabel('groups:groupmismatch','groups',psyrat_data.proc.whichgroups{ii});
                 end
             else
                 if ~any(find(dataout.group==psyrat_data.proc.whichgroups{ii}))
-                    error('groups:groupmismatch',... %Error code and associated error
-                        strcat('Error: Specified groups to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('groups:groupmismatch','groups',psyrat_data.proc.whichgroups{ii});
                 end
             end
         else
             if ~isnumeric(psyrat_data.proc.whichgroups(ii))
-                if ~any(strcmpi(dataout.group,psyrat_data.proc.whichgroups(ii)))
-                    error('groups:groupmismatch',... %Error code and associated error
-                        strcat('Error: Specified groups to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.group,psyrat_data.proc.whichgroups(ii)))
+                    local_nolabel('groups:groupmismatch','groups',psyrat_data.proc.whichgroups(ii));
                 end
             else
                 if ~any(find(dataout.group==psyrat_data.proc.whichgroups(ii)))
-                    error('groups:groupmismatch',... %Error code and associated error
-                        strcat('Error: Specified groups to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('groups:groupmismatch','groups',psyrat_data.proc.whichgroups(ii));
                 end
             end
             
@@ -571,30 +594,22 @@ if ~isempty(eventcolname) && local_has_proc_field(psyrat_data,'whichevents')
     for ii = 1:length(psyrat_data.proc.whichevents)
         if iscell(psyrat_data.proc.whichevents)
             if ~isnumeric(psyrat_data.proc.whichevents{ii})
-                if ~any(strcmpi(dataout.event,psyrat_data.proc.whichevents{ii}))
-                    error('events:eventmismatch',... %Error code and associated error
-                        strcat('Error: Specified events to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.event,psyrat_data.proc.whichevents{ii}))
+                    local_nolabel('events:eventmismatch','events',psyrat_data.proc.whichevents{ii});
                 end
             else
                 if ~any(find(dataout.event==psyrat_data.proc.whichevents{ii}))
-                    error('events:eventmismatch',... %Error code and associated error
-                        strcat('Error: Specified events to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('events:eventmismatch','events',psyrat_data.proc.whichevents{ii});
                 end
             end
         else
             if ~isnumeric(psyrat_data.proc.whichevents(ii))
-                if ~any(strcmpi(dataout.event,psyrat_data.proc.whichevents(ii)))
-                    error('events:eventmismatch',... %Error code and associated error
-                        strcat('Error: Specified events to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.event,psyrat_data.proc.whichevents(ii)))
+                    local_nolabel('events:eventmismatch','events',psyrat_data.proc.whichevents(ii));
                 end
             else
                 if ~any(find(dataout.event==psyrat_data.proc.whichevents(ii)))
-                    error('events:eventmismatch',... %Error code and associated error
-                        strcat('Error: Specified events to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('events:eventmismatch','events',psyrat_data.proc.whichevents(ii));
                 end
             end
         end
@@ -657,30 +672,22 @@ if ~isempty(timecolname) && local_has_proc_field(psyrat_data,'whichtimes')
     for ii = 1:length(psyrat_data.proc.whichtimes)
         if iscell(psyrat_data.proc.whichtimes)
             if ~isnumeric(psyrat_data.proc.whichtimes{ii})
-                if ~any(strcmpi(dataout.time,psyrat_data.proc.whichtimes{ii}))
-                    error('times:occasionmismatch',... %Error code and associated error
-                        strcat('Error: Specified occasions to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.time,psyrat_data.proc.whichtimes{ii}))
+                    local_nolabel('times:occasionmismatch','occasions',psyrat_data.proc.whichtimes{ii});
                 end
             else
                 if ~any(find(dataout.time==psyrat_data.proc.whichtimes{ii}))
-                    error('times:occasionmismatch',... %Error code and associated error
-                        strcat('Error: Specified occasions to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('times:occasionmismatch','occasions',psyrat_data.proc.whichtimes{ii});
                 end
             end
         else
             if ~isnumeric(psyrat_data.proc.whichtimes(ii))
-                if ~any(strcmpi(dataout.time,psyrat_data.proc.whichtimes(ii)))
-                    error('times:occasionmismatch',... %Error code and associated error
-                        strcat('Error: Specified occasions to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                if ~any(strcmp(dataout.time,psyrat_data.proc.whichtimes(ii)))
+                    local_nolabel('times:occasionmismatch','occasions',psyrat_data.proc.whichtimes(ii));
                 end
             else
                 if ~any(find(dataout.time==psyrat_data.proc.whichtimes(ii)))
-                    error('times:occasionmismatch',... %Error code and associated error
-                        strcat('Error: Specified occasions to process do not exist in data\n',...
-                        'See help psyrat_loadfile for more information\n'));
+                    local_nolabel('times:occasionmismatch','occasions',psyrat_data.proc.whichtimes(ii));
                 end
             end
         end
@@ -739,17 +746,24 @@ if ~isempty(timecolname) && local_has_proc_field(psyrat_data,'whichtimes')
 
 end
 
+%ids may start again in every group, so a participant is an id within a group
+if isempty(groupcolname)
+    person = {'id'};
+else
+    person = {'group','id'};
+end
+
 %verify that each participant has at least one measurement per event type
 %(this works because it's already been verified that there are no empty
 %cells)
 if ~isempty(eventcolname)
     datacheck = varfun(@mean,dataout,'InputVariables','meas',...
-       'GroupingVariables',{'id','event'});
+       'GroupingVariables',[person {'event'}]);
     eventcount = varfun(@numel,datacheck,'InputVariables','event',...
-        'GroupingVariables','id');
+        'GroupingVariables',person);
     if length(unique(eventcount.GroupCount)) > 1
         eventcount.GroupCount = [];
-        eventcount.Properties.VariableNames{2} = 'Number_of_Events';
+        eventcount.Properties.VariableNames{end} = 'Number_of_Events';
         display(eventcount);
         error('meas:mismatchedevents',... %Error code and associated error
         strcat('Error: Participants differ in the number of distinct events\n',...
@@ -766,29 +780,29 @@ end
 %cells)
 if ~isempty(timecolname) && ~isempty(eventcolname)
     datacheck = varfun(@mean,dataout,'InputVariables','meas',...
-       'GroupingVariables',{'id','event','time'});
+       'GroupingVariables',[person {'event','time'}]);
     timecount = varfun(@numel,datacheck,'InputVariables','time',...
-        'GroupingVariables','id');
+        'GroupingVariables',person);
     if length(unique(timecount.GroupCount)) > 1
         timecount.GroupCount = [];
-        timecount.Properties.VariableNames{2} = 'Number_of_Occasions';
+        timecount.Properties.VariableNames{end} = 'Event_by_Occasion_Cells';
         display(timecount);
         error('meas:mismatchedoccasions',... %Error code and associated error
         strcat('Error: Participants differ in the number of distinct occasion\n',...
         'cells (this check compares COUNTS per participant; it does not\n',...
         'verify that every occasion or event-by-occasion cell is present\n',...
         'for every participant)\n',...
-        'The ids and number of occasions found for each participant are printed',...
+        'The number of event-by-occasion cells of each participant is printed',...
         '\nabove to help in finding the problem\n'));
     end
 elseif ~isempty(timecolname) && isempty(eventcolname)
         datacheck = varfun(@mean,dataout,'InputVariables','meas',...
-       'GroupingVariables',{'id','time'});
+       'GroupingVariables',[person {'time'}]);
     timecount = varfun(@numel,datacheck,'InputVariables','time',...
-        'GroupingVariables','id');
+        'GroupingVariables',person);
     if length(unique(timecount.GroupCount)) > 1
         timecount.GroupCount = [];
-        timecount.Properties.VariableNames{2} = 'Number_of_Occasions';
+        timecount.Properties.VariableNames{end} = 'Number_of_Occasions';
         display(timecount);
         error('meas:mismatchedoccasions',... %Error code and associated error
         strcat('Error: Participants differ in the number of distinct occasion\n',...
@@ -846,6 +860,14 @@ end
 %into one level; that now raises labels:numericlabelcollision.
 dataout = psyrat_normalize_label_columns(dataout,true);
 
+end
+
+function local_nolabel(errid,what,label)
+%Stop because a label the user asked for does not occur in its column.
+error(errid,... %Error code and associated error
+    ['Error: Specified %s to process do not exist in data: ''%s''\n',...
+    'Labels are matched exactly, including letter case\n',...
+    'See help psyrat_loadfile for more information\n'],what,char(string(label)));
 end
 
 function tf = local_has_proc_field(psyrat_data,fieldname)

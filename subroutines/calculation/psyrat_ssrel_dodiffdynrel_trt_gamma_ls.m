@@ -50,6 +50,11 @@ function [ssrel,drawlevel] = psyrat_ssrel_dodiffdynrel_trt_gamma_ls(varargin)
 %ssrel carries TWO floor-disclosure columns rather than the twin's one --
 %n_floored for the trial counts and n_floored_occ for the occasion counts --
 %because this design floors both facets and they are not interchangeable.
+% For reporting, gd_mean_status and gd_mean_status_std apply separately to
+% the actual and standardized G/D means. Other withheld means are named in
+% moment_status. These point fields are NaN. Quantiles omit undefined draws
+% (*_n_excluded) but retain finite flagged values. The two invalid fractions
+% still use ALL draws. Draw-level verification outputs are unchanged.
 %
 %See also PSYRAT_SSREL_DODIFFDYNREL_GAMMA_LS, PSYRAT_DOD_COMPOSITE,
 %PSYRAT_GAMMA_DOD_COMPONENTS_LS, PSYRAT_DIFFREL_TRT.
@@ -137,12 +142,14 @@ if size(b_dim,2) ~= 4 || size(b_dim,3) ~= kdim || ...
 end
 for counts = {{nprime,'nprime'},{nprime_o,'nprime_o'}}
     cn = counts{1}{1};
-    if numel(cn) ~= 4 || any(cn <= 0) || any(isnan(cn))
+    if ~isnumeric(cn) || ~isreal(cn) || numel(cn) ~= 4 || ...
+            any(cn(:) <= 0) || any(~isfinite(cn(:)))
         error(['varargin:' counts{1}{2}],... %Error code and associated error
             'WARNING: %s must be four positive per-cell counts.\n',counts{1}{2});
     end
 end
 nprime = nprime(:)'; nprime_o = nprime_o(:)';
+[holdStd,statusStd] = psyrat_gamma29_means(nprime,nprime_o,cvec);
 
 nsub = height(idtable);
 for q = 1:4
@@ -224,21 +231,20 @@ for c = 1:nsub
     no_act = [idtable.occs1(c) idtable.occs2(c) idtable.occs3(c) idtable.occs4(c)];
     n_floored_occ = nnz(no_act == 0);
     no_act(no_act == 0) = 1;
+    % Eligibility follows the counts actually used in the calculation.
+    % Keep any empty-cell substitutions visible separately.
+    [holdAct,statusAct] = psyrat_gamma29_means(ni_act,no_act,cvec);
 
     dA = local_design(mats,cvec,ni_act,no_act);
     dS = local_design(mats,cvec,nprime,nprime_o);
     singles = local_singles(mats,cvec);
 
-    %the person expected score marginalizes over every non-person facet
-    v_other = sd_trl.^2 + sd_occ.^2 + sd_tid.^2 + sd_oid.^2 + sd_to.^2;
-    sig_own = exp(lsig_own);
-    E_own = exp(mu_own + 0.5 .* v_other);
-    nu_own = 2 .* (E_own ./ sig_own).^2;
-    expected_dod_pop = mats.expected * cvec(:);
-    expected_dod_own = E_own * cvec(:);
-    res_var_dod = sum(sig_own.^2, 2);
-
     if wantdraw
+        % The person expected score marginalizes over every non-person facet.
+        v_other = sd_trl.^2 + sd_occ.^2 + sd_tid.^2 + sd_oid.^2 + sd_to.^2;
+        sig_own = exp(lsig_own);
+        E_own = exp(mu_own + 0.5 .* v_other);
+        nu_own = 2 .* (E_own ./ sig_own).^2;
         for dn = {'ces','ce','cs'}
             drawlevel.(sprintf('u_%s',dn{1}))(:,c) = dA.(dn{1}).u;
             drawlevel.(sprintf('G_%s',dn{1}))(:,c) = dA.(dn{1}).G;
@@ -260,29 +266,37 @@ for c = 1:nsub
 
     dn = local_reltype_name(reltype);
     row = idtable(c,:);
-    row = local_summarize(row,'gen',dA.(dn).G,ciedge);
-    row = local_summarize(row,'dep',dA.(dn).D,ciedge);
-    row = local_summarize(row,'iccg',singles.(dn).iccg,ciedge);
-    row = local_summarize(row,'iccd',singles.(dn).iccd,ciedge);
-    row = local_summarize(row,'sem_gen',local_sem(dA.(dn).rel),ciedge);
-    row = local_summarize(row,'sem_dep',local_sem(dA.(dn).abs_),ciedge);
-    row = local_summarize(row,'gen',dS.(dn).G,ciedge,'_std');
-    row = local_summarize(row,'dep',dS.(dn).D,ciedge,'_std');
-    row = local_summarize(row,'sem_gen',local_sem(dS.(dn).rel),ciedge,'_std');
-    row = local_summarize(row,'sem_dep',local_sem(dS.(dn).abs_),ciedge,'_std');
-    row.uni_pt = mean(dA.(dn).u,'omitnan');
-    row.uni_pt_std = mean(dS.(dn).u,'omitnan');
-    row.relerr_pt = mean(dA.(dn).rel,'omitnan');
-    row.abserr_pt = mean(dA.(dn).abs_,'omitnan');
-    row.relerr_pt_std = mean(dS.(dn).rel,'omitnan');
-    row.abserr_pt_std = mean(dS.(dn).abs_,'omitnan');
-    row.expected_dod_pop_pt = mean(expected_dod_pop,'omitnan');
-    row.expected_dod_person_pt = mean(expected_dod_own,'omitnan');
-    row.residual_var_dod_person_pt = mean(res_var_dod,'omitnan');
+    row = local_summarize(row,'gen',dA.(dn).G,ciedge,holdAct);
+    row = local_summarize(row,'dep',dA.(dn).D,ciedge,holdAct);
+    row = local_summarize(row,'iccg',singles.(dn).iccg,ciedge,false);
+    row = local_summarize(row,'iccd',singles.(dn).iccd,ciedge,false);
+    row = local_summarize(row,'sem_gen',local_sem(dA.(dn).rel),ciedge,true);
+    row = local_summarize(row,'sem_dep',local_sem(dA.(dn).abs_),ciedge,true);
+    row = local_summarize(row,'gen',dS.(dn).G,ciedge,holdStd,'_std');
+    row = local_summarize(row,'dep',dS.(dn).D,ciedge,holdStd,'_std');
+    row = local_summarize(row,'sem_gen',local_sem(dS.(dn).rel),ciedge,true,'_std');
+    row = local_summarize(row,'sem_dep',local_sem(dS.(dn).abs_),ciedge,true,'_std');
+    % Even at common counts the reviewed priors do not give finite means
+    % for these response-scale quantities. Retain numeric slots for scripts.
+    row.uni_pt = NaN;
+    row.uni_pt_std = NaN;
+    row.relerr_pt = NaN;
+    row.abserr_pt = NaN;
+    row.relerr_pt_std = NaN;
+    row.abserr_pt_std = NaN;
+    row.expected_dod_pop_pt = NaN;
+    row.expected_dod_person_pt = NaN;
+    row.residual_var_dod_person_pt = NaN;
     for q = 1:4
-        row.(sprintf('nu%d_pt',q)) = mean(nu_own(:,q),'omitnan');
-        row.(sprintf('ressd%d_pt',q)) = mean(sig_own(:,q),'omitnan');
+        row.(sprintf('nu%d_pt',q)) = NaN;
+        row.(sprintf('ressd%d_pt',q)) = NaN;
+        row.(sprintf('trls%d_std',q)) = nprime(q);
+        row.(sprintf('occs%d_std',q)) = nprime_o(q);
     end
+    row.gd_mean_status = statusAct;
+    row.gd_mean_status_std = statusStd;
+    row.moment_status = "Means withheld (no finite expectation) for both SEMs, universe and error components, both expected contrasts, personal residual variance, residual SDs and nu.";
+    row.n_draws = ndraws;
     row.invalid_frac = mean(dA.invalid);
     row.invalid_frac_std = mean(dS.invalid);
     row.n_floored = n_floored;
@@ -383,10 +397,15 @@ ok = isfinite(v) & v >= 0;
 s(ok) = sqrt(v(ok));
 end
 
-function row = local_summarize(row,stem,draws,ciedge,suffix)
-if nargin < 5, suffix = ''; end
+function row = local_summarize(row,stem,draws,ciedge,withhold,suffix)
+if nargin < 6, suffix = ''; end
 q = quantile(draws,[ciedge 1-ciedge]);
-row.(sprintf('%s_pt%s',stem,suffix)) = mean(draws,'omitnan');
+pt = NaN;
+if ~withhold
+    pt = mean(draws,'omitnan');
+end
+row.(sprintf('%s_pt%s',stem,suffix)) = pt;
 row.(sprintf('%s_ll%s',stem,suffix)) = q(1);
 row.(sprintf('%s_ul%s',stem,suffix)) = q(2);
+row.(sprintf('%s_n_excluded%s',stem,suffix)) = nnz(isnan(draws));
 end

@@ -148,6 +148,7 @@ classdef TestGammaDiffSserrRecovery < PsyRATTestBase
             end
             localCaptureStage('static8_lognu_diff_sserr', rel, truth, dataTbl, outDir, ...
                 captureMeta, 'postfit');
+            psyrat_assume_converged(testCase, rel, 'gamma diff sserr');
 
             testCase.verifyEqual(rel.analysis, 'ic_diff_sserrvar');
             testCase.verifyEqual(rel.family, 'gamma');

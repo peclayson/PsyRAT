@@ -2,7 +2,7 @@
 
 PsyRAT reads one kind of file, and everything downstream depends on getting it
 right. Keep this chapter open while you export from EEGLAB, ERPLAB, or your own
-scripts. It is the reference the tutorials in Part IV assume you have read.
+scripts. It is the reference the tutorials (Chapters 10 to 13) assume you have read.
 
 ## 6.1 Long format: one row per single-trial score
 
@@ -40,15 +40,34 @@ participant and condition, though, row order matters. PsyRAT numbers each
 participant's trials in the order the rows appear, and that number is the
 trial level shared across participants in the trial main effect (a
 participant's third row within a condition is that condition's trial 3 for
-everyone). The concurrent difference designs pair trials the same way, the
-k-th trial of one event with the k-th trial of the other. Keep every
-participant's rows in the order the trials occurred, and do not shuffle rows
-within a participant.
+everyone). With an occasion column, the numbers start again at 1 in every
+occasion. Keep every participant's rows in the order the trials occurred, and
+do not shuffle rows within a participant.
+
+Difference-score designs also use that number to pair trials: the first trial of
+one event goes with the first trial of the other, the second with the second,
+and so on, whether or not the events were measured together. For events from
+different trials, such as error and correct trials, this pairing is arbitrary.
+PsyRAT still uses it to estimate the covariance between the two events' trial
+effects, which enters the dependability of the difference score. In test-retest
+designs the pairs also set the covariance of the person-by-trial effects, which
+enters generalizability too. Sorting the rows differently can therefore change
+these covariances and the coefficients.
 
 Trial counts do not have to match. Participants routinely differ in how many
 artifact-free error trials they contribute, and the trial-count projection in
 the D-study exists precisely because they do. What must match across
 participants is the number of distinct facet levels, which Section 6.5 covers.
+
+There is one exception. When you estimate the residual covariance between two
+events, each participant who has trials of both needs the same number of each, and
+with an occasion column the same number within every occasion. The file holds no
+trial number, so PsyRAT cannot tell which trial was lost: after one missing
+trial, every later pair would join two different trials and the covariance would
+shrink without a sign. PsyRAT refuses such data and names a participant. If you
+reject a trial of one event, remove the trial of the other event that belongs to
+it. Equal counts do not show that the pairs are intact. If a trial is lost for
+one event only, remove both rows of that pair, even when the counts are equal.
 
 Do not average before loading. A file of participant means carries no
 within-person replicates, so the residual variance the model needs is not
@@ -73,6 +92,9 @@ Subject, ID, Participant, SubjID, or Subj. Measurement matches Measurement or
 Meas. Group ID matches Group. Event Type matches Event or Type. Occasion ID
 matches Time, Occasion, or Session. A header has to match one of those
 candidates exactly (apart from case), so `subj_id` and `ERN` match nothing.
+A header such as `Condition` is not matched either. With Event Type left on
+(none), PsyRAT analyzes all conditions as one, so check that popup before you
+click Analyze.
 
 If no header matches Measurement, PsyRAT falls back to the LAST numeric column
 that no other role has already claimed. In a long-format export the score is the
@@ -156,10 +178,12 @@ A dimension column must be numeric, and it must be constant within participant.
 One value per person, repeated down that person's rows, is what the format
 expects (a questionnaire total or a symptom score, for example). Fill the value
 on every row: a blank Dimension cell anywhere stops the run with the
-missing-cells message in Section 6.5. If a participant's rows disagree, the
+missing-cells message in Section 6.5, and so does an infinite value, with a
+message that names the participant. If a participant's rows disagree, the
 run stops and names the participant and the Dimension (as dim1 or dim2). A
 column with no between-participant variance cannot be standardized and is also
-refused.
+refused. When participant ids start again in every group, person 1 of one group
+and person 1 of another count as two people.
 
 Nothing else about the file changes. The dimension column sits alongside the
 usual `id`, `meas`, and facet columns, one more column in the same long-format
@@ -182,7 +206,10 @@ quoted from what the toolbox prints, trimmed to the identifying phrase.
 |---|---|
 | "Input data include missing cells, which CmdStan cannot process." (followed by each column with missing cells, how many, the first such row of the prepared table, and that row's id) | Remove or impute the affected rows so every row has an id, a measurement, and a value for every facet you selected. A value that cannot be read as a number, such as `NA`, text, or an empty cell, is imported as missing, so the message also catches non-numeric entries in the measurement column. |
 | "Participants differ in the number of distinct events" (with a printed table of ids and `Number_of_Events`) | Read the printed table, find the ids whose count differs from the rest, and either restore the missing condition or drop those participants. |
-| "Participants differ in the number of distinct occasion cells" (with a printed table of ids and `Number_of_Occasions`) | Same remedy, applied to the event-by-occasion grid (or, when no event column is selected, to occasions alone; the check runs either way). |
+| "Participants differ in the number of distinct occasion cells" (with a printed table of ids and `Event_by_Occasion_Cells`, or `Number_of_Occasions` without an event column) | Same remedy, applied to the event-by-occasion grid (or, when no event column is selected, to occasions alone; the check runs either way). |
+| "Every group needs data for every event that is analyzed. No rows: ..." | Leave out the group or the event that is named, or analyze the groups in separate runs. |
+| "The ... header matches more than one column" | Two columns differ only in letter case, such as `Meas` and `meas`. Rename one of them. |
+| "both events need the same number of trials" (with the participant and the two counts) | Remove the partner of every lost trial, or turn residual covariance off ([Section 6.1](#61-long-format-one-row-per-single-trial-score)). |
 | "The data in the measurement column is not numeric" (or, from the setup screen, "The following selected measurement columns are not numeric:") | Point Measurement at a numeric column. A text or date column selected by mistake is the usual cause. |
 | "Column 'group' is a logical (true/false) array, which cannot be used as a label column." | Convert the column to numeric codes, a categorical, or text before loading, for example with `double(t.group)` or `categorical(t.group)`. |
 | "has numeric values that convert to the SAME text label, so two or more distinct levels would be merged into one" | Supply that label column as text yourself, rounding or naming the levels the way you want them reported. |
@@ -191,16 +218,20 @@ quoted from what the toolbox prints, trimmed to the identifying phrase.
 | "Measurement column '...' contains N non-finite (Inf or -Inf) value(s)" | Remove or correct the infinite scores. Every score must be a finite number. |
 | "Column '...' has N label(s) containing a comma, a double quote, or a line break" | Rename those labels. The exported CSV tables would otherwise misplace every later column of such a row. |
 | "The occasion column 'time' has only one level" | An occasion column with one level routes the run to the two-facet test-retest design, whose occasion components cannot be identified from a single occasion. Set Occasion ID back to (none), or supply a second occasion. |
+| "every group and every event needs at least two occasions" (followed by the groups and events with only one) | Leave out that group or that event, add its data from a second occasion, or analyze one occasion with Occasion ID on (none). |
+| "Nobody has two occasions" (followed by the groups and events concerned) | Check that each participant has the same ID at every occasion. If so, leave out that group or that event, or analyze the data with Occasion ID on (none). |
 
 Three of those rows deserve more than a line.
 
 The two participant-count checks compare COUNTS, not membership, and the error
-text says so itself. A participant with four distinct events passes even if they
+text says so itself. The counts have to be the same in all groups. An id that
+occurs in two groups counts as two participants. A participant with four distinct events passes even if they
 are not the same four events everybody else has. That is a real limit, not a
 subtlety I am glossing: uniform counts are what the check can enforce cheaply on
 a long-format table.
 
-A genuinely incomplete design still runs. When both an
+An incomplete design can still run, as long as the participants have the same
+number of events and occasions and every group has data for every event. When both an
 event and an occasion column are selected, PsyRAT warns rather than blocking,
 reporting how many participant-by-event-by-occasion cells hold no observations
 and naming the first few. In a single-session design there is no such warning,
@@ -243,8 +274,8 @@ The file picker offers a combined All Readable Files filter covering `.xlsx`,
 `.xls`, `.csv`, `.dat`, `.txt`, and `.ods`, plus one filter per type. Underneath,
 the reader also accepts `.xlsb`, `.xlsm`, `.xltm`, and `.xltx`, so those open if
 you type the name or widen the filter to All Files. Anything else is refused with
-a message about unsupported file types. The extension must be lowercase: a file
-saved as `DATA.CSV` is refused, so rename it `DATA.csv` first.
+a message about unsupported file types. The extension may be in capitals, as in
+`DATA.CSV`.
 
 Delimited text does not need a declaration. PsyRAT first asks MATLAB to read the
 file on the strength of its extension, and if that succeeds but yields only one

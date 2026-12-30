@@ -60,15 +60,9 @@ function psyrat_start
 %  from the guis initiated by this script.
 %
 %Startup checks
-% The dependency and release checks (the versions of CmdStan, MatlabStan and
-%  MatlabProcessManager, the minimum CmdStan version, and the GitHub release
-%  check) run once per MATLAB session. A relaunch in the same session (the
-%  viewer Back buttons, a cancelled file dialog, a plain second psyrat_start)
-%  reuses their verdicts and says so on the console. To repeat them without
-%  restarting MATLAB, run psyrat_startgate_cache('clear') and then
-%  psyrat_start. They also rerun on their own, and say why, when the CmdStan,
-%  MatlabStan or MatlabProcessManager in use has changed (G91; see
-%  psyrat_startgate_cache).
+% Each launch checks CmdStan readiness. The launcher may reuse other
+%  dependency and release checks during a session. Run
+%  psyrat_startgate_cache('clear') followed by psyrat_start to repeat them.
 %
 %High-level matlab files contained in PsyRAT
 %
@@ -147,7 +141,12 @@ if exist('psyrat_startproc.m','file') ~= 2 || ...
         exist('psyrat_installdependents.m','file') ~= 2 || ...
         exist('psyrat_checkversionsofdeps.m','file') ~= 2 || ...
         exist('psyrat_locate_cmdstan.m','file') ~= 2 || ...
-        exist('psyrat_startgate_cache.m','file') ~= 2
+        exist('psyrat_locate_ready_cmdstan.m','file') ~= 2 || ...
+        exist('psyrat_cmdstan_external_build.m','file') ~= 2 || ...
+        exist('psyrat_migrate_cmdstan240.m','file') ~= 2 || ...
+        exist('psyrat_select_migrated_cmdstan240.m','file') ~= 2 || ...
+        exist('psyrat_startgate_cache.m','file') ~= 2 || ...
+        exist('psyrat_cmdstan_bundle_active.m','file') ~= 2
     %psyrat_locate_cmdstan.m is in the sentinel list because the dependency
     %gate below calls it unguarded: a stale saved path from a pre-G43
     %checkout could satisfy the other sentinels while lacking the resolver,
@@ -186,85 +185,36 @@ end
 %further down has it
 reusegate = false;
 
-%look for the MatlabStan/MatlabProcessManager files on the Matlab path, and
-%locate CmdStan through the single toolbox resolver (G43, owner ruling
-%2026-08-29). CmdStan does NOT need to be on the Matlab path: an
-%environment-variable (CMDSTAN/STAN_HOME/CMDSTAN_HOME) or toolbox-managed
-%home install is found the same way estimation's own resolver
-%(mstan.stan_home, via psyrat_locate_cmdstan) finds it, so those setups no
-%longer hit this install dialog while estimation would have run fine. The
-%companion version check (psyrat_checkversionsofdeps) consults the same
-%resolver, so a passing gate is read by the same discovery and the old
-%class of spurious unable-to-determine-version warnings (install present
-%but invisible to a path-only lookup) is gone. A genuinely broken stanc
-%under a valid-looking root can still warn there, correctly -- validity
-%here is makefile + bin/, not a successful stanc run.
-if exist('mcmc.m','file') ~= 2 || ...
-        exist('stan.m','file') ~= 2 || ...
-        exist('StanFit.m','file') ~= 2 || ...
-        exist('StanModel.m','file') ~= 2 || ...
-        exist('processManager.m','file') ~= 2 || ...
-        exist('processState.m','file') ~= 2 || ...
-        isempty(psyrat_locate_cmdstan)
-
-
-    dlg = {'Warning: Dependencies for PsyRAT were not found.';...
-        'Please include the folders containing the scripts for';...
-        'MatlabProcessManager and MatlabStan in your Matlab path, and';...
-        'install CmdStan where the toolbox can find it (on the Matlab';...
-        'path, in a CMDSTAN/STAN_HOME environment variable, or via the';...
-        'guided installer).';...
-        'Run psyrat_installdependents for guided setup, or see README.md';...
-        'for manual installation instructions'};
+% Prefer this checkout's vendored code even if the normal sentinels were
+% satisfied by an earlier installation. A current-folder shadow still fails.
+if ~psyrat_cmdstan_bundle_active()
+    expected = fullfile(fileparts(mfilename('fullpath')),'bundled_dependents');
+    addpath(genpath(expected),'-begin');
+end
+[cmdstanhome,cmdstanversion,~,cmdstanproblem,~,cmdstanstate,migrationSource] = psyrat_locate_ready_cmdstan();
+if isempty(cmdstanhome)
+    % A failed selection breaks continuity even if the same root later returns.
+    psyrat_startgate_cache('clear');
+    dlg = {'PsyRAT could not select a ready CmdStan installation.'; ...
+        cmdstanproblem; 'Select a complete installation or use psyrat_installdependents for guided setup.'};
 
     for i = 1:length(dlg)
         fprintf('%s\n',dlg{i});
     end
     fprintf('\n\n');
-    psyrat_ask2install;
+    if strcmp(cmdstanstate,'unavailable')
+        psyrat_ask2install;
+    elseif ~isempty(migrationSource)
+        psyrat_installdependents;
+    else
+        errordlg(dlg,'CmdStan selection','modal');
+    end
     return;
 
 else
 
-    fprintf('CmdStan, MatlabProcessManager, and MatlabStan files found\n');
-
-    %check if the most up-to-date releases are being used for each of the
-    %dependents -- ONCE PER MATLAB SESSION (G91, owner ruling 2026-09-15).
-    %
-    %psyrat_start is relaunched from 23 bare `psyrat_start;` sites (the
-    %viewer Back buttons, cancelled file dialogs, the installer and updater
-    %arms), and until G91 every one of them paid for the whole gate again:
-    %psyrat_checkversionsofdeps spawns `stanc --version` (behind a
-    %whole-second processManager wait, and a second time when the captured
-    %output is empty), psyrat_require_min_cmdstan below spawns it again, and
-    %the release check further down asks the GitHub API with an 8 s timeout
-    %-- around ten seconds per Back click on a firewalled machine.
-    %
-    %What is reused: the three verdicts (depvercheck, the minimum-version
-    %logical, the release status code). What is NOT: everything above this
-    %line. The sentinel chain, the MatlabStan/MatlabProcessManager exist()
-    %checks and the psyrat_locate_cmdstan call in the gate above are cheap
-    %and stay live, so a launch that fails the gate reuses nothing (the
-    %not-found branch returns before this lookup; a record from an earlier
-    %launch stays until the fingerprint or a clear decides) and a CmdStan
-    %removed mid-session still reaches psyrat_ask2install. The reuse is keyed to a fingerprint of what
-    %the checks read (toolbox location and version, the resolved CmdStan home
-    %and its stanc file, the MatlabStan and MatlabProcessManager copies on the
-    %path; see psyrat_startgate_cache), so an install, an update or an
-    %environment change that alters the resolved CmdStan home reruns the
-    %checks on its own and the line printed below says why (a variable that
-    %names a non-CmdStan folder is skipped by the resolver and changes nothing).
-    %The store lives in psyrat_startgate_cache, not here and not in the leaf
-    %functions -- the unit suite calls those live under changing state and
-    %the updater and estimation need fresh answers from them. A reused launch
-    %prints one line naming the reuse and the recheck command, so the state
-    %is never hidden; the three version lines that follow print from the
-    %reused struct through the same code as a fresh launch. The modal update
-    %prompts at the end of this function fire from the reused verdicts
-    %exactly as they fire from fresh ones (B44/G87 are unchanged; the
-    %ruling's option A). Cross-references: B44 KNOWN COST, G87, G19 (the
-    %gate's file list, untouched here), G91.
-    [reusegate, gatecache, gatekey, gatewhy] = psyrat_startgate_cache('lookup');
+    fprintf('CmdStan %s verified at %s.\n',cmdstanversion,cmdstanhome);
+    [reusegate, gatecache, gatekey, gatewhy] = psyrat_startgate_cache('lookup',cmdstanhome);
 
     if reusegate
         depvercheck = gatecache.depvercheck;
@@ -284,34 +234,14 @@ else
         depvercheck = psyrat_checkversionsofdeps;
     end
 
-    switch depvercheck.cmdstan
-        case 0
-            fprintf('There is a new version of CmdStan available\n');
-        case 1
-            fprintf('CmdStan version is current\n');
-        case 2
-            warning(strcat('Installed CmdStan version is newer than the',...
-                ' version tested for PsyRAT.',...
-                ' PsyRAT may not work properly as a result'));
+    if ~reusegate && depvercheck.cmdstan ~= 1
+        error('PsyRAT:cmdstanVersion','CmdStan is no longer ready. Restart PsyRAT to recheck.');
     end
 
-    %warn (rather than block the GUI) if the installed CmdStan is below the
-    %minimum PsyRAT can compile against. Estimation re-checks this and errors
-    %before compiling, so the user still gets a clear message at run time.
-    %On a reused launch the verdict comes from the session store (G91): the
-    %full warning printed on the fresh check, and a one-line reminder keeps
-    %a failing state visible without spawning stanc again.
-    if reusegate
-        mincmdstan_ok = gatecache.mincmdstan_ok;
-        if ~mincmdstan_ok
-            fprintf(['Reminder: the CmdStan found earlier this session is ' ...
-                'below the minimum PsyRAT requires (see the warning from ' ...
-                'the first launch); estimation will refuse to compile until ' ...
-                'a newer CmdStan is installed.\n']);
-        end
-    else
-        mincmdstan_ok = psyrat_require_min_cmdstan('2.26.0','warn');
-    end
+    % Each launch passed a live CmdStan readiness check. Other dependency/release checks
+    % can be reused, but cached values cannot approve a CmdStan installation.
+    depvercheck.cmdstan = 1;
+    mincmdstan_ok = true;
 
     switch depvercheck.matlabprocessmanager
         case 0
@@ -465,7 +395,7 @@ end
 end
 
 function psyrat_ask2install
-%gui to ask the user whether the PsyRAT dependents should be installed
+%Ask whether to install missing dependencies.
 
 %define parameters for figure position
 figwidth = 400;
@@ -517,7 +447,7 @@ set(psyrat_gui,'Visible','on');
 end
 
 function psyrat_ask2updatetoolbox
-%gui to ask the user whether the PsyRAT dependents should be installed
+%Ask whether to update the toolbox.
 
 %define parameters for figure position
 figwidth = 400;
@@ -532,7 +462,8 @@ row = figheight - rowspace*2;
 %
 %B44, second half (ruled 2026-08-22): MODAL, same mechanism as the dependents
 %prompt below. The justification here is NOT blast radius -- psyrat_updatepsyrat
-%websaves, unzips and rmpaths, and never deletes the old toolbox directory --
+%websaves, unzips and rmpaths, and never deletes or moves the old toolbox
+%directory (moving it was possible before G192) --
 %it is that a user can CONFUSE the two prompts. What they actually share,
 %measured: the closing question "Would you like to do so now?", still
 %verbatim in both; a 200 px figure height; button positions that are the
@@ -611,7 +542,7 @@ set(psyrat_gui_update,'Visible','on');
 end
 
 function psyrat_ask2updatedeps(depvercheck)
-%gui to ask the user whether the PsyRAT dependents should be installed
+%Offer repair instructions for outdated bundled dependencies.
 
 %define parameters for figure position
 figwidth = 500;
@@ -624,13 +555,7 @@ row = figheight - rowspace*4;
 
 %initialize gui
 %
-%B44 (ruled 2026-08-22, after the click-through OBSERVED the defect): this
-%prompt is MODAL. It confirms a destructive action -- Yes deletes the old
-%dependency directories -- and non-modal it could be buried while still open
-%and live. That was measured, not inferred: a figure census taken while the
-%screen showed no dialog at all returned it as vis=on style=normal, sitting
-%behind the MATLAB desktop window, with the main menu still clickable
-%underneath a pending delete confirmation.
+%B44: preserve the modal prompt. Guided updates no longer delete directories.
 %
 %MODALITY ALONE, NO uiwait -- and NOT for the reason it is tempting to write
 %down. An earlier draft of this comment said nothing runs after this call
@@ -697,10 +622,7 @@ movegui(psyrat_gui_update,'center');
 
 deps2update = '';
 
-%These are three separate tests, not an if/elseif chain. rmolddeps removes
-%EVERY dependent flagged 0, so naming only the first one understated what was
-%about to be deleted: a dialog that said "CmdStan" could remove MatlabStan and
-%MatlabProcessManager too.
+% Name each affected component independently.
 outofdate = {};
 if depvercheck.cmdstan == 0
     outofdate{end+1} = 'CmdStan';
@@ -716,25 +638,9 @@ if ~isempty(outofdate)
     deps2update = [' ' strjoin(outofdate,', ')];
 end
 
-%B45 (ruled 2026-08-22; found on screen during the B42 click-through): this
-%sentence names THE DEPENDENTS, and it is deliberately NOT shared with the
-%sibling psyrat_ask2updatetoolbox above, where "the toolbox" is correct. The
-%two prompts shared this SENTENCE until B45 and still share their Tag, so the
-%sentence itself did not tell the user which prompt it belonged to -- and the
-%one it was wrong on is the one whose Yes DELETES the dependency directories.
-%They are NOT otherwise identical, and claiming so would overstate the defect:
-%the opening sentence differs, only this prompt carries the WARNING clause,
-%and the text control is 500x75 HERE vs 400x40 in the sibling.
-%
-%"the dependents" rather than "them" because it reads the same in the
-%one-dependent and three-dependent renderings, and it reuses the noun the
-%WARNING sentence below already uses. Pinned PER FUNCTION in
-%TestModalRejectionDialogs, since a file-level count cannot tell the two
-%prompts apart.
-str = ['You are using old version(s) of' deps2update...
-    '. It is recommended that you update the dependents.'...
-    ' Would you like to do so now? WARNING: Doing so will delete the '...
-    'old directories for the dependents to avoid confusion.'];
+%B45: distinguish the bundled dependencies from the toolbox release prompt.
+str = ['The following components need attention:' deps2update ...
+    '. To update the dependents, restore the bundled files. Show instructions?'];
 
 %Write text
 uicontrol(psyrat_gui_update,'Style','text','fontsize',fsize+2,...
@@ -747,7 +653,7 @@ uicontrol(psyrat_gui_update,'Style','push','fontsize',fsize,...
     'HorizontalAlignment','center',...
     'String','Yes',...
     'Position', [figwidth/8 25 figwidth/3 75],...
-    'Callback',{@updatedeps,depvercheck});
+    'Callback',@updatedeps);
 
 %Create button to quit
 uicontrol(psyrat_gui_update,'Style','push','fontsize',fsize,...
@@ -800,15 +706,15 @@ psyrat_updatepsyrat;
 end
 
 function updatedeps(varargin)
-%if the user wants the dependents updated, begin updating
-%forget this session's verdicts first (G91): the installer relaunches
-%psyrat_start when it finishes, and that relaunch must recheck -- this is
-%the prompt whose Yes deletes directories, so the fingerprint alone is not
-%trusted to notice
+% A CmdStan reinstall cannot repair an older MatlabStan or process manager.
+% Keep the modal teardown and force a new check at the next launch.
 psyrat_startgate_cache('clear');
 psyrat_closepsyratfigs;
-depvercheck = varargin{3};
-psyrat_installdependents('depvercheck',depvercheck);
+errordlg({'Use MatlabStan and MatlabProcessManager from this PsyRAT release.'; ...
+    'Remove older copies from the MATLAB path and check the current folder.'; ...
+    'If the bundled files are missing, extract a fresh copy of PsyRAT.'; ...
+    'Restart MATLAB and run psyrat_start. Existing directories are preserved.'}, ...
+    'Bundled dependencies','modal');
 end
 
 function giveup(varargin)

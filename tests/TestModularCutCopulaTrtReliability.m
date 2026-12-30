@@ -217,6 +217,48 @@ classdef TestModularCutCopulaTrtReliability < PsyRATTestBase
                 'One row per participant.');
         end
 
+        function testViewerAndFigureSayNotToReportTheResults(testCase)
+            % G181: the notice of the export header is also on the screen and on
+            % the figure. The Gaussian design with the same name has none.
+            pd = PsyRATTestDataFactory.makeDynrelTrtSummaryData();
+            REL = localFakeTwofacetREL();
+            for name = fieldnames(REL)'
+                pd.rel.(name{1}) = REL.(name{1});
+            end
+            psyrat_startview_dynrel('psyrat_prefs',psyrat_defaults(),'psyrat_data',pd);
+            fig = findall(groot,'Type','figure','Name','Dynamic Reliability: View Results');
+            note = findall(fig,'Tag','psyrat_dynrel_gamma20_note');
+            testCase.assertNumElements(note,1);
+            shown = strjoin(cellstr(note.String),' ');
+            testCase.verifySubstring(shown,'Do not report these results');
+            others = findall(fig,'Type','uicontrol');
+            for h = others(others ~= note)'
+                % the note may share an edge row of pixels with its neighbors
+                covered = rectint(h.Position,note.Position+[0 1 0 -2]);
+                testCase.verifyEqual(covered,0,char(string(h.String)));
+            end
+            testCase.verifyLessThanOrEqual(note.Position(2)+note.Position(4),fig.Position(4));
+
+            s = psyrat_dynrel_summary(REL,'CI',0.95,'ngrid',4);
+            fh = psyrat_dynrelplot(s,'gcoeff',1,'rel',REL);
+            testCase.verifyNumElements(findall(fh,'Tag','psyrat_gamma20_notice'),1);
+            REL.family = 'gaussian';
+            fh = psyrat_dynrelplot(s,'gcoeff',1,'rel',REL);
+            testCase.verifyEmpty(findall(fh,'Tag','psyrat_gamma20_notice'));
+        end
+
+        function testQuadratureLineNamesTheMissedTolerance(testCase)
+            % G218: one line when an integral missed its tolerance, none otherwise.
+            s = psyrat_dynrel_summary(localFakeTwofacetREL(),'CI',0.95,'ngrid',4);
+            testCase.verifyEmpty(psyrat_quadrature_line(s.strata));
+            s.strata(1).quaddiag.quad_unconverged_n(1:2) = [2; 5];
+            s.strata(1).rescov_diag = struct('n',3,'frac',.1,'err_max',1);
+            line = psyrat_quadrature_line(s.strata);
+            testCase.assertNumElements(line,1);
+            testCase.verifySubstring(line{1},'3 posterior draws of the curve');
+            testCase.verifySubstring(line{1},'7 draws of 2 participants');
+        end
+
         function testSummarySubsamplesToTheRetainedCopulaDraws(testCase)
             %Every quantity must be computed on the retained draw set, surface
             %included - the owner's decision, taken so the surface and the table
@@ -242,13 +284,13 @@ classdef TestModularCutCopulaTrtReliability < PsyRATTestBase
 
         function testSummaryRejectsBarredTwoFacetGammaSiblings(testCase)
             %The two-facet gamma location-scale branch supports only analysis
-            %20; its barred siblings satisfy the same branch condition and
+            %20 for concurrency; new independent-observation designs15/16 dispatch
+            %before it. The remaining barred concurrent siblings
             %would otherwise be summarized through the analysis-20 layout -
             %a missing-field error at best, numbers computed from the wrong
             %quantities at worst (guard hardening, 2026-08-11 post-merge
             %follow-up). Each must fail by name.
-            barred = {'ic_diff_dynrel_trt', 'ic_diff_dynrel_sserrvar_trt', ...
-                'ic_diff_dynrel_trt_rescor', 'ic_diff_dynrel_sserrvar_trt_rho'};
+            barred = {'ic_diff_dynrel_trt_rescor', 'ic_diff_dynrel_sserrvar_trt_rho'};
             for k = 1:numel(barred)
                 REL = localFakeTwofacetREL();
                 REL.analysis = barred{k};
@@ -293,6 +335,11 @@ classdef TestModularCutCopulaTrtReliability < PsyRATTestBase
 
             %rho_e row: exactly one, summarizing the RETAINED draws
             vc = s.strata(1).varcomp;
+            testCase.verifyFalse(any(ismember(vc.symbol,{'R_1(0)','R_2(0)','Q_1(0)','Q_2(0)'})), ...
+                'New nonconcurrent residual rows must not change the established analysis20 table.');
+            person=strcmp(vc.symbol,'sigma^2_p_delta(0)');
+            testCase.verifyEqual(vc.component{person}, ...
+                'Difference universe-score variance at z = 0 (observed score)');
             row = strcmp(vc.symbol,'rho_e,12(copula)');
             testCase.verifyEqual(sum(row), 1, ...
                 'Exactly one copula-correlation row in the varcomp table.');

@@ -1,133 +1,103 @@
 classdef PsyRATCmdStanDependencySetup
-    % Resolve and validate CmdStan-related dependencies for integration tests.
-    %
-    % Environment variable overrides. The three exact-path variables are checked
-    % before anything else, one per dependent:
-    %   PSYRAT_TEST_MPM_PATH        - exact MatlabProcessManager folder
-    %   PSYRAT_TEST_MATLABSTAN_PATH - exact MatlabStan folder
-    %   PSYRAT_TEST_CMDSTAN_PATH    - exact CmdStan root
-    %
-    % PSYRAT_DEPENDENTS is NOT in that tier. It names a PARENT folder holding
-    % any/all of the three, searched by name pattern, for a machine whose layout
-    % none of the home-relative fallbacks below matches. It is the FIRST search
-    % root for MatlabProcessManager and CmdStan, but for MatlabStan the bundled,
-    % patched copy in bundled_dependents/ is resolved ahead of it (project rule: use
-    % the bundled MatlabStan, not upstream), so pointing PSYRAT_DEPENDENTS at a
-    % different MatlabStan does not override the bundled one -- set
-    % PSYRAT_TEST_MATLABSTAN_PATH for that.
-    %
-    % Everything after those is home-relative discovery built from getenv('HOME')
-    % (see localHomeDir / localDependentRoots), then the generic discovery in
-    % localDiscoverCmdStanRoot. No absolute path is hardcoded here, so the helper
-    % is not tied to one developer's account.
+    % Resolve integration-test dependencies from the active PsyRAT installation.
+    % Readiness requires the MATLAB providers bundled with this project.
+    % CmdStan uses the same explicit selectors and managed readiness as a fit.
 
     methods (Static)
-        function cmdstanRoot = configure(testCase)
-            projectRoot = localResolveProjectRoot(testCase);
-            paths = PsyRATCmdStanDependencySetup.resolvePaths(projectRoot);
-
-            if ~isempty(paths.mpm)
-                addpath(genpath(paths.mpm));
+        function cmdstanRoot = configure(testCase,projectRoot)
+            if nargin < 2
+                projectRoot = localResolveProjectRoot(testCase);
             end
-            if ~isempty(paths.matlabstan)
-                addpath(genpath(paths.matlabstan));
+            [paths,overrides] = localProviderPaths(projectRoot);
+            [cmdstanRoot,detail] = localFindReady(projectRoot,paths,overrides,'-begin');
+            testCase.assumeTrue(~isempty(cmdstanRoot),detail);
+
+            if isa(testCase,'matlab.unittest.TestCase')
+                originalPath = path;
+                testCase.addTeardown(@() path(originalPath));
             end
-
-            testCase.assumeFalse(isempty(which('processManager')), ...
-                ['processManager is unavailable. Set PSYRAT_TEST_MPM_PATH ', ...
-                'or add MatlabProcessManager to MATLAB path.']);
-            testCase.assumeFalse(isempty(which('stan')), ...
-                ['stan is unavailable. Set PSYRAT_TEST_MATLABSTAN_PATH ', ...
-                'or add MatlabStan to MATLAB path.']);
-
-            cmdstanRoot = paths.cmdstan;
-            if isempty(cmdstanRoot)
-                cmdstanRoot = localDiscoverCmdStanRoot();
-            end
-
-            testCase.assumeTrue(~isempty(cmdstanRoot) && isfolder(cmdstanRoot), ...
-                ['CmdStan root path not found. Set PSYRAT_TEST_CMDSTAN_PATH ', ...
-                'or ensure CmdStan is discoverable in MATLAB path.']);
-            testCase.assumeTrue(localHasAnyFile(cmdstanRoot, {'stanc', 'stanc3'}), ...
-                'CmdStan compiler binary (stanc/stanc3) is unavailable.');
-            testCase.assumeTrue(localHasAnyFile(cmdstanRoot, {'print'}), ...
-                'CmdStan print helper binary is unavailable.');
-            testCase.assumeTrue(localHasAnyFile(cmdstanRoot, {'stansummary'}), ...
-                'CmdStan stansummary helper binary is unavailable.');
-
-            % Keep MatlabStan runtime discovery aligned with test resolution.
-            setenv('PSYRAT_TEST_CMDSTAN_PATH', cmdstanRoot);
-            setenv('STAN_HOME', cmdstanRoot);
+            localActivate(projectRoot,paths,'-begin');
         end
 
         function paths = resolvePaths(projectRoot)
-            paths = struct();
-            paths.mpm = getenv('PSYRAT_TEST_MPM_PATH');
-            paths.matlabstan = getenv('PSYRAT_TEST_MATLABSTAN_PATH');
-            paths.cmdstan = getenv('PSYRAT_TEST_CMDSTAN_PATH');
-
-            % Roots that may hold the three dependents, most specific first.
-            % Built once so the three searches below stay in step and no
-            % account-specific absolute path appears anywhere in this file.
-            roots = localDependentRoots();
-
-            if isempty(paths.mpm)
-                paths.mpm = localFirstByPattern( ...
-                    localPatternsUnder(roots,'MatlabProcessManager-*'));
-            end
-
-            % Bundled MatlabProcessManager, as a LAST-RESORT fallback. Note the
-            % ordering is deliberately the OPPOSITE of MatlabStan's below: the
-            % bundled MatlabStan is patched and must win outright, whereas this
-            % is an unmodified copy, so a machine's real install keeps
-            % precedence and nothing changes where discovery already succeeds.
-            % Without this tier the FIRST assumption in configure() fails on any
-            % machine with no PsyRATDependents folder - notably a CI runner,
-            % where the observed skip was 'processManager is unavailable', NOT a
-            % missing CmdStan. Installing CmdStan alone would not have helped.
-            if isempty(paths.mpm)
-                paths.mpm = localFirstExisting({
-                    fullfile(projectRoot, 'bundled_dependents', 'MatlabProcessManager-0.5.1')
-                    });
-            end
-
-            % The bundled, patched MatlabStan wins outright (project rule: use it,
-            % not upstream), so it stays ahead of any discovered copy.
-            if isempty(paths.matlabstan)
-                paths.matlabstan = localFirstExisting({
-                    fullfile(projectRoot, 'bundled_dependents', 'MatlabStan-2.15.1.0')
-                    });
-            end
-            if isempty(paths.matlabstan)
-                paths.matlabstan = localFirstByPattern( ...
-                    localPatternsUnder(roots,'MatlabStan-*'));
-            end
-
-            if isempty(paths.cmdstan)
-                paths.cmdstan = localFirstByPattern( ...
-                    [localPatternsUnder(roots,'cmdstan-*'); ...
-                    {fullfile(localHomeDir(), 'cmdstan-*')}]);
-            end
-
-            if isempty(paths.cmdstan)
-                stanHome = getenv('STAN_HOME');
-                if ~isempty(stanHome) && isfolder(stanHome)
-                    paths.cmdstan = stanHome;
-                end
-            end
-
-            if isempty(paths.cmdstan) && exist('mstan.stan_home', 'file') == 2
-                try
-                    candidate = mstan.stan_home();
-                    if ischar(candidate) && isfolder(candidate)
-                        paths.cmdstan = candidate;
-                    end
-                catch
-                    % ignore discovery errors and keep fallback behavior
-                end
-            end
+            [paths,overrides] = localProviderPaths(projectRoot);
+            % Fill missing path entries without hiding an active shadow.
+            paths.cmdstan = localFindReady(projectRoot,paths,overrides,'-end');
         end
     end
+end
+
+function [home,detail] = localFindReady(projectRoot,paths,overrides,position)
+home = '';
+for k = 1:size(overrides,1)
+    name = overrides{k,1};
+    selected = getenv(name);
+    expected = overrides{k,2};
+    if ~isempty(selected) && ~localMatchesBundle(selected,expected)
+        detail = sprintf('%s=%s. PsyRAT requires the bundled MATLAB dependency at %s.', ...
+            name,selected,expected);
+        return;
+    end
+end
+
+originalPath = path;
+restore = onCleanup(@() path(originalPath)); %#ok<NASGU>
+localActivate(projectRoot,paths,position);
+[home,~,~,detail] = psyrat_locate_ready_cmdstan();
+end
+
+function matched = localMatchesBundle(selected,expected)
+matched = isfolder(selected) && isfolder(expected);
+if matched && usejava('jvm')
+    matched = strcmp(char(java.io.File(selected).getCanonicalPath()), ...
+        char(java.io.File(expected).getCanonicalPath()));
+elseif matched
+    matched = strcmp(selected,expected);
+end
+end
+
+function localActivate(projectRoot,paths,position)
+addpath(fullfile(projectRoot,'subroutines','installation'), ...
+    fullfile(projectRoot,'subroutines','importworkflow'),'-begin');
+for folder = {paths.mpm,paths.matlabstan}
+    if isempty(folder{1})
+        continue;
+    end
+    candidates = strsplit(genpath(folder{1}),pathsep);
+    candidates = candidates(~cellfun('isempty',candidates));
+    if strcmp(position,'-end')
+        candidates = setdiff(candidates,strsplit(path,pathsep),'stable');
+    end
+    if ~isempty(candidates)
+        addpath(candidates{:},position);
+    end
+end
+end
+
+function [paths,overrides] = localProviderPaths(projectRoot)
+bundle = fullfile(projectRoot,'bundled_dependents');
+mpm = fullfile(bundle,'MatlabProcessManager-0.5.1');
+stan = fullfile(bundle,'MatlabStan-2.15.1.0');
+overrides = {'PSYRAT_TEST_MPM_PATH',mpm; 'PSYRAT_TEST_MATLABSTAN_PATH',stan};
+paths = struct('mpm',getenv(overrides{1,1}),'matlabstan',getenv(overrides{2,1}));
+
+% Prefer both bundled providers. Keep discovery of other directories for
+% callers inspecting provider locations when the bundle is absent.
+roots = localDependentRoots();
+if isempty(paths.mpm)
+    paths.mpm = localFirstExisting({mpm});
+end
+if isempty(paths.mpm)
+    paths.mpm = localFirstByPattern( ...
+        localPatternsUnder(roots,'MatlabProcessManager-*'));
+end
+if isempty(paths.matlabstan)
+    paths.matlabstan = localFirstExisting({stan});
+end
+if isempty(paths.matlabstan)
+    paths.matlabstan = localFirstByPattern( ...
+        localPatternsUnder(roots,'MatlabStan-*'));
+end
 end
 
 function projectRoot = localResolveProjectRoot(testCase)
@@ -180,16 +150,6 @@ for i = 1:numel(patterns)
     %reached; making the search home-relative reaches it. Sort ascending, then
     %reverse.
     %
-    %The ordering is by character code, so it agrees with version order only
-    %while the minor numbers have the same digit count. A folder holding both
-    %cmdstan-2.9.0 and cmdstan-2.38.0 resolves 2.9.0 ('9' > '3'), i.e. the OLDER
-    %release. That is tolerable here and deliberately not fixed: this is
-    %test-helper discovery, it only bites when ONE searched root holds more than
-    %one cmdstan-*, and CmdStan minors have been two digits continuously since
-    %2.10, so the failure needs a 2.9-or-older install sitting alongside a modern
-    %one (the same hazard returns at 2.100). If a real machine ever hits it, set
-    %PSYRAT_TEST_CMDSTAN_PATH (an exact path, checked first) rather than teaching
-    %this helper to parse versions.
     [~, order] = sort({hits.name});
     order = fliplr(order(:)');
     for j = order
@@ -254,45 +214,5 @@ function patterns = localPatternsUnder(roots, leaf)
 patterns = cell(numel(roots),1);
 for i = 1:numel(roots)
     patterns{i} = fullfile(roots{i}, leaf);
-end
-end
-
-function cmdstanRoot = localDiscoverCmdStanRoot()
-cmdstanRoot = '';
-
-% Last resort: infer from MatlabStan defaults.
-if exist('mstan.stan_home', 'file') == 2
-    try
-        candidate = mstan.stan_home();
-        if ischar(candidate) && isfolder(candidate)
-            cmdstanRoot = candidate;
-            return;
-        end
-    catch
-        % ignore and continue
-    end
-end
-
-% Infer from binaries on MATLAB path.
-for name = {'stanc', 'stanc3', 'print', 'stansummary'}
-    p = which(name{1});
-    if ~isempty(p)
-        maybeRoot = fileparts(fileparts(p));
-        if isfolder(fullfile(maybeRoot, 'bin'))
-            cmdstanRoot = maybeRoot;
-            return;
-        end
-    end
-end
-end
-
-function tf = localHasAnyFile(cmdstanRoot, names)
-tf = false;
-for i = 1:numel(names)
-    if isfile(fullfile(cmdstanRoot, 'bin', names{i})) || ...
-            isfile(fullfile(cmdstanRoot, 'bin', [names{i} '.exe']))
-        tf = true;
-        return;
-    end
 end
 end

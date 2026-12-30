@@ -8,10 +8,12 @@ function varargout = psyrat_export_stage(action, varargin)
 % psyrat_export_stage('commit', fid, stage, target)
 % psyrat_export_stage('abort', fid, stage, target)
 %
-%'open' creates a file in TARGET's folder that no file or folder occupies
-%(psyrat_partial_<k><ext>, a short name so a target at the folder's name-length
-%limit can still be staged, in the same folder so the final move never crosses a
-%volume) and opens it for writing. The open is in append mode and a file that
+%'open' creates a file in TARGET's folder that no file or folder occupies and
+%opens it for writing. Its name is psyrat_partial_ plus random characters and
+%TARGET's extension: random, so that two sessions saving into one folder at the
+%same moment never write one file, and of fixed length, so a target at the
+%folder's name-length limit can still be staged. It is in the same folder, so the
+%final move never crosses a volume. The open is in append mode and a file that
 %turns out to hold bytes is closed and skipped, the collision guard of
 %psyrat_fopen_unused, so a file someone else created is never truncated. If no
 %such file can be opened it tells the user that nothing was saved and returns
@@ -77,11 +79,14 @@ switch action
         [folder,~,ext] = fileparts(target);
         fid = -1;
         stage = '';
-        %the first free name; bounded so a folder full of leftovers cannot spin
-        %forever. A refused open is not retried under another name: the folder
-        %is refusing new files, not this one.
+        %a free name; bounded so the loop cannot spin forever. A refused open is
+        %not retried under another name: the folder is refusing new files, not
+        %this one.
         for k = 1:1000
-            candidate = fullfile(folder, sprintf('psyrat_partial_%d%s', k, ext));
+            [~, token] = fileparts(tempname);
+            %its start and end are enough, and Windows limits the length of a path
+            token = token([1:min(10, end), max(11, end-11):end]);
+            candidate = fullfile(folder, ['psyrat_partial_' token ext]);
             %a target that itself carries a stage name is never its own stage
             %(compared without case: the default macOS volume ignores it)
             if isfile(candidate) || isfolder(candidate) || strcmpi(candidate, target)

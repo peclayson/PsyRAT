@@ -29,8 +29,10 @@ classdef TestCriterionUnsupportedDesignGuard < PsyRATTestBase
     % rejected an earlier error-translation design (catching the rebuild's
     % nonExistentField) because it mislabeled SUPPORTED designs on a
     % mismatched route as unsupported; the family check cannot capture
-    % those -- they fall through and fail with the raw, factually true
-    % error, pinned by the negative control below. Legacy label-free
+    % those -- they fall through to the rebuild, which since G135 stops at
+    % psyrat_relsummary's key-to-label check (relsummary:analysisMismatch;
+    % before G135, a raw missing-field error), pinned by the negative
+    % control below. Legacy label-free
     % structs (family 'sing' by default) are deliberately not refused.
 
     methods (Test)
@@ -55,6 +57,16 @@ classdef TestCriterionUnsupportedDesignGuard < PsyRATTestBase
                     '%s via ''%s'' must be refused by the G42 guard', ...
                     spec{k, 1}, spec{k, 2}));
             end
+        end
+
+        function testUnknownOptionIsRefused(testCase)
+            % G227: 'criterioncutoff' was ignored and the output made for a
+            % criterion score of 0. The control reaches the design guard.
+            pd = struct('rel', struct('analysis', 'trt_sserrvar'));
+            testCase.verifyError(@() psyrat_criterionfigures('psyrat_data', pd, ...
+                'analysis', 'sing', 'criterioncutoff', 5), 'varargin:unknownOption');
+            testCase.verifyError(@() psyrat_criterionfigures('psyrat_data', pd, ...
+                'ANALYSIS', 'sing'), 'criterion:unsupportedDesign');
         end
 
         function testGuardKeysOnTheDataNotTheRouteArgument(testCase)
@@ -109,11 +121,19 @@ classdef TestCriterionUnsupportedDesignGuard < PsyRATTestBase
             % design sent down the wrong route (plain trt data on the
             % default 'sing' route -- the route psyrat_criterionfigures
             % assumes when 'analysis' is omitted) must NOT be captured by
-            % the G50 refusal. It dies on the raw, factually true
-            % missing-field error at the rebuild's first sing-component
-            % read, exactly as before G50; reporting it as an unsupported
-            % design would be a false diagnosis (the design is supported,
-            % the route was wrong) and would mask genuine field problems.
+            % the G50 refusal; reporting it as an unsupported design would be
+            % a false diagnosis (the design is supported, the route was
+            % wrong) and would mask genuine field problems.
+            %
+            % Until G135 it died on the raw missing-field error at the
+            % rebuild's first sing-component read (MATLAB:nonExistentField).
+            % Since G135, psyrat_relsummary compares the dispatch key with the
+            % stored label before any branch runs, so the rebuild now stops
+            % first with relsummary:analysisMismatch, whose message names
+            % the key ('sing') and the stored label ('trt'). That is the
+            % true diagnosis this control asked for: the route was wrong.
+            % It is still NOT the unsupported-design refusal, which is what
+            % this control exists to rule out.
             prefs = struct('view', struct( ...
                 'criterioncutoff', 0.5, ...
                 'plotcriterion', 0, ...
@@ -127,9 +147,9 @@ classdef TestCriterionUnsupportedDesignGuard < PsyRATTestBase
                 'fixture precondition broken: a sing component is present');
             testCase.verifyError(@() psyrat_criterionfigures( ...
                 'psyrat_prefs', prefs, 'psyrat_data', pd, ...
-                'analysis', 'sing'), 'MATLAB:nonExistentField', ...
+                'analysis', 'sing'), 'relsummary:analysisMismatch', ...
                 ['a supported design on a mismatched route must fail with ' ...
-                'the raw field error, not the unsupported-design refusal']);
+                'the key-mismatch error, not the unsupported-design refusal']);
         end
 
         function testTrtSplitsRefusedSinceG55(testCase)

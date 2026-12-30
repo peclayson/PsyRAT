@@ -93,6 +93,7 @@ classdef TestGammaDiffDynrelLsRecovery < PsyRATTestBase
             tbl = localSimulateGammaDiffDynrelLs(T);
 
             rel = localRunDiffDynrelGammaLs(testCase, tbl, 'recov_gamma_diffdynrel_ls');
+            psyrat_assume_converged(testCase, rel, 'gamma diff dynrel LS');
 
             % Draws straight out of REL.out and into the calculator, matching the
             % idiom of TestGammaDiffDynrelRecovery (the log-nu twin). Going

@@ -95,15 +95,7 @@ classdef TestGammaDiffTrtLsRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.engine, 'cmdstan');
 
             % ---- Convergence gate: skip, never false-pass ------------------------
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma ls diff trt] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nFinite, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Location-scale two-facet difference fit non-converged (max R-hat=%.3f); ' ...
-                'skipping rather than reporting a pass on an unconverged fit.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma ls diff trt');
 
             % ---- (1) the mean submodel and the person scale SDs ------------------
             bHat   = mean(cell2mat(rel.out.b{1}), 1);        % 1 x 2 per-event log-mean
@@ -172,34 +164,31 @@ classdef TestGammaDiffTrtLsRecovery < PsyRATTestBase
         function testCrossParameterizationIdentitiesHold(testCase)
             % The validation gate the rollout doc sets for every increment: fit the
             % SAME simulated data under both parameterizations and check what must
-            % agree and what must not. It is NOT a claim that either fit is wrong.
+            % agree and what must not. Checks (a), (c) and (d) compare the two fits.
+            % Check (b) compares each fit with its known answer.
             testCase.assumeTrue(logical(exist('gamrnd','file')), ...
                 'Statistics Toolbox (gamrnd) required.');
 
             T = localTruth();
             dataTbl = localSimulateGammaDiffTrtLs(T);
 
+            % The answer that check (b) compares with belongs to these scores and to no others.
+            [reference, coefficient, averageScore] = localReference();
+            testCase.assertEqual([mean(dataTbl.meas(strcmp(dataTbl.event,'E1'))) ...
+                mean(dataTbl.meas(strcmp(dataTbl.event,'E2')))], averageScore, 'RelTol', 1e-9, ...
+                ['The simulated scores are not those of the reference values. See the ' ...
+                'comment of check (b).']);
+
             relLs = localRunDiffTrtGamma(testCase, dataTbl, 'recov_gamma_ls_diff_trt_pairA', 2);
             relNu = localRunDiffTrtGamma(testCase, dataTbl, 'recov_gamma_lognu_diff_trt_pairB', 1);
 
-            [rhatLs, nLs] = psyrat_conv_maxrhat(relLs.out.conv.data);
-            [rhatNu, nNu] = psyrat_conv_maxrhat(relNu.out.conv.data);
-            relLs = psyrat_checkconv(relLs);
-            relNu = psyrat_checkconv(relNu);
-            fprintf(['[gamma ls diff trt identity] ls: max R-hat=%.4f over %d params, ' ...
-                'converged=%d | lognu: max R-hat=%.4f over %d params, converged=%d\n'], ...
-                rhatLs, nLs, relLs.out.conv.converged, ...
-                rhatNu, nNu, relNu.out.conv.converged);
-            testCase.assumeGreaterThan(min(nLs, nNu), 0, ...
-                'Convergence table empty for one of the paired fits.');
-            testCase.assumeEqual(relLs.out.conv.converged, 1, ...
-                'Location-scale fit did not converge; skipping the identity check.');
-            testCase.assumeEqual(relNu.out.conv.converged, 1, ...
-                'Log-nu fit did not converge; skipping the identity check.');
+            relLs = psyrat_assume_converged(testCase, relLs, 'ls diff trt identity (ls)');
+            relNu = psyrat_assume_converged(testCase, relNu, 'ls diff trt identity (lognu)');
 
-            % (a) THE MEAN SUBMODEL IS BYTE-IDENTICAL between the two builders (see
-            % the golden diff), so the two fits must agree on it. This is that
-            % structural claim confirmed on live fits rather than by file diff.
+            % (a) THE MEAN SUBMODEL IS THE SAME in the two programs, so the two fits
+            % must agree on it. The builders write it byte for byte alike (compare the
+            % two files in tests/fixtures/gamma_trt); the goldens differ in the constants
+            % of their cell coordinates as well. Here the claim is confirmed on live fits.
             bLs = mean(cell2mat(relLs.out.b{1}), 1);
             bNu = mean(cell2mat(relNu.out.b{1}), 1);
             fprintf('[gamma ls diff trt identity] b (ls)=[%.3f %.3f] b (lognu)=[%.3f %.3f]\n', ...
@@ -207,90 +196,68 @@ classdef TestGammaDiffTrtLsRecovery < PsyRATTestBase
             for e = 1:2
                 testCase.verifyLessThan(abs(bLs(e) - bNu(e)), 0.15, sprintf( ...
                     ['Event %d log-mean intercept differs across parameterizations ' ...
-                    '(%.3f vs %.3f); the mean submodel is byte-identical, so these ' ...
+                    '(%.3f vs %.3f); the mean submodel is the same, so these ' ...
                     'must agree.'], e, bLs(e), bNu(e)));
             end
 
-            % (b) THE OBSERVED-SCALE SIGNAL COMPONENTS must agree across the two
-            % fits. This is the fit-level counterpart of the offline invariance
-            % pin: they are built from the log-mean submodel alone, so the
-            % parameterization cannot move them except through estimation error.
+            % (b) THE VARIANCE COMPONENTS ON THE SCALE OF THE SCORES must reach the known
+            % answer. The simulated scores never change, so the right posterior medians are
+            % known: tests/fixtures/gamma_trt/reference_medians.py computes them for both
+            % noise forms, with the priors of PsyRAT but without PsyRAT and without Stan.
+            % Every median of each fit must lie within a factor of 1.20 of its reference.
             %
-            % SPLIT BY IDENTIFIABILITY, and the split is NOT a post-hoc carve-out of
-            % whatever failed. What a cross-fit comparison can demonstrate is
-            % bounded by how well each underlying log-mean SD is identified: the
-            % converters agree BIT-EXACTLY given identical inputs (pinned in
-            % TestGammaDiffTrtLsConversion), so anything seen here is two
-            % independent estimates of the same SD, not a parameterization effect.
-            % A component estimated from four levels cannot serve as evidence about
-            % invariance at any tolerance that is also honest about its own noise.
+            % G and D of the difference score, across trials and occasions, must lie within .01
+            % and .02. They contain the covariances between the events and the residual as well.
             %
-            % The criterion is the number of levels informing the DOMINANT term:
-            %   person (70), trial (15), person x trial (1050), person x occasion
-            %   (280)  -> well identified, tight tolerance;
-            %   occasion main effect (4) and trial x occasion -> occasion-dominated.
-            % sigma_ot2 lands in the second group because its inclusion-exclusion
-            % form B*(exp(vo+vt+vot) - exp(vo) - exp(vt) + 1) carries vo, and vot is
-            % small enough here that vo drives it. sigma_po2 carries vo too but is
-            % dominated by the well-identified vpo, which is why it belongs above.
+            % WHY MEDIANS. The posterior average of these components is infinite: each one
+            % contains exp(occasion variance), and the occasion SD has a half-t prior. PsyRAT
+            % withholds the averages of the SDs and SEMs formed from them for the same reason.
+            % An average of 1,500 draws can hang on one draw. G and D lie between 0 and 1.
             %
-            % MEASURED 2026-08-04, and this is a scientific caveat rather than a
-            % test artifact. At nocc = 4 BOTH parameterizations grossly overestimate
-            % the occasion main-effect component: against the REALIZED planted value
-            % (~0.19 for event 2; the realized occasion SD is 0.101 against a planted
-            % 0.120, so the population parameter is not the right reference at four
-            % levels) the location-scale fit gave 1.204 and the log-nu fit 0.776 -
-            % 6.3x and 4.1x. The variance of a four-level random effect is
-            % prior-dominated under the half-t prior, and exp(2*alpha + V) amplifies
-            % it. Neither direction favors either parameterization: on sigma_ot2 the
-            % LOCATION-SCALE fit is the accurate one (0.120 against a realized 0.119)
-            % while log-nu is 33% low.
+            % WHY NOT ONE FIT AGAINST THE OTHER, as this check did until December 2026. The two
+            % forms are different models of the noise. On 2,016 other simulated data sets two
+            % correct programs missed the old limits in 44% with averages and in 33% with
+            % medians. Of 41 errors planted in both fits the old check noticed 4.
             %
-            % This does NOT contaminate the reported generalizability, and the reason
-            % is structural: with reltype 3 the occasion main effect enters ABSOLUTE
-            % error only (abs_err = rel_err + bt + bo + boi in psyrat_diffrel_trt), so
-            % it is excluded from the relative-error coefficient. The primary test
-            % recovered G to 0.014 with sigma_o2 6x high. DEPENDABILITY at few
-            % occasions is the quantity a reader should treat with caution.
-            wellIdentified = {'id_varcov','trl_varcov','tid_varcov','oid_varcov'};
-            for k = 1:numel(wellIdentified)
-                vLs = localMeanDiag(relLs, wellIdentified{k});
-                vNu = localMeanDiag(relNu, wellIdentified{k});
-                for e = 1:2
-                    denom = max(abs(vNu(e)), eps);
-                    testCase.verifyLessThan(abs(vLs(e) - vNu(e))/denom, 0.35, ...
-                        sprintf(['%s event %d differs across parameterizations ' ...
-                        '(%.4g vs %.4g); the signal components are built from ' ...
-                        'the log-mean submodel alone.'], wellIdentified{k}, e, ...
-                        vLs(e), vNu(e)));
+            % WHAT THIS CHECK DOES NOT SEE: small shifts. The old fixed prior center, for
+            % example, moves these medians by only a few percent. Covariances of the trial
+            % effects set to zero can pass too; TestGammaDiffTrtExtractorCrossCovs pins them.
+            %
+            % WHEN A PRIOR OF ANALYSIS 10 OR THE SIMULATION CHANGES ON PURPOSE, make the same
+            % change in the script, which holds its own copy of the priors and of the design.
+            % Then run it and replace the numbers. The limits stay. Do not wait for this check to
+            % fail: after a moderate change of a prior it can pass with the old numbers.
+            %
+            % The medians describe these scores, not the planted values. With four occasions
+            % the occasion component is uncertain. Here its medians are 1.5 to 2.5 times the
+            % value realized in the four simulated occasions.
+            slots = {'id_varcov','trl_varcov','tid_varcov','oid_varcov','occ_varcov','to_varcov'};
+            fits  = {relLs, relNu}; formName = {'location-scale','log-nu'};
+            for f = 1:2
+                for k = 1:numel(slots)
+                    draws = cell2mat(fits{f}.out.(slots{k}){1});
+                    draws = [draws(:,1,1) draws(:,2,2)];
+                    testCase.verifyTrue(all(isfinite(draws(:)) & draws(:) >= 0), sprintf( ...
+                        '%s fit, %s: a draw is negative or not finite.', formName{f}, slots{k}));
+                    v = median(draws, 1); r = reference(k,:,f);
+                    fprintf(['[gamma ls diff trt identity] %s, %s: medians [%.4g %.4g], ' ...
+                        'reference [%.4g %.4g]\n'], formName{f}, slots{k}, v, r);
+                    for e = 1:2
+                        testCase.verifyLessThan(abs(log(v(e)/r(e))), log(1.20), sprintf( ...
+                            ['%s fit, %s event %d: the median %.4g is more than a factor of ' ...
+                            '1.20 away from the reference %.4g. See the comment of check (b).'], ...
+                            formName{f}, slots{k}, e, ...
+                            v(e), r(e)));
+                    end
                 end
-            end
-
-            % The occasion-dominated pair: reported in full, and held only to a
-            % same-order-of-magnitude bound. Asserting the tight tolerance here
-            % would be asserting that a four-level variance component is sharply
-            % estimated, which it is not; loosening the tight tolerance just far
-            % enough to admit the measured 55% would be fitting the threshold to one
-            % run. A factor-of-two bound still catches a genuine wiring error (a
-            % transposed slot moves these by orders of magnitude) without pretending
-            % to more precision than nocc = 4 supports.
-            occasionDominated = {'occ_varcov','to_varcov'};
-            for k = 1:numel(occasionDominated)
-                vLs = localMeanDiag(relLs, occasionDominated{k});
-                vNu = localMeanDiag(relNu, occasionDominated{k});
-                fprintf(['[gamma ls diff trt identity] %s (occasion-dominated, ' ...
-                    'nocc=%d): ls=[%.4g %.4g] lognu=[%.4g %.4g]\n'], ...
-                    occasionDominated{k}, 4, vLs(1), vLs(2), vNu(1), vNu(2));
-                for e = 1:2
-                    denom = max(abs(vNu(e)), eps);
-                    testCase.verifyLessThan(abs(vLs(e) - vNu(e))/denom, 1.0, ...
-                        sprintf(['%s event %d differs across parameterizations by ' ...
-                        'more than a factor of two (%.4g vs %.4g). At nocc = 4 this ' ...
-                        'component is weakly identified, so a moderate gap is ' ...
-                        'expected - but a gap this large points at a slot ' ...
-                        'transposition rather than at identification.'], ...
-                        occasionDominated{k}, e, vLs(e), vNu(e)));
-                end
+                v = [localDiffGFromRel(fits{f}, T.ntrl, T.nocc, 'gen'), ...
+                     localDiffGFromRel(fits{f}, T.ntrl, T.nocc, 'dep')]; r = coefficient(f,:);
+                fprintf(['[gamma ls diff trt identity] %s, difference score: G and D ' ...
+                    '[%.3f %.3f], reference [%.3f %.3f]\n'], formName{f}, v, r);
+                testCase.verifyTrue(all(abs(v - r) < [0.01 0.02]), sprintf( ...
+                    ['%s fit: G and D of the difference score are %.3f and %.3f; the ' ...
+                    'references are %.3f and %.3f, the limits .01 and .02. See the comment ' ...
+                    'of check (b).'], formName{f}, v, r));
             end
 
             % (c) THE RESIDUALS MUST NOT AGREE, and the direction is predictable.
@@ -306,8 +273,10 @@ classdef TestGammaDiffTrtLsRecovery < PsyRATTestBase
             % a direction check that the code did not make, so this block printed
             % and asserted nothing. Found by reading the emitted diagnostics against
             % the comment during the first live run. Measured on that run:
-            % ratio = [1.562, 1.481] against exp(2*V) = 1.333 from the planted
-            % truth, so the direction holds comfortably on both events.
+            % ratio = [1.562, 1.481]. The size to expect on these data is about
+            % exp(4*V) = 1.464, with V the log variance of the cell means within a person
+            % (.095): once from the converter, once because the log-nu fit puts the average
+            % residual of cells with different means too high.
             resLs = exp(mean(cell2mat(relLs.out.b_sigma{1}), 1)).^2;
             resNu = exp(mean(cell2mat(relNu.out.b_sigma{1}), 1)).^2;
             fprintf(['[gamma ls diff trt identity] observed-scale residual: ' ...
@@ -361,7 +330,7 @@ T.s_ot    = [0.08, 0.08];           % occasion x trial
 T.s_sd    = [0.50, 0.50];           % person log-sigma SD
 T.rho_mean = 0.60;                  % cross-event person MEAN correlation
 T.rho_fac  = 0.50;                  % cross-event correlation, other five factors
-T.rho_ps   = -0.30;                 % within-event person mean <-> log-sigma corr
+T.rho_ps   = -0.30;                 % person mean <-> log-sigma corr, event 1 (event 2: -0.24)
 T.nsub = 70;
 T.nocc = 4;
 T.ntrl = 15;                        % per occasion per event
@@ -391,14 +360,15 @@ function g = localDiffG(vc1, vc2, cc, ntrl, nocc)
 %kernel (psyrat_diffrel_trt) with the closed-form components as a single draw.
 %Using the real kernel rather than a hand formula keeps the truth and the
 %recovered value on the same definition, including the non-concurrent policy
-%(trial-indexed cross-covs zeroed, residual covariance 0).
-z = 0;
+%(owner ruling 2026-11-09, ledger S14: all six crossed cross-covs as estimated,
+%residual covariance 0). This simulation correlates the trial-indexed effects
+%across events (rho_fac), so the person x trial cross-cov moves this truth.
 bp  = localVarcov(vc1.sigma_p2,  vc2.sigma_p2,  cc.cov_p);
 bo  = localVarcov(vc1.sigma_o2,  vc2.sigma_o2,  cc.cov_o);
 bpo = localVarcov(vc1.sigma_po2, vc2.sigma_po2, cc.cov_po);
-bt  = localVarcov(vc1.sigma_t2,  vc2.sigma_t2,  z);
-bpi = localVarcov(vc1.sigma_pt2, vc2.sigma_pt2, z);
-boi = localVarcov(vc1.sigma_ot2, vc2.sigma_ot2, z);
+bt  = localVarcov(vc1.sigma_t2,  vc2.sigma_t2,  cc.cov_t);
+bpi = localVarcov(vc1.sigma_pt2, vc2.sigma_pt2, cc.cov_pt);
+boi = localVarcov(vc1.sigma_ot2, vc2.sigma_ot2, cc.cov_ot);
 er_var = [0.5*log(vc1.sigma_res2), 0.5*log(vc2.sigma_res2)];
 
 out = psyrat_diffrel_trt('bp',bp,'bpi',bpi,'bpo',bpo,'bt',bt,'bo',bo, ...
@@ -407,10 +377,12 @@ out = psyrat_diffrel_trt('bp',bp,'bpi',bpi,'bpo',bpo,'bt',bt,'bo',bo, ...
 g = out.pt;
 end
 
-function g = localDiffGFromRel(rel, ntrl, nocc)
-%Recovered difference-score generalizability, from the stored posterior draws
+function g = localDiffGFromRel(rel, ntrl, nocc, est)
+%Recovered difference-score generalizability (est 'gen', the default) or dependability
+%('dep') across trials and occasions, from the stored posterior draws
 %through the same kernel. Slot -> argument mapping is the relsummary wiring:
 %id->bp, tid->bpi, oid->bpo, trl->bt, occ->bo, to->boi.
+if nargin < 4, est = 'gen'; end
 out = psyrat_diffrel_trt( ...
     'bp',  cell2mat(rel.out.id_varcov{1}), ...
     'bpi', cell2mat(rel.out.tid_varcov{1}), ...
@@ -420,14 +392,30 @@ out = psyrat_diffrel_trt( ...
     'boi', cell2mat(rel.out.to_varcov{1}), ...
     'er_var', cell2mat(rel.out.b_sigma{1}), ...
     'obs',[ntrl ntrl],'nocc',[nocc nocc], ...
-    'reltype',3,'est','gen','CI',0.95,'er_cov',0);
+    'reltype',3,'est',est,'CI',0.95,'er_cov',0);
 g = out.pt;
 end
 
-function v = localMeanDiag(rel, slot)
-%Posterior-mean per-event diagonal of one stored [draws x 2 x 2] varcov slot.
-m = cell2mat(rel.out.(slot){1});
-v = [mean(m(:,1,1)), mean(m(:,2,2))];
+function [m, coefficient, averageScore] = localReference()
+%Printed by tests/fixtures/gamma_trt/reference_medians.py for the scores of localSimulateGammaDiffTrtLs.
+%m: median; component x event x noise form (location-scale, log-nu). Components: person, trial,
+%person x trial, person x occasion, occasion, trial x occasion.
+%coefficient: averages of G and D of the difference score; noise form x (G, D).
+averageScore = [6.3193667180 4.2863609848];
+m = cat(3, [ ...
+    2.592 0.837; ...
+    0.831 0.395; ...
+    1.027 0.510; ...
+    1.526 0.670; ...
+    1.717 0.384; ...
+    0.234 0.098], [ ...
+    2.519 0.739; ...
+    0.853 0.357; ...
+    1.063 0.507; ...
+    1.582 0.744; ...
+    1.878 0.430; ...
+    0.235 0.067]);
+coefficient = [0.667 0.552; 0.626 0.521];
 end
 
 function m = localVarcov(v1, v2, cv)
@@ -450,7 +438,8 @@ function tbl = localSimulateGammaDiffTrtLs(T)
 rng(12345);
 
 % Person block: two mean effects correlated rho_mean across events, and two scale
-% effects each correlated rho_ps with their own event's mean effect.
+% effects: event 1 correlated rho_ps with its own mean effect, event 2 rho_ps times
+% sqrt(1-rho_mean^2), because only the part of its mean effect not shared with event 1 enters.
 z = randn(T.nsub, 4);
 u_p = zeros(T.nsub,2);
 u_p(:,1) = T.s_p(1) * z(:,1);

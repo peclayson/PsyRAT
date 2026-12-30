@@ -11,9 +11,11 @@ function cov = psyrat_gamma_crosscov_rescor(alpha_f, s_p_f, s_i_f, ...
 % Inputs are the eight arguments of PSYRAT_GAMMA_CROSSCOV, plus:
 %   cov_e_obs - the RESIDUAL cross-cell covariance on the observed score scale,
 %               supplied by the caller (draws vector or scalar). For the modular
-%               cut-copula designs this is the Gauss-Hermite conversion of the
-%               copula correlation, rescaled by the two components' expected
-%               means; see PSYRAT_GAMMA_COPULA_RESCOV.
+%               cut-copula designs the group surfaces pass the population average
+%               of the within-cell covariance (PSYRAT_GAMMA_COPULA_RESCOV_POPAVG);
+%               the per-participant calculators and the 'meanmatched'
+%               diagnostic pass the one-point Gauss-Hermite conversion rescaled
+%               by the expected means (PSYRAT_GAMMA_COPULA_RESCOV).
 %
 % Output struct cov:
 %   cov_p_obs      - observed-score person cross-cell covariance
@@ -44,9 +46,10 @@ function cov = psyrat_gamma_crosscov_rescor(alpha_f, s_p_f, s_i_f, ...
 %
 % NOTE the one-facet subject-level designs 6/8/13/26 pool the DIAGONAL the same
 % way since S17-FIX (owner-directed 2026-08-09; the pre-fix conditional-only
-% behavior was finding S17, now resolved). Their cross-event slot stays at zero
-% per the S14 owner decision; the pooled cross term computed HERE ships only on
-% the concurrent modular designs, which estimate the residual coupling.
+% behavior was finding S17, now resolved). Their cross-event slot is zero when
+% the events are not measured together: it is part of the error covariance
+% (S14, owner ruling of 2026-11-09). The pooled cross term computed HERE ships
+% only on the concurrent modular designs, which estimate the residual coupling.
 %
 % NUMERICS. The mean-surface cross term is the total minus the two named terms,
 % but it is NOT computed that way. Writing P for the shared prefactor and a, b

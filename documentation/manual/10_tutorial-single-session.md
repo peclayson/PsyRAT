@@ -103,18 +103,17 @@ Section 10.8 shows what the toolbox reports in each case.
 
 ## 10.3 About the numbers printed in this tutorial
 
-Every value shown in a checkpoint or an output table below was produced from the
-committed CSV at the settings each tutorial states: seed 12345, 4 chains, 5,000
-warmup iterations, and 5,000 sampling iterations, on a single machine (Tutorial 2
-raises the iteration counts, and says so). Run the same file at the same settings
-on the same CmdStan version and you will reproduce them exactly, because the
-estimation is seeded and deterministic.
+The checkpoints here describe the single-session example in Tutorial 1.
+The original capture used seed 12345, four chains, 5,000 warmup and 5,000
+sampling iterations per chain. When investigating differences, compare the
+data, settings, software versions and platform. See
+[Chapter 18](18_troubleshooting.md).
 
-Across CmdStan versions, compilers, and platforms, expect agreement to about .02
-on the reliability point estimates and a little more movement on the credible
-interval bounds. Larger discrepancies are worth investigating rather than
-shrugging at; Section 18.3 of [Chapter 18](18_troubleshooting.md) lists the
-usual causes.
+[Tutorial 2](11_tutorial-test-retest.md) uses a separate two-occasion dataset.
+Its earlier fit had divergent transitions. Do not apply a numerical checkpoint
+or a tolerance band to its archived values. The test-retest example in
+[Appendix D](appendix-d_command-line.md) uses 10,000 warmup and 10,000 sampling
+iterations per chain, and Chapter 11 asks you to record your own settings.
 
 One caveat that matters more than it looks. If the chains do not converge and you
 accept the rerun offer, the toolbox DOUBLES warmup and sampling and refits.
@@ -123,7 +122,8 @@ match the printed ones. That is the correct outcome (a converged fit at more
 iterations beats a matching number from a fit that failed), but note the change
 before you compare.
 
-I state this policy once, here. Tutorials 2 through 4 inherit it.
+I state this policy once, here. Tutorials 3 and 4 inherit it. Tutorial 2 states
+its own (Chapter 11).
 
 ## 10.4 Running the analysis
 
@@ -132,13 +132,13 @@ I state this policy once, here. Tutorials 2 through 4 inherit it.
 At the MATLAB prompt, type `psyrat_start`. The Command Window prints a dependency
 check and the version banner, then the home screen opens with three buttons.
 
-![The startup banner. PsyRAT checks for CmdStan, MatlabProcessManager, and MatlabStan before the home screen appears.](images/console_banner.png)
+![The startup banner. PsyRAT checks for CmdStan, MatlabProcessManager, and MatlabStan before the home screen appears. Shown as an illustration from 0.1.1-beta; your banner prints your installed version. Newer versions replace the third and fourth lines shown here with one line that gives the CmdStan version and its folder.](images/console_banner.png)
 
 Checkpoint: the Command Window should report that the PsyRAT files were
 found (or, the first time, that their directories were added to the MATLAB
-path) and that the CmdStan, MatlabProcessManager, and MatlabStan files were
-found. If it instead prints "Warning: Dependencies for PsyRAT were
-not found." and offers to install the dependents, stop here and work through
+path) and that CmdStan 2.40.0 was verified, with the folder it is in. If it
+instead prints "PsyRAT could not select a ready CmdStan installation.", stop here
+and work through
 [Chapter&nbsp;3](03_installation.md). Nothing in this tutorial will run without
 CmdStan.
 
@@ -175,7 +175,7 @@ The `(none)` entry is a sentinel, not a column. Selecting it tells PsyRAT that
 the facet is absent from this design, and it is spelled with parentheses so that
 a real data column can never be confused with it. This dataset has one session,
 so Occasion ID stays on `(none)`; that is what makes this a single-session
-analysis rather than the test-retest analysis in [Chapter 11](11_tutorial-test-retest.md).
+analysis. The [Chapter 11 workflow](11_tutorial-test-retest.md) adds the occasion facet.
 
 Four more rows sit on this screen and are not in the table above: Dimension 1
 (dynamic), Dimension 2 (dynamic), Residual correlation, and Split type. The
@@ -215,8 +215,10 @@ Click the Preferences button. The Specify Processing Preferences screen opens.
 
 Nothing on this screen needs changing for this tutorial. Confirm that Number of
 Chains is 4, Warmup iterations is 5000, Sampling iterations is 5000, and Random
-seed is 12345. The seed is the reason two runs of the same file agree to the last
-digit, so leave it alone unless you are deliberately checking sensitivity to it.
+seed is 12345. The values printed in this tutorial belong to that seed, so leave
+it alone unless you are deliberately checking sensitivity to it. The same seed
+alone does not guarantee the same digits
+([Section 7.4](07_processing.md#74-specify-processing-preferences)).
 
 Four chains at 5,000 warmup and 5,000 sampling is a defensible default rather
 than a law. It is enough for the one-facet models in this tutorial and it is not
@@ -268,7 +270,7 @@ chains). Click Rerun. See Section 10.3 for what that does to your numbers.
 Checkpoint: the largest R-hat in the CmdStan summary printed to the Command
 Window should be 1.00, and no "Warning: N divergent transition(s) detected."
 line should appear (PsyRAT prints one only when the count is above zero; the
-header of an exported table records the count, here 0).
+header of an exported table records the count, here 0, and the largest R-hat).
 
 Success! There is now a `.psyrat` file on disk holding the posterior draws for
 every variance component in this design, together with a `_runconfig.json`
@@ -351,9 +353,9 @@ printed as a point estimate with its 95% credible interval.
 | Label | Trial Cutoff | Dependability | True cutoff | True D at true cutoff |
 |---|---|---|---|---|
 | GroupA - inc_cor | 18 | .70 [.58, .81] | 21 | .700 |
-| GroupA - inc_err | 22 | .70 [.55, .83] | 19 | .709 |
+| GroupA - inc_err | 22 | .70 [.54, .82] | 19 | .709 |
 | GroupB - inc_cor | 20 | .70 [.57, .82] | 21 | .700 |
-| GroupB - inc_err | 32 | .70 [.52, .84] | 28 | .703 |
+| GroupB - inc_err | 32 | .71 [.52, .84] | 28 | .703 |
 
 The true cutoffs invert the formula at .70, with the trial main effect included
 in the numerator of the error ratio: (.7 / .3) x 7.813 = 18.2 for GroupA error
@@ -419,9 +421,11 @@ met the reliability threshold for every event type in a group; that group's n
 Included is 0."
 
 Dependability in this table is not the same quantity as in the cutoff table. Here
-it is the coefficient evaluated at the mean number of trials the RETAINED
-participants actually contributed, so it describes the scores you would carry
-forward, not a hypothetical count.
+it is the coefficient evaluated at the mean number of trials that the RETAINED
+participants contributed, not at a hypothetical count. Only the trial count comes from
+the retained participants. The variance components come from everyone in the fit, so
+the value is the one expected for the fitted population at that count. It is not an
+estimate for the retained participants alone.
 
 | Label | n Included | n Excluded | Dependability | Mean # of Trials |
 |---|---|---|---|---|
@@ -440,11 +444,12 @@ cutoff a few trials above or below the true one moves several participants
 across the line, so expect the printed counts to differ from these.
 
 Two buttons sit under the table. Save Table writes the table with a provenance
-header (seed, analysis, engine, interval width, priors, the diagnostic check
-and its verdict, divergent transitions) to `.xlsx` or `.csv`. Save IDs writes
-the retained (Good IDs) and excluded (Bad IDs) participant ids, each followed
-by a column naming the participant's group; the Good IDs column is what you
-feed back into your analysis pipeline as the inclusion list. Save both. The
+header (measure, seed, analysis, engine, interval width, priors, the diagnostic check
+and its verdict, the largest R-hat and the smallest effective sample size, divergent
+transitions) to `.xlsx` or `.csv`. Save IDs writes
+the same header and four columns: the retained participant ids (Good IDs), the excluded ones (Bad
+IDs), and the group of each (Good Group, Bad Group). The Good IDs column is what
+you feed back into your analysis pipeline as the inclusion list. Save both. The
 provenance header is what makes the exported table interpretable a year later.
 
 ### Sources of variance
@@ -468,17 +473,17 @@ dependability at a single trial.
 
 | Label | Between Std Dev | Trial Std Dev | Within Std Dev | SEM (dependability) | ICC (dependability) |
 |---|---|---|---|---|---|
-| GroupA - inc_cor | 1.88 | 1.01 | 4.98 | 0.91 | .12 |
-| GroupA - inc_err | 1.85 | 0.43 | 5.48 | 1.03 | .10 |
+| GroupA - inc_cor | 1.88 | 1.01 | 4.99 | 0.91 | .12 |
+| GroupA - inc_err | 1.85 | 0.44 | 5.48 | 1.03 | .10 |
 | GroupB - inc_cor | 1.84 | 1.16 | 5.09 | 0.95 | .11 |
-| GroupB - inc_err | 2.17 | 1.14 | 7.59 | 1.31 | .08 |
+| GroupB - inc_err | 2.18 | 1.13 | 7.59 | 1.31 | .08 |
 
 The simulator put a genuine trial main effect of 1.0 microvolt into every cell,
 shared by all participants at the same trial position, and the Trial Std Dev
 column is the model recovering it. Three of the four cells come back near that
-value (1.01, 1.14, and 1.16); GroupA inc_err comes back at 0.43, with a 95%
-credible interval of [0.02, 1.04] that still covers the generating value. The
-trial main effect is estimated from at most 36 shared trial positions per cell,
+value (1.01, 1.13, and 1.16); GroupA inc_err comes back at 0.44, with a 95%
+credible interval of [0.02, 1.05] that still covers the generating value. The
+trial main effect is estimated from at most 40 shared trial positions per cell (36 in the error cells),
 so it is the least well determined component in this table, and Table 10.2
 shows the same cell again. The trial main effect is also why the SEM and ICC in
 this table (absolute, dependability-based) differ from their relative-error
@@ -566,9 +571,10 @@ trials, which at the true cutoffs is one of 40; your run prints n Included
 0 on both GroupA rows, following the estimated
 cutoffs. In a group that retained nobody, the Dependability cell, its
 interval, and the trial-count columns show dashes, while n Included and n
-Excluded stay numeric. The coefficient evaluated over the whole roster is still
-computed and kept in the saved summary as a full-sample reference. The window
-and its Save Table export show the dashes, and `psyrat_report` names the
+Excluded stay numeric. The coefficient at the mean trial count of all participants is still
+computed and kept as a reference in the summary that `psyrat_relsummary` returns, not in the
+`.psyrat` file. The window
+and its Save Table export show the dashes, and `psyrat_report` only names the
 reference in its retention note ([Chapter 14](14_scripting.md)).
 
 That is the answer to the design question, and it is a blunt one. Reaching .70
@@ -591,14 +597,14 @@ come from the Overall Dependability table.
 
 | Quantity | Truth | Estimate | 95% CrI |
 |---|---|---|---|
-| GroupA inc_err sigma_p | 2.00 | 1.85 | [1.30, 2.54] |
+| GroupA inc_err sigma_p | 2.00 | 1.85 | [1.29, 2.53] |
 | GroupA inc_err sigma_pi,e | 5.50 | 5.48 | [5.23, 5.75] |
-| GroupA inc_err sigma_i | 1.00 | 0.43 | [0.02, 1.04] |
-| GroupB inc_err sigma_p | 2.20 | 2.17 | [1.43, 3.06] |
+| GroupA inc_err sigma_i | 1.00 | 0.44 | [0.02, 1.05] |
+| GroupB inc_err sigma_p | 2.20 | 2.18 | [1.43, 3.08] |
 | GroupB inc_err sigma_pi,e | 7.50 | 7.59 | [7.24, 7.95] |
-| GroupA inc_cor sigma_p | 1.70 | 1.88 | [1.41, 2.47] |
-| GroupA inc_cor sigma_pi,e | 5.00 | 4.98 | [4.79, 5.19] |
-| GroupB inc_cor sigma_p | 1.70 | 1.84 | [1.37, 2.45] |
+| GroupA inc_cor sigma_p | 1.70 | 1.88 | [1.41, 2.49] |
+| GroupA inc_cor sigma_pi,e | 5.00 | 4.99 | [4.79, 5.19] |
+| GroupB inc_cor sigma_p | 1.70 | 1.84 | [1.36, 2.45] |
 | GroupB inc_cor sigma_pi,e | 5.00 | 5.09 | [4.89, 5.30] |
 | GroupA inc_err dependability at .70 retention | .774 | .75 | (printed with the estimate) |
 | GroupB inc_err dependability at .70 retention | .727 | .72 | (printed with the estimate) |
@@ -607,11 +613,11 @@ The two dependability truths are the D(n) formula at the mean error-trial
 counts of the participants the TRUE .70 cutoffs retain, 26.724 for GroupA and
 31.462 for GroupB: 4.00 / (4.00 + 31.25 / 26.724) = .774 and 4.84 / (4.84 +
 57.25 / 31.462) = .727. Note what retention has done to the comparison.
-GroupB's surviving 13 participants are its best-measured 13, so its
-reported dependability is much closer to GroupA's than the two groups' true
-curves are at any common trial count. Selecting on trial count selects on
-reliability, and a coefficient computed after that selection describes the
-retained sample, not the population you sampled from. To compare like with
+GroupB's surviving 13 participants have the most trials of the 40, so its
+dependability is evaluated at a higher count than GroupA's and comes out much closer to
+it than the two groups' true curves are at any common trial count. The variance
+components are still those of the whole group, and only the count comes from the
+retained participants. To compare like with
 like, read the Mean # of Trials for the two incongruent-error rows from your
 own overall summary (28.6 and 34.4 in the printed run) and recompute the truth
 at those counts, because your estimated cutoffs retain a different set than the
@@ -645,7 +651,7 @@ and why. Here is a paragraph built on that chapter's single-session template
 and filled in with this tutorial's printed values. Substitute the values from
 your own run, add the PsyRAT and CmdStan versions (from the startup banner and
 the `_runconfig.json` sidecar) that Chapter 17 asks for, and add the credible
-interval the Overall Dependability window prints beside each retained-sample
+interval the Overall Dependability window prints beside each
 coefficient, which this paragraph leaves out.
 
 > Score reliability was evaluated with generalizability theory as implemented
@@ -656,16 +662,16 @@ coefficient, which this paragraph leaves out.
 > R-hat = 1.00) and effective sample size, and 0 divergent transitions were
 > observed. Dependability (the absolute-error coefficient) was estimated
 > separately for each group and event. For incongruent-error trials, the
-> between-person standard deviation was 1.85 microvolts in GroupA and 2.17
+> between-person standard deviation was 1.85 microvolts in GroupA and 2.18
 > microvolts in GroupB, and the person-by-trial residual standard deviation was
 > 5.48 and 7.59 microvolts, respectively. A decision study indicated that 22
 > incongruent-error trials were required to reach a dependability of .70 in
-> GroupA and 32 in GroupB; 38 and 55 trials, respectively, were required to
-> reach .80. A retention threshold of .70 was applied. Participants who did not
+> GroupA and 32 in GroupB; 38 and 55 trials, respectively, were projected to be
+> needed for .80, more than any participant supplied. A retention threshold of .70 was applied. Participants who did not
 > supply enough trials to meet that threshold in every processed condition were
 > excluded, retaining 23 of 40 participants in GroupA and 5 of 40 in GroupB.
-> Among retained participants, incongruent-error scores had a dependability of
-> .75 in GroupA and .72 in GroupB at mean trial counts of 28.6 and 34.4. The
+> At the mean trial counts of the retained participants (28.6 and 34.4), incongruent-error
+> scores had an expected dependability of .75 in GroupA and .72 in GroupB. The
 > absolute standard error of measurement was 1.03 and 1.31 microvolts,
 > respectively.
 
@@ -676,13 +682,13 @@ different coefficient at every n.
 
 Notice what the retention sentence had to do. The .70 threshold kept only a
 minority of GroupB, and the paragraph says so with the counts rather than
-burying them. A reliability coefficient reported after exclusions describes the
-retained sample; disclosing how many participants the threshold cost is part of
+burying them. A reliability coefficient reported after exclusions uses the trial count of the
+retained participants; disclosing how many participants the threshold cost is part of
 reporting it, and quietly reporting the correct-trial reliability instead is
 not a defensible substitute.
 
 ## 10.11 Where to go next
 
-- Two occasions instead of one: [Chapter 11](11_tutorial-test-retest.md).
+- Practice mapping two occasions in [Chapter 11](11_tutorial-test-retest.md).
 - The reliability of `inc_err` minus `inc_cor`: [Chapter 12](12_tutorial-difference-scores.md).
 - Data that arrive as split means rather than single trials: [Chapter 13](13_tutorial-splits.md).

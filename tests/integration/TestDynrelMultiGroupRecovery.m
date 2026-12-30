@@ -28,47 +28,13 @@ classdef TestDynrelMultiGroupRecovery < PsyRATTestBase
 
     methods (Test)
         function testTwoGroupsGrandCenteredRecoverTruth(testCase)
-            % ---- known truth (shared across both groups) ----
-            rng(20260624, 'twister');
-            nper = 40; ntrl = 30;                       % subjects per group
-            sigP = 4; sigDP = 0.25; sigI = 2; grand = 15;
-            sigLog0 = log(3); bMean = 1.5; bSigma = 0.3;
-
-            % subject-level raw dimension, offset between groups so grand-mean
-            % and within-group centering give measurably different z. Both groups
-            % keep ample within-group variation so each scale slope is identified.
-            rawA = 40 + 12 * randn(nper, 1);
-            rawB = 60 + 12 * randn(nper, 1);
-            raw  = [rawA; rawB];
-            grp  = [repmat({'A'}, nper, 1); repmat({'B'}, nper, 1)];
-            nsub = 2 * nper;
-
-            % GRAND-mean standardize across ALL subjects (the behaviour under
-            % test) and generate the data from that z; feed the pipeline the RAW
-            % dimension so it must reproduce the same grand standardization.
-            zsub  = (raw - mean(raw)) / std(raw);
-            nu_p  = sigP  * randn(nsub, 1);
-            del_p = sigDP * randn(nsub, 1);
-
-            id = cell(nsub * ntrl, 1); meas = zeros(nsub * ntrl, 1);
-            group = cell(nsub * ntrl, 1); dim1 = zeros(nsub * ntrl, 1);
-            r = 0;
-            for s = 1:nsub
-                beta_t = sigI * randn(ntrl, 1);         % fresh trial effects
-                for t = 1:ntrl
-                    r = r + 1;
-                    mu = grand + bMean * zsub(s) + nu_p(s) + beta_t(t);
-                    sg = exp(sigLog0 + bSigma * zsub(s) + del_p(s));
-                    id{r}    = sprintf('S%03d', s);
-                    group{r} = grp{s};
-                    meas(r)  = mu + sg * randn;
-                    dim1(r)  = raw(s);                  % RAW; pipeline standardizes
-                end
-            end
-            T = table(id, meas, group, dim1, ...
-                'VariableNames', {'id', 'meas', 'group', 'dim1'});
+            % ---- known truth (shared across both groups); generator in tests/helpers,
+            % ONE set of trial effects for all participants, as the fitted model has ----
+            [T, truth] = psyrat_sim_dynrel_multigroup();
+            bSigma = truth.bSigma;
 
             rel = localRunDynrelGrouped(testCase, T, 'dynrecov_multigroup');
+            psyrat_assume_converged(testCase, rel, 'dynrel multigroup');
 
             % ---- two strata detected ----
             testCase.assertEqual(rel.analysis, 'ic_dynrel');
@@ -90,8 +56,12 @@ classdef TestDynrelMultiGroupRecovery < PsyRATTestBase
                 gro  = cell2mat(rel.out.gro_sds{s});    % draws x 2
                 bsig = cell2mat(rel.out.b_sigma{s});    % draws x 1
                 lbl  = char(string(rel.out.labels{s}));
-                testCase.verifyEqual(mean(gro(:, 1)), sigP, 'AbsTol', 1.3, ...
-                    sprintf('sigma_p not recovered in group %s.', lbl));
+                inGroup = strcmp(truth.grp, lbl);
+                testCase.assertEqual(nnz(inGroup), 40, ['No simulated group for stratum ' lbl]);
+                simSigP = std(truth.nu_p(inGroup));     % SD of the simulated person effects
+                testCase.verifyEqual(mean(gro(:, 1)), simSigP, 'AbsTol', 1.3, ...
+                    sprintf('sigma_p not recovered in group %s (simulated %.2f, planted %.2f).', ...
+                    lbl, simSigP, truth.sigP));
                 testCase.verifyEqual(mean(bsig(:, 1)), bSigma, 'AbsTol', 0.3, ...
                     sprintf('scale slope not recovered in group %s.', lbl));
             end

@@ -68,13 +68,7 @@ classdef TestGammaTrtSserrLsRecovery < PsyRATTestBase
             rel = localRunTrtSserrGammaLs(testCase, dataTbl, 'recov_gamma_ls_trt_sserr');
             PsyRAT2CRecoveryCapture.capture('static25_ls',rel,truth,dataTbl, ...
                 fullfile(localCmdStanOutputDir(testCase.projectRoot()),'recov_gamma_ls_trt_sserr'));
-            [maxRhat,nConvParams]=psyrat_conv_maxrhat(rel.out.conv.data);
-            rel=psyrat_checkconv(rel);
-            fprintf('[LS static25] max Rhat=%.6g over %d parameters; converged=%d\n', ...
-                maxRhat,nConvParams,rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams,0);
-            testCase.assumeEqual(rel.out.conv.converged,1, ...
-                'Early workflow convergence gate failed; recovery remains unvalidated.');
+            rel = psyrat_assume_converged(testCase, rel, 'LS static25');
 
             testCase.verifyEqual(rel.analysis, 'trt_sserrvar');
             testCase.verifyEqual(rel.family, 'gamma');

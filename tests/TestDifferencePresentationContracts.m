@@ -499,13 +499,11 @@ classdef TestDifferencePresentationContracts < PsyRATTestBase
 
         % ===================== G108: unchanged-route controls =====================
 
-        function testAnalysis6OneFacetReferenceUnchanged(testCase)
-            % [CONTROL] Analysis 6 (ic_sserrvar) keeps its one-facet reference:
-            % bp_var/(bp_var + err/mean(trls)) on the coefficient panel and
-            % bp_var/(bp_var + err) on the ICC panel, err = pop_errvar plus
-            % trl_var under dependability. A regression pin on the existing route,
-            % read from the table the plot reads, not a scientific reference. No
-            % difference caption appears on this design.
+        function testAnalysis6LineIsTheMeanOfTheRatio(testCase)
+            % Analysis 6 (ic_sserrvar): the group line is the posterior mean of
+            % bp/(bp + err/n), n = mean(trls) on the coefficient panel and 1 on
+            % the ICC panel, as the variance table prints it (G229 row 4). It was
+            % the ratio of the posterior means. No difference caption appears.
             base = PsyRATTestDataFactory.makeICSSErrRelDataMultiGroup();
             gn = cellstr(string(base.rel.groups(:)));
             drawn = struct();
@@ -519,17 +517,16 @@ classdef TestDifferencePresentationContracts < PsyRATTestBase
                         'analysis 6 must not carry the difference-score caption');
                     for g = 1:numel(gn)
                         t = out.relsummary.group(g).event(1).ssrel_table;
-                        err = t.pop_errvar(1);
-                        if gc == 1
-                            err = err + t.trl_var(1);
-                        end
-                        if strcmp(s{1}, 'dep')
-                            want = t.bp_var(1) / (t.bp_var(1) + err / mean(t.trls));
-                        else
-                            want = t.bp_var(1) / (t.bp_var(1) + err);
-                        end
+                        d = out.relsummary.data.g(g).e(1);
+                        bp = cell2mat(d.gro_sds(:,1)).^2;
+                        err = exp(d.pop_sdlog(:)).^2 + (gc == 1)*d.sig_trl(:).^2;
+                        n = 1;
+                        if strcmp(s{1}, 'dep'); n = mean(t.trls); end
+                        want = mean(bp./(bp + err/n));
+                        old = mean(bp)/(mean(bp) + mean(err)/n);
+                        testCase.assertGreaterThan(abs(want - old), 1e-9, 'fixture: the two differ');
                         y = localRefLine(testCase, localPanel(testCase, fig, gn{g}));
-                        testCase.verifyEqual(y(1), want, 'AbsTol', 1e-12, ...
+                        testCase.verifyEqual(y(1), want, 'AbsTol', 1e-13, ...
                             sprintf('analysis 6, %s, gcoeff %d, %s', s{1}, gc, gn{g}));
                         drawn.(sprintf('%s%d%d', s{1}, gc, g)) = y(1);
                     end

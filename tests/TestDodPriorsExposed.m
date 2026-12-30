@@ -4,11 +4,11 @@ classdef TestDodPriorsExposed < PsyRATTestBase
     %design whose priors were hard-coded inside its Stan builder and its native
     %HMC twin, so a 'priors' override silently never reached it. The scales are
     %now priors.dod (b_cell, b_sigma_cell, sd_id, sd_trial, lkj) at the former
-    %constants, threaded into psyrat_build_stan_dodiff and, through
-    %native_extra, into local_hmc_dodiff. The Stan-text substitution itself is
-    %pinned by TestStanModelSnapshots (dod_event at the defaults must stay
-    %byte-identical to the pre-exposure golden; dod_event_priors pins a
-    %non-default block). This file pins the pieces that test cannot see.
+    %constants (b_cell: 100 instead of 10 since 0.1.2-beta), threaded into
+    %psyrat_build_stan_dodiff and, through native_extra, into local_hmc_dodiff.
+    %The Stan-text substitution itself is pinned by TestStanModelSnapshots
+    %(dod_event at the defaults; dod_event_priors pins a non-default block).
+    %This file pins the pieces that test cannot see.
     %
     %RED against the pre-fix code: the defaults test (no dod family), the
     %provenance test (rmfield on a missing family errors, and a stored set
@@ -17,14 +17,14 @@ classdef TestDodPriorsExposed < PsyRATTestBase
 
     methods (Test)
 
-        function testDefaultsCarryTheDodBlockAtTheFormerConstants(testCase)
+        function testDefaultsCarryTheDodBlock(testCase)
             p = psyrat_default_priors();
             testCase.assertTrue(isfield(p, 'dod'), 'priors.dod must exist');
             testCase.verifyEqual(sort(fieldnames(p.dod)), ...
                 sort({'b_cell'; 'b_sigma_cell'; 'sd_id'; 'sd_trial'; 'lkj'}));
-            %the values the builder hard-coded before the exposure, so a
-            %default run emits the same model
-            testCase.verifyEqual(p.dod.b_cell, 10);
+            %the values the builder hard-coded before the exposure, except
+            %for the SD of the cell means (10 before 0.1.2-beta)
+            testCase.verifyEqual(p.dod.b_cell, 100);
             testCase.verifyEqual(p.dod.b_sigma_cell, 2);
             testCase.verifyEqual(p.dod.sd_id, 2);
             testCase.verifyEqual(p.dod.sd_trial, 2);
@@ -34,9 +34,10 @@ classdef TestDodPriorsExposed < PsyRATTestBase
         function testProvenanceTreatsAMissingFamilyAsTheDefaults(testCase)
             %A .psyrat saved before priors.dod existed stores rel.priors without
             %that family. Its header must still read "PsyRAT defaults": the
-            %builder of that day used the very values the default block now
-            %records. A changed value, or a family the defaults do not know,
-            %must read as custom (the differential control).
+            %fitted analysis (single events here) does not read the family.
+            %(For analysis 9 itself see TestDefaultPriorsForMeans.) A changed
+            %value, or a family the defaults do not know, must read as custom
+            %(the differential control).
             pd = localMinimalRel();
             pd.rel.priors = rmfield(psyrat_default_priors(), 'dod');
             testCase.verifyTrue(any(strcmp(psyrat_provenance_lines(pd), ...
@@ -58,6 +59,32 @@ classdef TestDodPriorsExposed < PsyRATTestBase
             pd.rel.priors.notafamily = struct('x', 1);
             testCase.verifyTrue(any(startsWith(psyrat_provenance_lines(pd), 'Priors: custom')), ...
                 'a family the defaults do not know must read as custom');
+        end
+
+        function testHeaderNamesPriorsThatPsyRATDoesNotKnow(testCase)
+            %G209 (1). A misspelled name was fitted with the default, and the
+            %header called the priors custom.
+            pd = localMinimalRel();
+            header = @(d) localPriorsLine(psyrat_provenance_lines(d));
+            pd.rel.priors = psyrat_default_priors();
+            pd.rel.priors.single.sigu = 200;
+            testCase.verifyEqual(header(pd),['Priors: custom names not known to PsyRAT and ' ...
+                'not used (single.sigu); all priors at PsyRAT defaults']);
+            pd.rel.priors.single.sig_u = 41;
+            pd.rel.priors.notafamily = struct('x',1);
+            testCase.verifyEqual(header(pd),['Priors: custom (see run-config sidecar for full ' ...
+                'specification); not known to PsyRAT and not used: single.sigu, notafamily']);
+            %Control: a changed known prior keeps the plain line.
+            pd.rel.priors = psyrat_default_priors();
+            pd.rel.priors.single.sig_u = 41;
+            testCase.verifyEqual(header(pd), ...
+                'Priors: custom (see run-config sidecar for full specification)');
+            %Control: the calibration driver of gamma 15 and 16 passes this name,
+            %and the model reads it.
+            pd.rel.priors = psyrat_default_priors();
+            pd.rel.priors.gamma.dynamic_trt_fixed_centers = 1;
+            testCase.verifyEqual(header(pd), ...
+                'Priors: custom (see run-config sidecar for full specification)');
         end
 
         function testMergeFillsAPartialDodOverride(testCase)
@@ -146,4 +173,8 @@ function localDeleteIfExists(f)
 if isfile(f)
     delete(f);
 end
+end
+
+function s = localPriorsLine(lines)
+s = lines{startsWith(lines,'Priors:')};
 end

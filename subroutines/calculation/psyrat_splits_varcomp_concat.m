@@ -52,7 +52,7 @@ for s = 1:numel(summ.strata)
         vc.Properties.VariableNames{'nbar_items'} = 'pooled_harmonic_items';
         vc.design_mode = repmat(string(st.design.mode),h,1);
         vc.score_rule = repmat(string(st.design.score_rule),h,1);
-        vc.design_metadata = repmat(string(jsonencode(st.design)),h,1);
+        vc.design_metadata = repmat(string(psyrat_splits_design_text(st.design)),h,1);
         parts{s} = movevars(vc,{'stratum','reference_n_splits',...
             'reference_n_occasions','pooled_harmonic_items','design_mode',...
             'score_rule','design_metadata'},'Before','component');

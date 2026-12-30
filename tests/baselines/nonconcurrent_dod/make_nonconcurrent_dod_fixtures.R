@@ -9,7 +9,10 @@
 ## a green run proves "unchanged", not "correct". The CSVs this script writes
 ## come from the owner's INDEPENDENT R reference implementation
 ## (person_specific_dynamic_nonconcurrent_dod_modular), so a MATLAB test that
-## matches them is externally grounded rather than self-referential.
+## matches them is externally grounded rather than self-referential. The
+## MATLAB calculators follow that same reference (psyrat_dod_composite.m:56),
+## so agreement shows a faithful port, not an independent confirmation of the
+## science.
 ##
 ## Usage (from anywhere):
 ##
@@ -204,10 +207,12 @@ draws_long <- function(draw) {
 ## ---------------------------------------------------------------------------
 ## One lane per facet structure. Standardized n-primes are DISTINCT PRIMES,
 ## unequal to the simulated design's counts (I_error = 5, I_correct = 7,
-## O = 2) and to each other, so every D-study divisor slot gets a unique value
-## and a swapped or mis-assigned divisor fails rather than passing by
-## coincidence (the lesson recorded in the copula fixture script at its
-## stage-3 section).
+## O = 2), so a divisor that falls back to the simulated count fails. Within a
+## lane the four cells take only two values per facet (cells 1 and 3 share
+## one, cells 2 and 4 the other), so a swap of cells 1 and 3 or of cells 2 and
+## 4 passes here. Four different counts are pinned for the Gaussian
+## calculators in TestNonconcurrentDodGaussReliability and
+## TestNonconcurrentDodGaussTrtReliability.
 ## ---------------------------------------------------------------------------
 emit_lane <- function(facet, dimension, P, O, seed, tag) {
   st <- mpsdod_settings()

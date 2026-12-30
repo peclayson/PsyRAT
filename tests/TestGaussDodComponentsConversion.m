@@ -11,10 +11,11 @@ classdef TestGaussDodComponentsConversion < matlab.unittest.TestCase
     %  - THE RESIDUAL CHANNEL IS EXACTLY DIAGONAL. Under the identity link
     %    there is no induced mean-surface interaction, and the six
     %    observation-level residual covariances are zero by estimand, so the
-    %    pooled residual cross channel vanishes IDENTICALLY - unlike the gamma
-    %    assembler, whose pi_e off-diagonals stay nonzero at zero coupling
-    %    (the log-link mean-surface term). The gamma assembler on the same
-    %    numbers is the positive control proving the assertion can fail.
+    %    pooled residual cross channel vanishes IDENTICALLY. The gamma
+    %    converter PSYRAT_GAMMA_CROSSCOV_RESCOR stays nonzero at zero coupling
+    %    (the log-link mean-surface term, which the gamma assembler sets to
+    %    zero by the 2026-11-09 ruling). On the same numbers, scaled down, it
+    %    is the positive control proving the assertion can fail.
     %  - SIGNAL CHANNELS ARE MEAN- AND Z-INVARIANT. Location parameters enter
     %    no second moment: perturbing alpha moves only mats.expected, and
     %    perturbing log_sigma moves only the residual diagonal.
@@ -48,28 +49,20 @@ classdef TestGaussDodComponentsConversion < matlab.unittest.TestCase
                 end
             end
 
-            %positive control: the GAMMA assembler on the same numbers keeps
-            %nonzero pi_e off-diagonals (the log-link mean-surface term), so
-            %the bit-zero assertion above is falsifiable and the theorem is a
-            %genuine family difference, not a vacuous claim. The gamma
-            %assembler reads alpha/sd_p as log-scale quantities; for this
-            %control they are just numbers, and positive alpha keeps them in
-            %its ordinary range.
-            gx = localOnefacetFixture(50);
-            gx.alpha = abs(gx.alpha) ./ 4;   %log-scale-plausible magnitudes
-            gmats = psyrat_gamma_dod_components_ls('facet', 'trial', ...
-                'alpha', gx.alpha, 'log_sigma', gx.log_sigma, ...
-                'sd_p', gx.sd_p ./ 10, 'cor_p', gx.cor_p, ...
-                'sd_trl', gx.sd_trl ./ 10, 'cor_trl', gx.cor_trl);
-            offmax = 0;
+            %positive control: the log link adds a term here that the identity
+            %link does not. The gamma converter gives a nonzero value on the same
+            %numbers (scaled down to log-scale magnitudes), so the zeros above
+            %come from the link and not from the fixture.
             for a = 1:3
                 for b = (a+1):4
-                    offmax = max(offmax, max(abs(gmats.pi_e(:,a,b))));
+                    cv = psyrat_gamma_crosscov_rescor( ...
+                        abs(fx.alpha(:,a))./4, fx.sd_p(:,a)./10, fx.sd_trl(:,a)./10, ...
+                        abs(fx.alpha(:,b))./4, fx.sd_p(:,b)./10, fx.sd_trl(:,b)./10, ...
+                        fx.cor_p(:,a,b), fx.cor_trl(:,a,b), 0);
+                    testCase.verifyTrue(all(cv.cov_pi_e_obs ~= 0), sprintf( ...
+                        'The log-link term (%d,%d) must not be zero.', a, b));
                 end
             end
-            testCase.verifyTrue(offmax > 0, ...
-                ['The gamma positive control must carry nonzero residual ', ...
-                'off-diagonals, or the diagonal theorem test is vacuous.']);
         end
 
         function testRelativeErrorReducesToFourTermSum(testCase)

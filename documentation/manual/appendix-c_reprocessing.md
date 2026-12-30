@@ -111,7 +111,8 @@ observed-scale quantities, without a refit and without any person effect,
 in this normalized form:
 
 ```
-a = (sd_P/mu)^2,  b = (sd_O/mu)^2,  c = (sd_I/mu)^2,  h_PO = (sd_PO/mu)^2 (h_PI, h_OI likewise)
+a = (sd_P/mu)^2,  b = (sd_O/mu)^2,  c = (sd_I/mu)^2,
+h_PO = (sd_PO/mu)^2      (h_PI, h_OI likewise)
 q_P = a, q_O = b, q_I = c
 q_PO = (h_PO - a b) / ((1+a)(1+b))      (q_PI, q_OI likewise)
 v_A  = log1p(q_A),  alpha = log(mu) - sum(v)/2

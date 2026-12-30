@@ -97,6 +97,20 @@ classdef TestCheckOutputNames < PsyRATTestBase
 
     methods (Test)
 
+        function testOccupiedGamma21ReservationAdvisesKeepingIt(testCase)
+            name = '.shared_g21.lock';
+            mkdir(fullfile(testCase.Folder,name));
+            before = OutputNameFixture.snapshot(testCase.Root);
+            [problems,leftovers] = psyrat_check_output_names(testCase.Folder,name);
+            testCase.assertNumElements(problems,1);
+            testCase.verifyEqual(problems.id,'psyrat_data:savename');
+            testCase.verifySubstring(problems.howto,'preserve the folder');
+            testCase.verifySubstring(problems.howto,'live Gamma 21 output reservation');
+            testCase.verifyFalse(contains(problems.howto,'move or rename'));
+            testCase.verifyEmpty(leftovers);
+            testCase.verifyEqual(OutputNameFixture.snapshot(testCase.Root),before);
+        end
+
         function testWritableNameIsAcceptedAndLeavesNothing(testCase)
             before = OutputNameFixture.snapshot(testCase.Root);
             [problems, leftovers] = psyrat_check_output_names(testCase.Folder, 'plain.psyrat');

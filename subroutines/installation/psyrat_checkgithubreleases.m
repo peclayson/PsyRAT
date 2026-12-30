@@ -207,6 +207,9 @@ if isempty(info.latestReleaseVersion)
 end
 
 cmp = local_compare_semver(info.currentVersion, info.latestReleaseVersion);
+if cmp == 0 && local_is_prerelease(info.currentVersion) && ~local_is_prerelease(info.latestReleaseTag)
+    cmp = -1;   %x.y.z-beta is older than x.y.z (G192)
+end
 switch cmp
     case -1
         info.statusCode = 0;
@@ -386,6 +389,11 @@ token = regexp(char(raw), '\d+\.\d+\.\d+', 'match', 'once');
 if ~isempty(token)
     ver = token;
 end
+end
+
+function tf = local_is_prerelease(raw)
+%True for a version with a suffix after a hyphen, such as 0.1.2-beta.
+tf = ~isempty(regexp(char(raw), '\d+\.\d+\.\d+-', 'once'));
 end
 
 function cmp = local_compare_semver(a, b)

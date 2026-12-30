@@ -85,6 +85,7 @@ if any(map < 1) || any(map > numel(eventnames))
         'map indices exceed the number of available events.');
 end
 
+gaussian9 = psyrat_gaussian9_origin(rel);
 [bp,bt,erlog] = local_groupdraws(rel,groupidx);
 bp = bp(:,map,map);
 bt = bt(:,map,map);
@@ -99,6 +100,7 @@ if all(obs > 0)
         'bp',bp,...
         'bt',bt,...
         'er_var',erlog,...
+        'gaussian9',gaussian9,...
         'obs',obs,...
         'est','dep',...
         'CI',ciperc);
@@ -106,6 +108,7 @@ if all(obs > 0)
         'bp',bp,...
         'bt',bt,...
         'er_var',erlog,...
+        'gaussian9',gaussian9,...
         'obs',obs,...
         'est','gen',...
         'CI',ciperc);
@@ -114,11 +117,15 @@ end
 contrast_label = sprintf('(%s - %s) - (%s - %s)',...
     eventnames{map(1)},eventnames{map(2)},eventnames{map(3)},eventnames{map(4)});
 
+dep_text = local_ci_str(dep.pt,dep.ll,dep.ul);
+if isfield(dep,'withheld_dependability') && dep.withheld_dependability
+    dep_text = 'Withheld (unequal trials)';
+end
 observedtable = table(...
     {contrast_label},...
     ninc,...
     nexc,...
-    {local_ci_str(dep.pt,dep.ll,dep.ul)},...
+    {dep_text},...
     {local_ci_str(gen.pt,gen.ll,gen.ul)},...
     {local_ci_str(dep.icc_pt,dep.icc_ll,dep.icc_ul)},...
     {local_ci_str(gen.icc_pt,gen.icc_ll,gen.icc_ul)},...
@@ -142,12 +149,13 @@ if isstruct(dep) && isfield(dep,'admissibility')
     adm = dep.admissibility;
 end
 
+meta.adm_note = psyrat_dod_admissibility_note(dep,gaussian9);
+
 if gui == 1
     local_show_gui(psyrat_data,observedtable,meta);
 
-    adm_note = psyrat_dod_admissibility_note(dep);
-    if ~isempty(adm_note)
-        warndlg(adm_note,'Coefficient is not interpretable as a reliability');
+    if ~isempty(meta.adm_note)
+        warndlg(meta.adm_note,psyrat_admissibility_title(gaussian9));
     end
 end
 
@@ -170,6 +178,16 @@ fig = psyrat_newfigure('unit','pix',...
     'name','Observed Difference-of-Differences Reliability',...
     'numbertitle','off',...
     'resize','off');
+
+t = uitable('Parent',fig,'Position',[20 82 figwidth-40 130],...
+    'Data',table2cell(observedtable));
+%G104: the screen breaks the count and mean-trial names onto two lines
+%('n' / 'Included', 'Mean Trials' / 'ERP 1', psyrat_uitable_headers); the
+%saved CSV keeps the variable names
+set(t,'ColumnName',psyrat_uitable_headers(observedtable.Properties.VariableNames));
+set(t,'ColumnWidth',{320 90 90 140 140 130 130 100 100 100 100});
+set(t,'RowName',[]);
+figwidth = psyrat_fit_uitable(t, figwidth, 0);
 movegui(fig,'onscreen');   %G104: slide the window inside the display, never off it
 
 uicontrol(fig,'Style','text','fontsize',14,...
@@ -187,20 +205,16 @@ uicontrol(fig,'Style','text','fontsize',12,...
     'String',['Contrast: ' meta.contrast],...
     'Position',[20 row-52 figwidth-40 22]);
 
-t = uitable('Parent',fig,'Position',[20 82 figwidth-40 130],...
-    'Data',table2cell(observedtable));
-%G104: the screen breaks the count and mean-trial names onto two lines
-%('n' / 'Included', 'Mean Trials' / 'ERP 1', psyrat_uitable_headers); the
-%saved CSV keeps the variable names
-set(t,'ColumnName',psyrat_uitable_headers(observedtable.Properties.VariableNames));
-set(t,'ColumnWidth',{320 90 90 140 140 130 130 100 100 100 100});
-set(t,'RowName',[]);
-
 uicontrol(fig,'Style','push','fontsize',13,...
     'HorizontalAlignment','center',...
     'String','Save Table',...
     'Position',[figwidth/8 18 figwidth/4 44],...
     'Callback',{@local_save_table,psyrat_data,observedtable,meta});
+notes = psyrat_gaussian9_notes(psyrat_data.rel);
+if ~isempty(notes)
+    psyrat_figure_top_note(fig,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+    movegui(fig,'onscreen');
+end
 end
 
 function local_save_table(varargin)
@@ -225,7 +239,7 @@ head = {};
 head{end+1} = 'Table Generated on';
 head{end+1} = datestr(clock);
 head{end+1} = '';
-head{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+head{end+1} = psyrat_versionline(psyrat_data);
 head{end+1} = '';
 head{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
 head{end+1} = psyrat_iterline(psyrat_data.rel);
@@ -239,6 +253,9 @@ head{end+1} = sprintf('Observed trials used: [%0.3f %0.3f %0.3f %0.3f]',...
     meta.obs(1),meta.obs(2),meta.obs(3),meta.obs(4));
 %run provenance (seed/engine/priors/convergence); fail-open
 head = [head, psyrat_provenance_lines(psyrat_data)'];
+if ~isempty(meta.adm_note)
+    head = [head, strsplit(meta.adm_note,newline)];
+end
 head{end+1} = '';
 head{end+1} = '';
 
@@ -246,7 +263,7 @@ if strcmpi(ext,'.xlsx')
     %a fresh, checked workbook replaces the chosen file (G110)
     psyrat_replace_workbook(outfile,head',observedtable,length(head));
 elseif strcmpi(ext,'.csv')
-    fid = fopen(outfile,'w');
+    fid = psyrat_open_csv(outfile);
     %quote per the CSV convention (B19): a header line with a comma, quote,
     %CR or LF must stay ONE spreadsheet field; other lines stay byte-identical
     for i = 1:numel(head)

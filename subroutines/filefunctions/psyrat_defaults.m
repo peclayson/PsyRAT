@@ -2,7 +2,7 @@ function psyrat_prefs = psyrat_defaults
 %Default settings for PsyRAT
 %
 %
-
+%
 %This script will be read by PsyRAT to define the default settings
 %for analyzing and viewing data in PsyRAT. Should the user want to
 %change any default settings, the values below can be changed. Upon
@@ -183,7 +183,8 @@ psyrat_prefs.proc.hmc_gradient = 'auto';
 %Population-level priors for the CmdStan estimation models (means/intercepts
 %and variance-component standard deviations). Defaults are weakly informative
 %on the ERP microvolt scale; edit the values returned by psyrat_default_priors
-%to adapt to a different measurement scale. See psyrat_default_priors and
+%to adapt to a different measurement scale (the gamma family needs no such edit:
+%its centers come from the scores). See psyrat_default_priors and
 %documentation/priors_and_sensitivity.md.
 psyrat_prefs.proc.priors = psyrat_default_priors;
 

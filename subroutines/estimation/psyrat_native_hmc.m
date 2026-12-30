@@ -64,8 +64,8 @@ function fit = psyrat_native_hmc(design,data,seed,nchains,nwarm,nsamp,opts)
 %            block per grouping factor via an 8x8 LKJ Cholesky
 %            (psyrat_corr_chol_lkj). The DoD contrast is applied downstream from
 %            the per-cell var-covariances. Prior scales come from priors.dod
-%            (attached via native_extra; the defaults reproduce the former
-%            fixed brms constants). Matches psyrat_build_stan_dodiff.
+%            (attached via native_extra; the defaults reproduce the former fixed
+%            brms constants, except b_cell). Matches psyrat_build_stan_dodiff.
 % 'diff_dynrel_trt' - group-level dynamic difference, TWO-FACET (trial + occasion)
 %            (Rast & Clayson, case 15). The one-facet group-level dynamic
 %            difference ('diff_dynrel') generalized from TWO crossed 2-D blocks
@@ -287,7 +287,7 @@ switch gradmethod
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: ' ...
                 'install the Deep Learning Toolbox or use hmc_gradient ' ...
-                '''numer'' (slower) or the fitlme/CmdStan engines.']);
+                '''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -475,7 +475,7 @@ function fit = local_hmc_trt(design,data,seed,nchains,nwarm,nsamp,opts)
 %random-effect components (id, occ, trl, trlxid, occxid, trlxocc) in the
 %non-centered form (term = sig_k * raw_k, raw_k ~ normal(0,1)), and a single
 %constant residual SD sig_err. The seven SDs carry half-Cauchy priors
-%(priors.trt.*); the intercept is improper-flat (as in the Stan model). This is
+%(priors.trt.*); the intercept is normal around the mean of the scores. This is
 %the faithful Bayesian alternative the auto-cascade prefers over the fitlme 'trt'
 %fallback (which is REML + a parametric bootstrap and is weak when sig_occ is
 %poorly identified at small occasion counts).
@@ -500,6 +500,7 @@ m.trlxocc = double(data.trlxocc(:));   % 1..NTO
 % match the lsig index block. Defaults mirror psyrat_default_priors.trt; the
 % caller attaches priors.trt via native_extra.
 P = [10 5 10 20 5 5 1];
+m.mu_center = mean(m.meas); m.mu_scale = 100;   % intercept: normal(mean of the scores, priors.trt.mu)
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors) && ...
         isfield(design.priors,'trt') && isstruct(design.priors.trt)
     tr = design.priors.trt;
@@ -507,6 +508,7 @@ if isstruct(design) && isfield(design,'priors') && isstruct(design.priors) && ..
     for k = 1:7
         if isfield(tr,flds{k}); P(k) = double(tr.(flds{k})); end
     end
+    if isfield(tr,'mu'); m.mu_scale = double(tr.mu); end
 end
 m.Pscale = P(:);   % 7 x 1, aligned with sig = exp(theta(ix.lsig))
 
@@ -587,7 +589,7 @@ end
 
 function lp = local_trt_logp(theta,m)
 %Unconstrained log-posterior (up to a constant) matching psyrat_build_stan_trt:
-%a plain-Gaussian crossed random-effects ANOVA with a flat intercept, half-Cauchy
+%a plain-Gaussian crossed random-effects ANOVA with a normal intercept, half-Cauchy
 %SD priors, and non-centered (sig_k * raw_k) random effects.
 ix = m.ix;
 pop_int = theta(ix.pop_int);
@@ -617,10 +619,11 @@ lp_raw = -0.5*( sum(id_raw.^2) + sum(occ_raw.^2) + sum(trl_raw.^2) ...
     + sum(trlxid_raw.^2) + sum(occxid_raw.^2) + sum(trlxocc_raw.^2) );
 
 % half-Cauchy SD priors (student_t df=1) + the exp() Jacobian (sum of log_sig).
-% The intercept is improper-flat, so it contributes nothing.
+% The intercept is normal around the mean of the scores, as in the Stan program.
 lp_sd = sum(local_student_t(sig,1,0,m.Pscale)) + sum(theta(ix.lsig));
+lp_int = local_normal(pop_int,m.mu_center,m.mu_scale);
 
-lp = ll + lp_raw + lp_sd;
+lp = ll + lp_raw + lp_sd + lp_int;
 end
 
 function out = local_trt_draws(draws,m)
@@ -663,7 +666,7 @@ m.trl   = double(data.TRL(:));     % sequential 1..NTRL
 % b_sigma ~ student_t(3,0,b_sigma); sd_id/sd_trl ~ half-student_t(3,0,.). The
 % defaults match psyrat_default_priors.diff so a default run is correct even if
 % the caller did not attach priors.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
     fn = {'b','b_sigma','sd_id','sd_trl'};
@@ -691,7 +694,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -780,7 +783,7 @@ ll = -sum(logsig) - sum((m.meas - mu).^2 ./ (2*sig.^2));
 
 P = m.P;
 lp = ll ...
-    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,5)
+    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,P.b)
     + sum(local_student_t(b_sigma,3,0,P.b_sigma)) ...         % b_sigma ~ t(3,0,10)
     + local_student_t(sd_id(1),3,0,P.sd_id)   + theta(ix.lsd_id(1)) ...  % half-t + Jac
     + local_student_t(sd_id(2),3,0,P.sd_id)   + theta(ix.lsd_id(2)) ...
@@ -837,7 +840,7 @@ m.trl   = double(data.TRL(:));     % sequential 1..NTRL
 % the hardcoded lkj_corr_cholesky_lpdf(Lrescor | 2) in the Stan builder. The
 % defaults match psyrat_default_priors.diff so a default run is correct even if
 % the caller did not attach priors.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
     fn = {'b','b_sigma','sd_id','sd_trl'};
@@ -865,7 +868,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -972,7 +975,7 @@ ll = -m.NOBS*logdet - 0.5*sum(w1.^2 + w2.^2);
 
 P = m.P;
 lp = ll ...
-    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,5)
+    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,P.b)
     + sum(local_student_t(b_sigma,3,0,P.b_sigma)) ...         % b_sigma ~ t(3,0,10)
     + local_student_t(sd_id(1),3,0,P.sd_id)   + theta(ix.lsd_id(1)) ...  % half-t + Jac
     + local_student_t(sd_id(2),3,0,P.sd_id)   + theta(ix.lsd_id(2)) ...
@@ -1037,7 +1040,7 @@ m.Xdim  = reshape(double(data.Xdim_vec(:)),m.NOBS,m.KDIM);
 % uses priors.diff; the dimension slopes use priors.dynrel (b for b_dim,
 % b_sigma for b_sigma_dim), matching the Stan builder. Defaults mirror
 % psyrat_default_priors so a default run is correct even without attached priors.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10);
 Pdim = struct('b',10,'b_sigma',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -1073,7 +1076,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -1172,7 +1175,7 @@ ll = -sum(logsig) - sum((m.meas - mu).^2 ./ (2*sig.^2));
 
 P = m.P; Pdim = m.Pdim;
 lp = ll ...
-    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,5)
+    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,P.b)
     + sum(local_student_t(b_sigma,3,0,P.b_sigma)) ...         % b_sigma ~ t(3,0,10)
     + sum(local_normal(b_dim,0,Pdim.b)) ...                   % b_dim ~ normal(0,.)
     + sum(local_normal(bs_dim,0,Pdim.b_sigma)) ...            % b_sigma_dim ~ normal(0,.)
@@ -1234,7 +1237,7 @@ m.Xdim  = reshape(double(data.Xdim_vec(:)),m.NOBS,m.KDIM);
 % LOCATION SDs sd_id[1:2]) from priors.diff; the person SCALE SDs sd_id[3:4] use
 % priors.diff.sd_id_sigma; the dimension slopes use priors.dynrel. Defaults mirror
 % psyrat_default_priors.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5);
 Pdim = struct('b',10,'b_sigma',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -1265,7 +1268,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -1375,7 +1378,7 @@ ll = -sum(logsig) - sum((m.meas - mu).^2 ./ (2*sig.^2));
 
 P = m.P; Pdim = m.Pdim;
 lp = ll + lp_Lid ...                                          % L_id LKJ(2) + Jac
-    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,5)
+    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,P.b)
     + sum(local_student_t(b_sigma,3,0,P.b_sigma)) ...         % b_sigma ~ t(3,0,10)
     + sum(local_normal(b_dim,0,Pdim.b)) ...                   % b_dim
     + sum(local_normal(bs_dim,0,Pdim.b_sigma)) ...            % b_sigma_dim
@@ -1496,7 +1499,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -1654,8 +1657,8 @@ function fit = local_hmc_dodiff(design,data,seed,nchains,nwarm,nsamp,opts)
 %engine only fits the 4-cell model. Prior SCALES come from priors.dod (b_cell ~
 %normal(0,b_cell); b_sigma_cell ~ student_t(10,0,b_sigma_cell); sd_id/sd_trial
 %~ student_t(10,0,sd_id/sd_trial); L ~ LKJ(lkj)); the defaults reproduce the
-%brms constants this fit hard-coded before 2026-09-05, and the student-t
-%degrees of freedom (10) stay baked in to match the Stan builder.
+%brms constants this fit hard-coded before 2026-09-05, except b_cell. The
+%student-t degrees of freedom (10) stay baked in to match the Stan builder.
 
 m = struct();
 m.N      = double(data.N);
@@ -1682,7 +1685,7 @@ m = local_dod_index(m);
 % not attach priors; the caller (psyrat_computevarcomp case 9) attaches
 % priors.dod via native_extra. The student-t degrees of freedom (10) are
 % baked into local_dod_logp to match the Stan builder.
-P = struct('b_cell',10,'b_sigma_cell',2,'sd_id',2,'sd_trial',2,'lkj',2);
+P = struct('b_cell',100,'b_sigma_cell',2,'sd_id',2,'sd_trial',2,'lkj',2);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors) && ...
         isfield(design.priors,'dod') && isstruct(design.priors.dod)
     dp = design.priors.dod;
@@ -1704,7 +1707,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -1790,7 +1793,7 @@ logsig = bs_cell(m.cell) + r_id(m.lin_id_sca) + r_trl(m.lin_trl_sca);
 sig = exp(logsig);
 ll = -sum(logsig) - sum((m.Y - mu).^2 ./ (2*sig.^2));
 
-% priors.dod scales (m.pri, defaults = the former brms constants): note the
+% priors.dod scales (m.pri, defaults as in psyrat_default_priors): note the
 % student_t nu = 10 here, not 3; it is structural and stays fixed
 lp = ll + lp_Lid + lp_Ltrl ...
     + sum(local_normal(b_cell,0,m.pri.b_cell)) ...                 % b_cell ~ normal(0,b_cell)
@@ -1887,7 +1890,7 @@ m.factors = struct( ...
 
 % configurable priors: b/b_sigma from priors.diff_trt; the six factor SD scales
 % from priors.diff_trt.sd_*; the dimension slopes from priors.dynrel.
-Pb = 5; Pbs = 10; Pdim = struct('b',10,'b_sigma',1);
+Pb = 100; Pbs = 10; Pdim = struct('b',10,'b_sigma',1);
 priormap = {'sd_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to'};
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -1920,7 +1923,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -2097,7 +2100,7 @@ m.factors = struct( ...
 % configurable priors: b/b_sigma from priors.diff_trt; the five crossed factor SD
 % scales from priors.diff_trt.sd_*; the PERSON block location/scale SDs from
 % priors.diff (sd_id / sd_id_sigma); the dimension slopes from priors.dynrel.
-Pb = 5; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Pdim = struct('b',10,'b_sigma',1);
+Pb = 100; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Pdim = struct('b',10,'b_sigma',1);
 priormap = {'sd_trl','sd_occ','sd_tid','sd_oid','sd_to'};
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -2134,7 +2137,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -2345,7 +2348,7 @@ m.Xdim  = reshape(double(data.Xdim_vec(:)),m.NOBS,m.KDIM);  % between-person dim
 % configurable scale priors: base diff block from priors.diff; per-event dimension
 % slopes from priors.dynrel (b for the mean slopes, b_sigma for the log-resid
 % slopes). Lrescor is LKJ(2), no configurable scale.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10);
 Pdim = struct('b',10,'b_sigma',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -2375,7 +2378,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -2486,7 +2489,7 @@ ll = -sum(logsig1) - sum(logsig2) - 0.5*m.NOBS*log(1-rho_res.^2) ...
 
 P = m.P; Pdim = m.Pdim;
 lp = ll ...
-    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,5)
+    + sum(local_normal(b,0,P.b)) ...                          % b ~ normal(0,P.b)
     + sum(local_student_t(b_sigma,3,0,P.b_sigma)) ...         % b_sigma ~ t(3,0,10)
     + sum(local_normal(b_dim1,0,Pdim.b)) + sum(local_normal(b_dim2,0,Pdim.b)) ...
     + sum(local_normal(bs_dim1,0,Pdim.b_sigma)) + sum(local_normal(bs_dim2,0,Pdim.b_sigma)) ...
@@ -2564,7 +2567,7 @@ m.factors = struct( ...
     'field', {'id_varcov','trl_varcov','occ_varcov', ...
               'tid_varcov','oid_varcov','to_varcov'});
 
-Pb = 5; Pbs = 10; Pdim = struct('b',10,'b_sigma',1);
+Pb = 100; Pbs = 10; Pdim = struct('b',10,'b_sigma',1);
 priormap = {'sd_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to'};
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -2597,7 +2600,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -2779,7 +2782,7 @@ m.Xdim  = reshape(double(data.Xdim_vec(:)),m.NOBS,m.KDIM);
 
 % configurable priors: base diff block from priors.diff (b/b_sigma/sd_trl, person
 % LOCATION sd_id, person SCALE sd_id_sigma); dimension slopes from priors.dynrel.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5);
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5);
 Pdim = struct('b',10,'b_sigma',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -2809,7 +2812,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -3009,7 +3012,7 @@ m.factors = struct( ...
     'prior', {10,5,5,5,1}, ...
     'field', {'trl_varcov','occ_varcov','tid_varcov','oid_varcov','to_varcov'});
 
-Pb = 5; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Pdim = struct('b',10,'b_sigma',1);
+Pb = 100; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Pdim = struct('b',10,'b_sigma',1);
 priormap = {'sd_trl','sd_occ','sd_tid','sd_oid','sd_to'};
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -3046,7 +3049,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -3262,7 +3265,7 @@ m.Xdim  = reshape(double(data.Xdim_vec(:)),m.NOBS,m.KDIM);
 
 % configurable priors: base diff block from priors.diff (incl. rescor_mu /
 % sd_rescor for the per-subject correlation hierarchy); slopes from priors.dynrel.
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5, ...
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5, ...
     'rescor_mu',1,'sd_rescor',1);
 Pdim = struct('b',10,'b_sigma',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
@@ -3293,7 +3296,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -3501,7 +3504,7 @@ m.factors = struct( ...
     'prior', {10,5,5,5,1}, ...
     'field', {'trl_varcov','occ_varcov','tid_varcov','oid_varcov','to_varcov'});
 
-Pb = 5; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Prescor_mu = 1; Psd_rescor = 1;
+Pb = 100; Pbs = 10; Psd_id = 10; Psd_id_sigma = 2.5; Prescor_mu = 1; Psd_rescor = 1;
 Pdim = struct('b',10,'b_sigma',1);
 priormap = {'sd_trl','sd_occ','sd_tid','sd_oid','sd_to'};
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
@@ -3542,7 +3545,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'
@@ -3776,7 +3779,7 @@ else
 end
 
 % configurable priors (all from priors.diff)
-P = struct('b',5,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5, ...
+P = struct('b',100,'b_sigma',10,'sd_id',10,'sd_trl',10,'sd_id_sigma',2.5, ...
     'rescor_mu',1,'sd_rescor',1);
 if isstruct(design) && isfield(design,'priors') && isstruct(design.priors)
     pr = design.priors;
@@ -3800,7 +3803,7 @@ switch gradmethod
             error('PsyRAT:hmcNoAD',['The native HMC engine was asked for ' ...
                 'automatic-differentiation gradients (''ad''), but the Deep ' ...
                 'Learning Toolbox (dlarray) is not available. How to fix: use ' ...
-                'hmc_gradient ''numer'' (slower) or the fitlme/CmdStan engines.']);
+                'hmc_gradient ''numer'' (slower) or CmdStan.']);
         end
         use_ad = true;
     case 'numer'

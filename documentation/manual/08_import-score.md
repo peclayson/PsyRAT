@@ -27,10 +27,10 @@ are not baseline-corrected, correct them before importing, or the amplitudes
 you get will carry whatever offset the raw epoch had.)
 
 Remove rejected epochs from the dataset before importing; marking them is not
-enough. The importer scores every epoch in a file and does not read EEGLAB's
-rejection marks (`EEG.reject`) or ERPLAB's artifact flags. Otherwise, an epoch
-that was flagged but not removed is scored and enters the reliability
-estimate.
+enough. The importer scores every epoch in a file, also an epoch that EEGLAB or
+ERPLAB marked but did not remove, and such an epoch enters the reliability
+estimate. When a `.set` file holds rejection marks (`EEG.reject`), a warning in
+the status log gives the number of marked epochs.
 
 ### Projects
 
@@ -47,7 +47,9 @@ name:) and creates an empty project in memory, with nothing on disk yet. Open
 Project browses for an existing `.psyratproj` file, validates its structure,
 and refuses a file whose schema major version does not match this build. Save
 Project writes the current state, prompting for a location the first time and
-overwriting the same file after that.
+replacing that file after that. New Project, Open Project, and Back to Home ask
+first when the project has changes that are not saved; closing the window with its
+close button does not ask.
 
 Project files are large. The canonical single-trial array holds every imported
 trial at every channel and sample, and it is saved along with everything else,
@@ -128,9 +130,13 @@ ERPset was averaged from.
 EP Toolkit `.mat` and `.ept` files are read from the `EPdata` struct (or from
 the first struct in the file carrying a `data` field alongside `chanNames` or
 `timeNames`). The file is treated as single-trial when its `dataType` field
-says `single_trial`, and otherwise whenever its cell and subject dimensions
-together hold more than one waveform. That second condition is a heuristic, so check the
-trial count reported in the status log against what you expect. Extra factor,
+says `single_trial`, and as averaged when the field says anything else. A file
+without that field is read as single trials whenever its cell and subject dimensions
+together hold more than one waveform. A warning says so; check then that the waveforms
+are trials and not averages. PsyRAT 0.1.1-beta read averages as single trials
+even when `dataType` said otherwise. The sign is a trial count equal to the number of cells
+times the number of participants; import such a file again into a new project. A file without
+`timeNames` is assumed to start at 0 ms, with a warning. Extra factor,
 reliability, or frequency dimensions are not read; only the first slice of each
 is used, and a warning says so.
 
@@ -174,6 +180,13 @@ cause. A skipped
 file leaves the project exactly as it was, so nothing partial is carried
 forward.
 
+Trials stay in the order in which the files were imported, and the exported
+table follows that order (Section 8.5). If one participant's trials are spread
+over several files, import those files one at a time, in the order in which they
+were recorded. Files that are selected together are imported in the order in
+which the file window returns them, which may not be the order of recording. Import each file
+only once: a second import of the same file adds its trials again.
+
 ### Where the trial metadata come from
 
 Each imported trial carries metadata that later becomes the facet structure of
@@ -190,7 +203,10 @@ first listed event in that case assigns the wrong condition to the trial and
 feeds the wrong label into the event facet of every downstream estimate. When
 an epoch holds several events and no usable latency list, the first event is
 used and the affected epochs are counted in a warning telling you to verify the
-labels.
+labels. A file without epoch information (`EEG.epoch`) must hold exactly one event for
+each epoch; the events are then matched to the epochs by position, with a warning. With
+any other number of events the import of that file stops, except that a file without any event
+is imported with empty labels.
 
 From an EP Toolkit source, `subject_id` comes from `subNames` and the event
 (cell) label from `cellNames`; no group or occasion is assigned. After each
@@ -226,7 +242,10 @@ not amplitudes.
 
 **centroid_latency.** The amplitude-weighted mean latency of the window, with
 weights taken from the positive part, the negative part, or the absolute value.
-It is nonstandard for ERP component timing, and I would reach for
+The polarity setting is ignored here;
+the weight mode decides, and its default is the absolute value, so entering
+negative polarity still gives absolute weights unless you change the weight
+mode. It is nonstandard for ERP component timing, and I would reach for
 fractional_area_latency instead for anything you plan to publish; it is kept
 because the weighted centroid is occasionally the quantity someone wants.
 
@@ -241,6 +260,11 @@ mixes lobes across a zero crossing.
 waveform over the window, in microvolt-milliseconds. Use it when you want area
 rather than mean amplitude, and remember that it is sensitive to the baseline
 your epochs already carry.
+
+Scores from the three latency methods and from integrated_area_amplitude are
+not on the microvolt scale. Read
+[Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)
+before you analyze them with the Gaussian family.
 
 ### The parameter form
 
@@ -260,11 +284,11 @@ Three methods add one field each:
   samples on each side a candidate peak must match or exceed (match or fall
   below, for negative polarity). Default 3. A window holding fewer than twice
   that many samples plus one can contain no local peak at all, and every trial
-  is then excluded.
+  is then excluded. An entry that is not a whole number of at least 1 is refused.
 - Centroid weight mode (positive_only/negative_only/absolute):
   centroid_latency only. Default absolute.
 - Area fraction (0-1; fractional area latency): fractional_area_latency only.
-  Default 0.5.
+  Default 0.5. The entry must be above 0 and below 1; any other is refused.
 
 The channel selector takes numeric indices or channel labels, separated by
 commas. A single entry such as `FCz` or `1` scores that channel. Several
@@ -363,7 +387,8 @@ The axes plot the current trial in microvolts against time in milliseconds, and
 the title names the trial, the channels being drawn, and the active spec. When
 the spec selects one channel you see that channel alone; when it selects
 several you see each channel in its own color with their mean overplotted in
-black. The shaded band marks the scoring window, which is the fastest way to
+black. The browser draws, and averages, at most the first 16 of those channels;
+the score itself uses all of them. The shaded band marks the scoring window, which is the fastest way to
 confirm that the window you typed sits where you meant it to.
 
 Check the channels named in the title. A channel label that matches nothing in
@@ -449,16 +474,25 @@ The table is built with these columns, in this order:
 | `meas` | the scored value for the trial | always |
 | `group` | `group_id` | any trial has a nonempty `group_id` |
 | `event` | `event_id`, the event (cell) label | any trial has a nonempty `event_id` |
-| `time` | `occasion_id` | any trial has a nonempty `occasion_id` |
+| `time` | `occasion_id` | the trials have at least two different values of `occasion_id` |
 
 `id`, `group`, `event`, and `time` are text; `meas` is numeric. A facet column
 whose values are empty on every trial is left out entirely rather than shipped
 as a column of blanks, which is why a single-session import with no group
 information produces a three-column table (`id`, `meas`, `event`). That is the
-correct shape for a one-facet design.
+correct shape for a one-facet design. The same holds when every trial has the
+same session value, for example 1: there is no `time` column, and the message
+after the export names the value.
 
-Three guards run before the table is returned. Scores computed from data that
-no longer match the project's canonical single-trial store are refused, with a
+The rows are in the order in which the trials were imported. The table has no
+trial-number column. PsyRAT numbers each participant's trials by row within a
+condition, and within an occasion when there is a `time` column
+([Section 6.1](06_preparing-data.md)), so keep that order if you edit the table
+or combine it with another one. An excluded trial leaves no gap: that
+participant's later trials in the same condition and occasion move up by one.
+
+Three guards run before the table is returned. Scores computed before a further
+file was imported into the project are refused, with a
 message telling you to recompute. A table in which every trial was excluded is
 refused rather than returned empty. Any non-finite or missing value in `meas`
 is refused, since PsyRAT requires complete measurements. The table then goes
@@ -505,7 +539,7 @@ The Cells / Events Help button opens a reference panel explaining where event
 check. It states that `event(cell)` is the trial-level condition label stored
 in the canonical trial table's `event_id`. EEGLAB imports take it from the
 time-locking event of each epoch (falling back to the first listed event when
-no latency is available), and EP Toolkit imports take it from the EP cell
+no latency is available, and to the position of the event in a file without epoch information), and EP Toolkit imports take it from the EP cell
 names; ERPLAB `.erp` imports are averaged and reference-only, with no
 single-trial event cells to score. It closes by listing the handoff mapping
 (`subject_id` to `id`, `event_id` to `event`, `occasion_id` to `time`,

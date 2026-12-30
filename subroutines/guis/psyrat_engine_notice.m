@@ -51,7 +51,7 @@ switch lower(char(rel.engine))
         msg = ['These results were estimated with the native fitlme engine ' ...
             '(REML + parametric bootstrap), not CmdStan. Its intervals are ' ...
             'APPROXIMATE (frequentist), NOT Bayesian credible intervals, and may ' ...
-            'differ from a CmdStan run.'];
+            'differ from a CmdStan run.' local_point_source(rel)];
     otherwise
         msg = sprintf(['These results were estimated with the native ''%s'' ' ...
             'engine, not CmdStan; treat them as approximate.'], char(rel.engine));
@@ -64,4 +64,30 @@ end
 lines = psyrat_bootstrap_lines(rel);
 if ~isempty(lines); msg = strjoin([{msg} lines],' '); end
 
+end
+
+function txt = local_point_source(rel)
+%Where the point estimates of a fitlme result come from (G177). Only results that
+%record the original REML fit as their point estimator get this text. The words for
+%a failed original fit are those of the exported header (psyrat_provenance_lines).
+txt = '';
+if ~isfield(rel,'engine_meta') || ~isstruct(rel.engine_meta) || ...
+        ~isfield(rel.engine_meta,'coefficient_point_estimator') || ...
+        ~strcmp(rel.engine_meta.coefficient_point_estimator,'original_reml')
+    return;
+end
+valid = true;
+if isfield(rel.engine_meta,'fits')
+    valid = arrayfun(@(f) f.original.valid,rel.engine_meta.fits);
+end
+if ~any(valid)
+    txt = [' Point estimates: G and D are the mean of accepted bootstrap coefficients ' ...
+        '(the original REML fit failed).'];
+else
+    txt = ' Point estimates: G, D, and ICC come from the original REML fit';
+    if ~all(valid)
+        txt = [txt ' (mean of accepted bootstrap coefficients where the original fit failed)'];
+    end
+    txt = [txt '. The SEM, the SDs, and the cut-score coefficients are means of the bootstrap values.'];
+end
 end

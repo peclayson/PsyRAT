@@ -89,6 +89,43 @@ classdef TestStartprocAnalyzeDrive < PsyRATTestBase
 
     methods (Test)
 
+        function testRefusedContrastLeavesTheSetupScreenOpen(testCase)
+            %G239: the refusals come before the screen is closed.
+            [prefs, data] = localFixture(testCase);
+            setup = localOpenSetup(testCase, prefs, data);
+            localPressButton(testCase, setup, 'DoD Contrast...');
+            testCase.verifyTrue(ishghandle(setup));
+            testCase.verifyTrue(localDialogExists('DoD mode not enabled'));
+        end
+
+        function testNumberOfChainsMustBeWhole(testCase)
+            %G230: 3.5 chains passed the check and stopped the run later.
+            [prefs, data] = localFixture(testCase);
+            fig = localOpenSetup(testCase, prefs, data);
+            localPressButton(testCase, fig, 'Preferences');
+            pfig = findall(groot, 'Type', 'figure', 'Name', 'Specify Processing Preferences');
+            savebtn = findall(pfig, 'Style', 'pushbutton', 'String', 'Save');
+            cb = savebtn.Callback;
+            np = cb{find(strcmp('newprefs', cb), 1) + 1};
+            np.nchains.String = '3.5';
+            cb{1}(savebtn, [], cb{2:end});
+            testCase.verifyTrue(localDialogExists('Invalid Number of Chains'));
+            testCase.verifyTrue(ishghandle(pfig));
+            np.nchains.String = '4';
+            close(findall(groot, 'Type', 'figure', 'Name', 'Invalid Number of Chains'));
+            cb{1}(savebtn, [], cb{2:end});
+            testCase.verifyFalse(localDialogExists('Invalid Number of Chains'));
+        end
+
+        function testButtonTextKeepsAnHtmlLineBreak(testCase)
+            %G239: the pattern for <br> never matched, so the two lines were joined.
+            fig = figure('Visible', 'off');
+            h = uicontrol(fig, 'Style', 'pushbutton', 'Position', [10 10 200 60], ...
+                'String', '<html>First<br />Second</html>');
+            psyrat_autofitbuttontext(h);
+            testCase.verifyEqual(cellstr(h.String), {'First'; 'Second'});
+        end
+
         function testAnalyzeSurvivesSentinelAfterGroupSubset(testCase)
             %G92: Select Groups was opened under a real Group column (which
             %writes whichgroupscol), then the popup was set back to (none).
@@ -146,6 +183,221 @@ classdef TestStartprocAnalyzeDrive < PsyRATTestBase
             localFireAnalyze(testCase, fig);
             testCase.verifyTrue(localDialogExists('File Error'), ...
                 'Analyze must reach the save dialog after the popup returns to (none)');
+        end
+
+        function testDateAndTimeLabelsRunFromTheSetupScreen(testCase)
+            %readtable imports a date column as datetime and a time-of-day
+            %column as duration, and psyrat_loadfile turns both into text
+            %before it applies the which* selections. The setup screen used to
+            %send the raw values, so Analyze failed with times:occasionmismatch
+            %(events: and groups: alike), and the Select dialogs, whose listbox
+            %refuses those types, stopped before they were shown. Each facet is
+            %driven with Analyze alone and through its Select dialog.
+            global PSYRAT_TEST_UIPUTFILE %#ok<GVMIS>
+            localShadowEstimationStub(testCase);
+            iso = {'2026-01-05', '2026-02-05'};
+            withinasecond = {'2026-01-05 09:30:00.250', '2026-01-05 09:30:00.750'};
+            sameday = {'2026-01-05 09:30:00', '2026-01-05 14:45:00'};
+            cases = { ...
+                'time',  iso,                          'datetime', iso,        'Occasions'; ...
+                'time',  sameday,                      'datetime', sameday,    'Occasions'; ...
+                'time',  {'01/05/2026', '02/05/2026'}, 'datetime', iso,        'Occasions'; ...
+                'time',  {'09:30:00', '14:45:00'},     'duration', {'09:30:00', '14:45:00'}, 'Occasions'; ...
+                'time',  withinasecond,                'datetime', withinasecond, 'Occasions'; ...
+                'event', iso,                          'datetime', iso,        'Events'; ...
+                'group', iso,                          'datetime', iso,        'Groups'};
+            for c = 1:size(cases, 1)
+                for viaDialog = [false true]
+                    label = sprintf('case %d, dialog %d', c, viaDialog);
+                    [prefs, data, csvfile] = localFixture(testCase, 'meas2', true);
+                    raw = readtable(csvfile);
+                    [~, ~, k] = unique(raw.(cases{c, 1}));
+                    raw.(cases{c, 1}) = reshape(cases{c, 2}(k), [], 1);
+                    writetable(raw, csvfile);
+                    testCase.assertClass(psyrat_readtable('file', csvfile).(cases{c, 1}), ...
+                        cases{c, 3}, ['fixture: ' label]);
+                    prefs.proc.inp.(cases{c, 1}) = localColumn(data, cases{c, 1});
+                    savedir = tempname(testCase.TmpDir);
+                    mkdir(savedir);
+                    PSYRAT_TEST_UIPUTFILE = fullfile(savedir, 'testing_splits.psyrat');
+                    fig = localOpenSetup(testCase, prefs, data);
+                    if viaDialog
+                        localPressButton(testCase, fig, ['Select ' cases{c, 5}]);
+                        fig = findall(groot, 'Type', 'figure', 'Name', ...
+                            ['Specify Which ' cases{c, 5} ' to Process']);
+                        testCase.assertNumElements(fig, 1, label);
+                        list = findall(fig, 'Style', 'listbox');
+                        testCase.verifyEqual(reshape(cellstr(list.String), 1, []), cases{c, 4}, label);
+                        localPressButton(testCase, fig, 'Save');
+                        fig = localSetupFigure(testCase);
+                    end
+                    localFireAnalyze(testCase, fig);
+                    localAssertBatchCompleted(testCase, 2);
+                    out = load(fullfile(savedir, 'testing_splits_meas1.psyrat'), '-mat');
+                    testCase.verifyEqual(reshape(unique(out.psyrat_data.proc.data.(cases{c, 1})), 1, []), ...
+                        cases{c, 4}, label);
+                    testCase.verifyEqual(height(out.psyrat_data.proc.data), 144, label);
+                    %the run-config must name the levels as the loader does,
+                    %or a replay of it finds none of them
+                    cfg = jsondecode(fileread(fullfile(savedir, 'testing_splits_meas1_runconfig.json')));
+                    testCase.verifyEqual(reshape(cfg.columns.(['which' cases{c, 1} 's']), 1, []), ...
+                        cases{c, 4}, label);
+                end
+            end
+        end
+
+        function testSelectButtonCountsTheLevelsItsDialogLists(testCase)
+            %The tooltip of a Select button counted the raw dates. Every blank
+            %cell of a date column is its own missing date there, so two dates
+            %and five blank cells read "7/7", although the dialog lists two.
+            [prefs, data, csvfile] = localFixture(testCase);
+            raw = readtable(csvfile);
+            [~, ~, k] = unique(raw.time);
+            dates = {'2026-01-05'; '2026-02-05'};
+            raw.time = dates(k);
+            raw.time(1:5) = {''};
+            writetable(raw, csvfile);
+            testCase.assertEqual(nnz(ismissing(psyrat_readtable('file', csvfile).time)), 5);
+            prefs.proc.inp.time = localColumn(data, 'time');
+            fig = localOpenSetup(testCase, prefs, data);
+            btn = findall(fig, 'Style', 'pushbutton', 'String', 'Select Occasions');
+            testCase.assertNumElements(btn, 1);
+            testCase.verifySubstring(btn.TooltipString, 'Selected: 2/2');
+        end
+
+        function testNumericCodesSurviveBackAndReopeningASelectDialog(testCase)
+            %A column of numeric codes was stored as a plain array when its
+            %Select dialog was first opened, although the dialog reads the
+            %stored levels with braces, as its Save button writes them. Opening
+            %the dialog, pressing Back and opening it again stopped with an
+            %error after the Specify Inputs screen had closed.
+            facets = {'group', 'Groups'; 'event', 'Events'; 'time', 'Occasions'};
+            for f = 1:size(facets, 1)
+                [prefs, data, csvfile] = localFixture(testCase);
+                raw = readtable(csvfile);
+                [~, ~, k] = unique(raw.(facets{f, 1}));
+                codes = [11; 22];
+                raw.(facets{f, 1}) = codes(k);
+                writetable(raw, csvfile);
+                prefs.proc.inp.(facets{f, 1}) = localColumn(data, facets{f, 1});
+                fig = localOpenSetup(testCase, prefs, data);
+                for visit = 1:2
+                    label = sprintf('%s, visit %d', facets{f, 2}, visit);
+                    localPressButton(testCase, fig, ['Select ' facets{f, 2}]);
+                    fig = findall(groot, 'Type', 'figure', 'Name', ...
+                        ['Specify Which ' facets{f, 2} ' to Process']);
+                    testCase.assertNumElements(fig, 1, label);
+                    list = findall(fig, 'Style', 'listbox');
+                    testCase.verifyEqual(strtrim(reshape(cellstr(list.String), 1, [])), {'11', '22'}, label);
+                    testCase.verifyEqual(reshape(list.Value, 1, []), [1 2], label);
+                    localPressButton(testCase, fig, 'Back');
+                    fig = localSetupFigure(testCase);
+                end
+            end
+        end
+
+        function testBlankCodesCanBeLeftOutAfterARefusedAnalyze(testCase)
+            %A blank cell in a column of numeric codes is read as NaN, and the
+            %loader refuses the file while that level is selected. The setup
+            %screen then comes back, and the Select dialog is where the blank
+            %can be left out. It stopped with an error, because NaN does not
+            %equal itself. Analyze stores the levels here and the dialog reads
+            %them, so this also pins the form in which Analyze stores codes.
+            global PSYRAT_TEST_UIPUTFILE %#ok<GVMIS>
+            localShadowEstimationStub(testCase);
+            facets = {'group', 'Groups'; 'event', 'Events'; 'time', 'Occasions'};
+            for f = 1:size(facets, 1)
+                facet = facets{f, 1};
+                [prefs, data, csvfile] = localFixture(testCase, 'meas2', true);
+                raw = readtable(csvfile);
+                [~, ~, k] = unique(raw.(facet));
+                codes = {'11'; '22'};
+                raw.(facet) = codes(k);
+                raw.(facet)([1 5 9]) = {''};
+                writetable(raw, csvfile);
+                col = psyrat_readtable('file', csvfile).(facet);
+                testCase.assertClass(col, 'double', facet);
+                testCase.assertEqual(find(isnan(col))', [1 5 9], facet);
+                prefs.proc.inp.(facet) = localColumn(data, facet);
+                PSYRAT_TEST_UIPUTFILE = fullfile(testCase.TmpDir, 'refused.psyrat');
+                localFireAnalyze(testCase, localOpenSetup(testCase, prefs, data));
+                testCase.assertTrue(localDialogExists('All Measurements Failed'), facet);
+
+                selected = {1:5, [1 2]};
+                for visit = 1:2
+                    label = sprintf('%s, visit %d', facet, visit);
+                    localPressButton(testCase, localSetupFigure(testCase), ['Select ' facets{f, 2}]);
+                    fig = findall(groot, 'Type', 'figure', 'Name', ...
+                        ['Specify Which ' facets{f, 2} ' to Process']);
+                    testCase.assertNumElements(fig, 1, label);
+                    list = findall(fig, 'Style', 'listbox');
+                    testCase.verifyEqual(strtrim(reshape(cellstr(list.String), 1, [])), ...
+                        {'11', '22', 'NaN', 'NaN', 'NaN'}, label);
+                    testCase.verifyEqual(reshape(list.Value, 1, []), selected{visit}, label);
+                    list.Value = [1 2];
+                    localPressButton(testCase, fig, 'Save');
+                end
+
+                savedir = tempname(testCase.TmpDir);
+                mkdir(savedir);
+                PSYRAT_TEST_UIPUTFILE = fullfile(savedir, 'testing_splits.psyrat');
+                localFireAnalyze(testCase, localSetupFigure(testCase));
+                localAssertBatchCompleted(testCase, 2);
+                out = load(fullfile(savedir, 'testing_splits_meas1.psyrat'), '-mat');
+                testCase.verifyEqual(height(out.psyrat_data.proc.data), 141, facet);
+                testCase.verifyEqual(reshape(unique(out.psyrat_data.proc.data.(facet)), 1, []), ...
+                    {'11', '22'}, facet);
+                cfg = jsondecode(fileread(fullfile(savedir, 'testing_splits_meas1_runconfig.json')));
+                testCase.verifyEqual(reshape(cfg.columns.(['which' facet 's']), 1, []), [11 22], facet);
+            end
+        end
+
+        function testDifferenceOfDifferencesRunsWithCodedAndDatedEvents(testCase)
+            %Analyze stored numeric event codes as a plain array and then read
+            %them with braces, so a difference-of-differences design with
+            %numeric codes stopped with an error unless Select Events had been
+            %saved first. The four events are listed in the order of the file,
+            %which is neither numeric nor by date here.
+            global PSYRAT_TEST_UIPUTFILE %#ok<GVMIS>
+            localShadowEstimationStub(testCase);
+            %this design runs one measurement and then opens the viewer
+            viewer = fullfile(testCase.ShadowDir, 'psyrat_startview.m');
+            fid = fopen(viewer, 'w');
+            fprintf(fid, 'function psyrat_startview(varargin)\nend\n');
+            fclose(fid);
+            rehash;
+            testCase.addTeardown(@() localRemoveShadow(viewer));
+            testCase.assertEqual(which('psyrat_startview'), viewer);
+            cases = { ...
+                'double',   [31; 2; 142; 11], {'31', '2', '142', '11'}, [2 11 31 142]; ...
+                'datetime', {'2026-03-05'; '2026-01-05'; '2026-04-05'; '2026-02-05'}, ...
+                    {'2026-03-05', '2026-01-05', '2026-04-05', '2026-02-05'}, ...
+                    {'2026-01-05', '2026-02-05', '2026-03-05', '2026-04-05'}};
+            for c = 1:size(cases, 1)
+                [prefs, data, csvfile] = localFixture(testCase);
+                raw = readtable(csvfile);
+                [~, ~, k] = unique(raw(:, {'event', 'time'}));
+                raw.event = cases{c, 2}(k);
+                writetable(raw, csvfile);
+                testCase.assertClass(psyrat_readtable('file', csvfile).event, cases{c, 1});
+                prefs.proc.inp.event = localColumn(data, 'event');
+                prefs.proc.diffest = 3;
+                savedir = tempname(testCase.TmpDir);
+                mkdir(savedir);
+                PSYRAT_TEST_UIPUTFILE = fullfile(savedir, 'testing_splits.psyrat');
+                setup = localOpenSetup(testCase, prefs, data);
+                localPressButton(testCase, setup, 'DoD Contrast...');
+                fig = findall(groot, 'Type', 'figure', 'Name', 'Configure DoD Contrast');
+                testCase.assertNumElements(fig, 1, cases{c, 1});
+                testCase.verifyFalse(ishghandle(setup), 'the setup screen stayed open');
+                localPressButton(testCase, fig, 'Save');
+                localFireAnalyze(testCase, localSetupFigure(testCase));
+                cfg = jsondecode(fileread(fullfile(savedir, 'testing_splits_runconfig.json')));
+                testCase.verifyEqual(reshape(cfg.design.dodmap, 1, []), cases{c, 3}, cases{c, 1});
+                testCase.verifyEqual(reshape(cfg.columns.whichevents, 1, []), cases{c, 4}, cases{c, 1});
+                out = load(fullfile(savedir, 'testing_splits.psyrat'), '-mat');
+                testCase.verifyEqual(height(out.psyrat_data.proc.data), 144, cases{c, 1});
+            end
         end
 
         function testMultiMeasurementOutputNamesAppendTheTokenOnce(testCase)
@@ -461,16 +713,18 @@ classdef TestStartprocAnalyzeDrive < PsyRATTestBase
         function testBatchWritesOneOutputAndSidecarPerMeasurement(testCase)
             %(f) the stub route for (a): three distinct .psyrat files and
             %three sidecars must be on disk; on the unchanged code the third
-            %save replaced the second
+            %save replaced the second. (Not names that differ only in letter
+            %case: the loader refuses those, G228, because it would read both
+            %columns for the one role.)
             localShadowEstimationStub(testCase);
-            [~, savedir] = localDriveToReports(testCase, 'measnames', {'A', 'a', 'a_2'});
+            [~, savedir] = localDriveToReports(testCase, 'measnames', {'x_y', 'x__y', 'x_y_2'});
             localAssertBatchCompleted(testCase, 3);
             testCase.verifyEqual(localNames(savedir, '*.psyrat'), ...
-                sort({'testing_splits_A.psyrat', 'testing_splits_a_2.psyrat', 'testing_splits_a_2_2.psyrat'}), ...
+                sort({'testing_splits_x_y.psyrat', 'testing_splits_x_y_2.psyrat', 'testing_splits_x_y_2_2.psyrat'}), ...
                 'every measurement must have its own .psyrat output');
             testCase.verifyEqual(localNames(savedir, '*_runconfig.json'), ...
-                sort({'testing_splits_A_runconfig.json', 'testing_splits_a_2_runconfig.json', ...
-                'testing_splits_a_2_2_runconfig.json'}), ...
+                sort({'testing_splits_x_y_runconfig.json', 'testing_splits_x_y_2_runconfig.json', ...
+                'testing_splits_x_y_2_2_runconfig.json'}), ...
                 'every measurement must have its own sidecar');
         end
 
@@ -651,6 +905,100 @@ classdef TestStartprocAnalyzeDrive < PsyRATTestBase
             end
         end
 
+        function testPreferencesSaveRecordsAChangedIterationCountAsAnExplicitChoice(testCase)
+            %Second reviewer, finding u06-4 (Gamma analyses 15/16). Those
+            %analyses ship with 1,000 warmup and 2,000 sampling iterations,
+            %and psyrat_gamma_difftrt_prefit substitutes that setting unless
+            %the user chose the counts. From the numbers alone it cannot see
+            %a choice of 5,000 + 5,000, the toolbox default. The Preferences
+            %dialog therefore records a count the user CHANGED as an
+            %explicit choice (proc.iter_explicit = true), compared with what
+            %the dialog showed when it opened; untouched counts leave the
+            %field as it was. The dialog is built and its Save callback
+            %fired headlessly, as the other drives of this class do.
+            %WHAT THIS DOES NOT REPLACE: a click-through of the real dialog.
+            %It pins the comparison in the callback, not what a user sees.
+            %What prefit does with the field is pinned in
+            %TestGammaDifftrtRefitPolicy
+            %(testExplicitCountsAreHonoredAndRecordedAsNotShipped).
+            [prefs, data] = localFixture(testCase);
+            D = psyrat_defaults;
+            defaults = [D.proc.nwarmup D.proc.nsampling];
+            testCase.assertFalse(isfield(prefs.proc, 'iter_explicit'), ...
+                'Fixture control: fresh preferences carry no record of a choice.');
+            isExplicit = @(p) isfield(p.proc, 'iter_explicit') && isequal(p.proc.iter_explicit, true);
+            counts = @(p) [p.proc.nwarmup p.proc.nsampling];
+
+            %(a) Save with both counts untouched: no record, counts as shown.
+            [p1, shown] = localSavePreferences(testCase, prefs, data, [], []);
+            testCase.verifyEqual(shown, defaults, 'the dialog shows the stored counts');
+            testCase.verifyFalse(isfield(p1.proc, 'iter_explicit'), ...
+                'untouched counts must not be recorded as a choice');
+            testCase.verifyEqual(counts(p1), defaults);
+
+            %(b) The warmup count changed, and (c) only the sampling count.
+            p2 = localSavePreferences(testCase, prefs, data, 3000, []);
+            testCase.verifyTrue(isExplicit(p2), 'a changed warmup count is an explicit choice');
+            testCase.verifyEqual(counts(p2), [3000 defaults(2)]);
+            p3 = localSavePreferences(testCase, prefs, data, [], 2500);
+            testCase.verifyTrue(isExplicit(p3), 'a changed sampling count is an explicit choice');
+            testCase.verifyEqual(counts(p3), [defaults(1) 2500]);
+
+            %(d) THE CASE THE FINDING IS ABOUT. A later visit of the same
+            %session sets the counts back to the toolbox defaults: that is a
+            %change from what the dialog showed (3,000), so the counts stay
+            %the user's, and a deliberate 5,000 + 5,000 can be requested.
+            [p4, shown4] = localSavePreferences(testCase, p2, data, defaults(1), defaults(2));
+            testCase.verifyEqual(shown4, [3000 defaults(2)], ...
+                'Fixture control: the second visit shows the counts of the first.');
+            testCase.verifyTrue(isExplicit(p4), ...
+                'counts set back to the toolbox defaults by the user are still a choice');
+            testCase.verifyEqual(counts(p4), defaults);
+
+            %(e) A visit that changes nothing keeps the record as it was.
+            p5 = localSavePreferences(testCase, p4, data, [], []);
+            testCase.verifyTrue(isExplicit(p5));
+            testCase.verifyEqual(counts(p5), defaults);
+
+            %(f) The same number typed again is not a change.
+            p6 = localSavePreferences(testCase, prefs, data, defaults(1), defaults(2));
+            testCase.verifyFalse(isfield(p6.proc, 'iter_explicit'), ...
+                'retyping the number the dialog showed is not a change');
+        end
+
+        function testPreferencesKeepALargeSeed(testCase)
+            %The seed box showed a stored seed with six digits, and Save reads
+            %the box. So a second visit turned the seed 20261222 into 20261200
+            %without a word, and the fit used that one.
+            %WHAT THIS DOES NOT REPLACE: a click-through of the real dialog.
+            [prefs, data] = localFixture(testCase);
+            for seed = [12345 20261215 20261222 4294967295]
+                prefs.proc.seed = seed;
+                saved = localSavePreferences(testCase, prefs, data, [], []);
+                testCase.verifyEqual(saved.proc.seed, seed, ...
+                    sprintf('Preferences turned the seed %.0f into %.0f.', seed, saved.proc.seed));
+            end
+        end
+
+        function testPreferencesLocationScaleEntryStoresGammascaleTwo(testCase)
+            %Gamma analysis 21 runs only when the gamma scale is chosen as
+            %location-scale, and its refusal tells a GUI user to open
+            %Preferences and set "Gamma scale parameterization" to
+            %"Location-scale (absolute residual SD)" (TestGammaSsrhoAdmission
+            %pins those words in the refusal). This pins that the entry with
+            %those words stores gammascale = 2 through the dialog's own Save
+            %callback, so the refusal sends the user to the setting the
+            %engine asks for. Automatic stores [] (the engine's default).
+            %WHAT THIS DOES NOT REPLACE: a click-through of the real dialog.
+            [prefs, data] = localFixture(testCase);
+            saved = localSaveGammaScale(testCase, prefs, data, 'Location-scale (absolute residual SD)');
+            testCase.verifyEqual(saved.proc.gammascale, 2);
+            saved = localSaveGammaScale(testCase, saved, data, 'Automatic (recommended)');
+            testCase.verifyEqual(saved.proc.gammascale, []);
+            saved = localSaveGammaScale(testCase, saved, data, 'Log-nu (relative dispersion / CV)');
+            testCase.verifyEqual(saved.proc.gammascale, 1);
+        end
+
     end
 
     methods (Access = private)
@@ -803,6 +1151,82 @@ testCase.assertNumElements(fig, 1, 'expected exactly one Specify Inputs screen')
 end
 
 
+function [saved, shown] = localSavePreferences(testCase, prefs, data, warmup, sampling)
+%Open Specify Inputs with PREFS, open the Preferences dialog from its
+%button, type WARMUP and SAMPLING into the two iteration boxes ([] leaves a
+%box as it is), and press Save. SAVED is the preference struct the rebuilt
+%Specify Inputs screen then carries (the one the next Analyze would run
+%with); SHOWN holds the warmup and sampling counts the dialog showed when
+%it opened. Every figure is closed afterward.
+fig = localOpenSetup(testCase, prefs, data);
+btn = findall(fig, 'Style', 'pushbutton', 'String', 'Preferences');
+testCase.assertNumElements(btn, 1, 'Preferences button not found');
+cb = btn.Callback;
+fcn = cb{1};
+fcn(btn, [], cb{2:end});
+pfig = findall(groot, 'Type', 'figure', 'Name', 'Specify Processing Preferences');
+testCase.assertNumElements(pfig, 1, 'expected exactly one Preferences dialog');
+savebtn = findall(pfig, 'Style', 'pushbutton', 'String', 'Save');
+testCase.assertNumElements(savebtn, 1, 'Save button not found');
+cb = savebtn.Callback;
+k = find(strcmp('newprefs', cb), 1);
+testCase.assertNotEmpty(k, 'the Save callback must carry newprefs');
+np = cb{k + 1};
+shown = [str2double(char(np.nwarmup.String)) str2double(char(np.nsampling.String))];
+if ~isempty(warmup)
+    np.nwarmup.String = sprintf('%d', warmup);
+end
+if ~isempty(sampling)
+    np.nsampling.String = sprintf('%d', sampling);
+end
+fcn = cb{1};
+fcn(savebtn, [], cb{2:end});
+fig = localSetupFigure(testCase);
+analyze = localAnalyzeButton(testCase, fig);
+cb = analyze.Callback;
+k = find(strcmp('psyrat_prefs', cb), 1);
+testCase.assertNotEmpty(k, 'the Analyze callback must carry psyrat_prefs');
+saved = cb{k + 1};
+close all force;
+end
+
+
+function saved = localSaveGammaScale(testCase, prefs, data, entry)
+%Open Specify Inputs with PREFS, open the Preferences dialog, choose ENTRY
+%in the gamma scale popup (found by its text, under the label "Gamma scale
+%parameterization"), and press Save. SAVED is the preference struct the
+%rebuilt Specify Inputs screen then carries. Every figure is closed after.
+fig = localOpenSetup(testCase, prefs, data);
+btn = findall(fig, 'Style', 'pushbutton', 'String', 'Preferences');
+testCase.assertNumElements(btn, 1, 'Preferences button not found');
+cb = btn.Callback;
+fcn = cb{1};
+fcn(btn, [], cb{2:end});
+pfig = findall(groot, 'Type', 'figure', 'Name', 'Specify Processing Preferences');
+testCase.assertNumElements(pfig, 1, 'expected exactly one Preferences dialog');
+testCase.assertNumElements(findall(pfig, 'Style', 'text', 'String', 'Gamma scale parameterization'), 1, ...
+    'the dialog labels the popup as the refusal names it');
+savebtn = findall(pfig, 'Style', 'pushbutton', 'String', 'Save');
+testCase.assertNumElements(savebtn, 1, 'Save button not found');
+cb = savebtn.Callback;
+k = find(strcmp('newprefs', cb), 1);
+testCase.assertNotEmpty(k, 'the Save callback must carry newprefs');
+np = cb{k + 1};
+at = find(strcmp(cellstr(np.gammascale.String), entry));
+testCase.assertNumElements(at, 1, sprintf('"%s" is not one entry of the gamma scale popup', entry));
+np.gammascale.Value = at;
+fcn = cb{1};
+fcn(savebtn, [], cb{2:end});
+fig = localSetupFigure(testCase);
+analyze = localAnalyzeButton(testCase, fig);
+cb = analyze.Callback;
+k = find(strcmp('psyrat_prefs', cb), 1);
+testCase.assertNotEmpty(k, 'the Analyze callback must carry psyrat_prefs');
+saved = cb{k + 1};
+close all force;
+end
+
+
 function inplists = localInplists(testCase, fig)
 btn = localAnalyzeButton(testCase, fig);
 cb = btn.Callback;
@@ -820,6 +1244,15 @@ end
 
 function localFireAnalyze(testCase, fig)
 btn = localAnalyzeButton(testCase, fig);
+cb = btn.Callback;
+fcn = cb{1};
+fcn(btn, [], cb{2:end});
+end
+
+
+function localPressButton(testCase, fig, label)
+btn = findall(fig, 'Style', 'pushbutton', 'String', label);
+testCase.assertNumElements(btn, 1, [label ' button not found']);
 cb = btn.Callback;
 fcn = cb{1};
 fcn(btn, [], cb{2:end});

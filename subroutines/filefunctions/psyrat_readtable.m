@@ -66,7 +66,7 @@ if ~isempty(varargin)
         delimiter = [];
     end
     
-elseif ~isempty(varargin)
+else
     
     error('varargin:incomplete',... %Error code and associated error
     strcat('WARNING: Inputs are incomplete \n\n',... 
@@ -88,7 +88,7 @@ if ~isempty(ext) && strcmp(ext(1),'.')
 end
 
 %output error if file type is not supported
-if sum(strcmp(ext,supportedfiles)) ~= 1
+if sum(strcmpi(ext,supportedfiles)) ~= 1
 
     error('ext:filetype',... %Error code and associated error
     strcat('WARNING: File type not supported \n\n',... 

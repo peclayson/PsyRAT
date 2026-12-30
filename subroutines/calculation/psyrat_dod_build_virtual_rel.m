@@ -220,10 +220,20 @@ switch mode
             'mode must be ''single'' or ''diff''.');
 end
 
+%Keep the fallback Gamma discriminator when converting an older static fit.
+if isfield(rel_in.out,'gamma_disp') && ~isempty(rel_in.out.gamma_disp) && ...
+        (~isfield(rel_out,'family') || isempty(strtrim(char(string(rel_out.family)))))
+    rel_out.family = 'gamma';
+end
+
 %Assess the selected source fit, retaining its diagnostic source metadata.
 %This does not assess Monte Carlo error of the new derived coefficients.
 if isfield(rel_out,'nchains'); rel_out=psyrat_checkconv(rel_out); end
-rel_out.out.conv.ndivergent=psyrat_total_divergences(rel_out.out.conv.data);
+[known, complete] = psyrat_total_divergences(rel_out.out.conv.data);
+rel_out.out.conv.ndivergent = NaN;
+if complete
+    rel_out.out.conv.ndivergent = known;
+end
 
 psyrat_data_out = psyrat_data;
 psyrat_data_out.rel = rel_out;

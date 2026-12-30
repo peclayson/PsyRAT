@@ -17,14 +17,29 @@ classdef TestInstallationAndWorkflowValidation < PsyRATTestBase
         end
 
         function testCheckVersionsOfDepsWithMockedFiles(testCase)
-            mockDir = localCreateDependencyMockDir();
-            c = onCleanup(@() rmpath(mockDir));
-            addpath(mockDir, '-begin'); %#ok<NASGU>
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            root = fixture.makeRoot(fullfile(fixture.Work,'ready'),'ready');
+            setenv('STAN_HOME',root);
+            [selected,version] = psyrat_locate_ready_cmdstan();
+            testCase.assertEqual(selected,root);
+            testCase.assertEqual(version,'2.40.0');
+            testCase.verifyEqual(psyrat_checkversionsofdeps(), ...
+                struct('cmdstan',1,'matlabstan',1,'matlabprocessmanager',1));
 
+            mockDir = localCreateDependencyMockDir();
+            testCase.addTeardown(@() rmdir(mockDir,'s'));
+            cleanup = onCleanup(@() rmpath(mockDir)); %#ok<NASGU>
+            addpath(mockDir, '-begin');
+            rehash;
+
+            testCase.assertEqual(which('StanModel.m'),fullfile(mockDir,'StanModel.m'));
+            testCase.assertEqual(which('processManager.m'),fullfile(mockDir,'processManager.m'));
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.verifyFalse(active);
+            testCase.verifySubstring(detail,'StanModel');
             versions = psyrat_checkversionsofdeps();
-            testCase.verifyEqual(versions.cmdstan, 1);
-            % Was pinned at the -1 'not useful' sentinel until the bundle
-            % patch-level stamp made a real MatlabStan check possible.
+            testCase.verifyEqual(versions.cmdstan, 0, ...
+                'current-looking mock stamps cannot vouch for the actual providers');
             testCase.verifyEqual(versions.matlabstan, 1);
             testCase.verifyEqual(versions.matlabprocessmanager, 1);
         end
@@ -38,6 +53,43 @@ classdef TestInstallationAndWorkflowValidation < PsyRATTestBase
             testCase.verifyNotEmpty(strfind(txt, 'Matlab version')); %#ok<STREMP>
             testCase.verifyNotEmpty(strfind(txt, 'PsyRAT version:')); %#ok<STREMP>
             testCase.verifyNotEmpty(strfind(txt, 'CmdStan version')); %#ok<STREMP>
+        end
+
+        function testPrintVersionsWithoutMatlabProcessManager(testCase)
+            % A broken install with MatlabProcessManager off the MATLAB path
+            % is exactly when a bug report asks for this output. The report
+            % must still print the versions it can read and name
+            % MatlabProcessManager as not found. It used to pass the empty
+            % result of which() to fileread and stop before printing anything.
+            oldPath = path;
+            c = onCleanup(@() path(oldPath)); %#ok<NASGU>
+            localRemoveFromPath('processManager.m');
+            testCase.assumeEmpty(which('processManager.m'), ...
+                'processManager.m is still on the path, so this case cannot be set up.');
+
+            txt = evalc('psyrat_printversions');
+            testCase.verifyNotEmpty(strfind(txt, 'PsyRAT version:')); %#ok<STREMP>
+            testCase.verifyNotEmpty(strfind(txt, ...
+                'Matlab Process Manager version: not found')); %#ok<STREMP>
+        end
+
+        function testPrintVersionsWithUnreadableMatlabProcessManagerVersion(testCase)
+            % A processManager.m with no "version = '...'" line (for example
+            % a copy from another release) must be reported as unknown. The
+            % parse used to index past the end of the split and stop with an
+            % error before printing anything.
+            mockDir = tempname;
+            mkdir(mockDir);
+            fid = fopen(fullfile(mockDir, 'processManager.m'), 'w');
+            fprintf(fid, 'function p = processManager(varargin)\np = struct();\nend\n');
+            fclose(fid);
+            c = onCleanup(@() rmpath(mockDir));
+            addpath(mockDir, '-begin'); %#ok<NASGU>
+
+            txt = evalc('psyrat_printversions');
+            testCase.verifyNotEmpty(strfind(txt, 'PsyRAT version:')); %#ok<STREMP>
+            testCase.verifyNotEmpty(strfind(txt, ...
+                'Matlab Process Manager version: unknown')); %#ok<STREMP>
         end
 
         function testUpdateCheckWithMockedWebread(testCase)
@@ -79,6 +131,19 @@ classdef TestInstallationAndWorkflowValidation < PsyRATTestBase
             testCase.verifyEqual(info.status, 'update_available');
             testCase.verifyEqual(info.latestReleaseVersion, '0.2.0');
             testCase.verifyFalse(info.isBeta);
+        end
+
+        function testGithubReleaseCheckOffersTheFinalVersionToABeta(testCase)
+            % G192: a user of 0.2.0-beta was told that it is current when 0.2.0 appeared.
+            check = @(v) psyrat_checkgithubreleases('currentversion', v, 'verbose', false, ...
+                'webreadfcn', @localMockStableRelease020);
+            info = check('0.2.0-beta');
+            testCase.verifyEqual(info.status, 'update_available');
+            testCase.verifySubstring(info.message, '0.2.0-beta');
+            info = check('0.2.0');
+            testCase.verifyEqual(info.status, 'current_stable');
+            info = check('0.2.1-beta');
+            testCase.verifyEqual(info.status, 'beta_ahead_of_latest_release');
         end
 
         function testGithubReleaseCheckDetectsBetaBuildAhead(testCase)
@@ -376,6 +441,22 @@ fclose(fid);
 
 depvers = psyrat_dependentsversions;
 localWriteStamp(mockDir, depvers.matlabstan, depvers.matlabstanpatch);
+end
+
+function localRemoveFromPath(fileName)
+%LOCALREMOVEFROMPATH Take every folder that provides fileName off the path.
+%   After this call which(fileName) is empty, provided each copy sits in an
+%   ordinary path folder. The loop stops after 20 folders so a copy that
+%   rmpath cannot remove (for example one in a class or package folder)
+%   cannot hang the run; the caller's assumeEmpty then reports that case.
+%   The caller restores the path.
+for k = 1:20
+    target = which(fileName);
+    if isempty(target)
+        return
+    end
+    rmpath(fileparts(target));
+end
 end
 
 function localWriteStamp(msdir, upstreamVersion, patchLevel)

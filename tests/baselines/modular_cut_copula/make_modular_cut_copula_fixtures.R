@@ -7,7 +7,10 @@
 ## green run proves "unchanged", not "correct". The CSVs this script writes come
 ## from the owner's INDEPENDENT R + CmdStan reference implementation
 ## (person_specific_dynamic_concurrent_modular), so a MATLAB test that matches
-## them is externally grounded rather than self-referential.
+## them is externally grounded rather than self-referential. The MATLAB
+## kernels are ports of that same reference (psyrat_copula_loglik.m:32 and the
+## other "Port of" comments), so agreement shows a faithful port, not an
+## independent confirmation of the science.
 ##
 ## Usage (from anywhere):
 ##

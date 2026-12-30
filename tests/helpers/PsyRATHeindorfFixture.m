@@ -99,7 +99,8 @@ classdef PsyRATHeindorfFixture
             bp = sqrt(bp_var);
             wp = sqrt(bt_var + resid_var);
             nmax = 4000;
-            [~, pt, ~] = psyrat_dep('bp', bp, 'wp', wp, 'obs', [1 nmax], 'CI', ci);
+            [~, pt, ~] = psyrat_rel_sing('gcoeff', 1, 'metric', 'global', ...
+                'bp', bp, 'wp', wp, 'i', sqrt(bt_var), 'obs', [1 nmax], 'CI', ci);
             n = find(pt >= threshold, 1);
             if isempty(n)
                 n = NaN;

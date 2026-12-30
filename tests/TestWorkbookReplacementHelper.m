@@ -12,9 +12,10 @@ classdef TestWorkbookReplacementHelper < PsyRATTestBase
     %reads, so the whitespace checks read the workbook's own XML; every
     %number is compared with readcell exactly, never within a tolerance.
     %
-    %The helper's documented temporary names (psyrat_stage_<k>.xlsx and
-    %psyrat_backup_<k>.xlsx, first free k without regard to case) are what
-    %the decoys imitate: an empty file, a folder and a case variant of each.
+    %The helper's documented temporary names (psyrat_stage_<word>.xlsx and
+    %psyrat_backup_<word>.xlsx, with a random word) are what the decoys
+    %imitate: an empty file, a folder and a case variant of each. The helper
+    %is made to ask for the decoys' names first (TempnameDouble).
     %
     %REPLACEMENT FAULTS use the G110WorkbookHarness movefile/copyfile seam:
     %the first move onto the chosen file fails leaving it intact, or damages
@@ -276,7 +277,7 @@ classdef TestWorkbookReplacementHelper < PsyRATTestBase
             testCase.verifyEmpty([w.inplace, w.elsewhere], 'and nowhere else');
             for k = 1:size(st.writerLog, 1)
                 [~, n, e] = fileparts(st.writerLog{k, 2});
-                testCase.verifyLessThanOrEqual(numel([n e]), 30, ...
+                testCase.verifyLessThanOrEqual(numel([n e]), 45, ...
                     sprintf('the scratch name %s must not grow with the chosen name', [n e]));
             end
             testCase.verifyEqual(readcell(target, 'Range', 'A1:A1'), {'Second'}, 'the file was replaced');
@@ -307,6 +308,39 @@ classdef TestWorkbookReplacementHelper < PsyRATTestBase
             end
             p = G110WorkbookHarness.compareSnapshots(before, G110WorkbookHarness.snapshot(env.work), name, false);
             testCase.verifyEmpty(p, ['decoys must be untouched and nothing left: ' localJoin(p)]);
+            testCase.verifyEmpty(TempnameDouble.left(), ...
+                'harness: the decoys'' names came up, for the new workbook and for the copy');
+        end
+
+        function testEverySaveUsesNewTemporaryNames(testCase)
+            %Two sessions that save into one folder at the same moment both look
+            %for a free name before either has made its file. While the names were
+            %numbered, both took psyrat_stage_1.xlsx (G168). Two saves that find
+            %the same folder contents stand in for the two sessions: the names of
+            %the new workbook and of the copy of the old one must differ. The copy
+            %is kept, by refusing its removal, so that its name can be read.
+            name = 'chosen.xlsx';
+            stage = cell(1, 2);
+            copy = cell(1, 2);
+            for k = 1:2
+                env = localEnv(testCase);
+                target = fullfile(env.work, name);
+                G110WorkbookHarness.plantWorkbook(target);
+                G110WorkbookHarness.armSeams(env, name);
+                G110WorkbookHarness.armFaults(env, 'RefuseDelete', {'psyrat_backup_'});
+                r = localCall(target, {'Header'; ''}, table({'a'}, 1, 'VariableNames', {'L', 'V'}), 2);
+                G110WorkbookHarness.disarmFaults(env);
+                st = G110WorkbookHarness.disarmSeams(env);
+                testCase.assertEmpty(r.errText, r.errText);
+                stage{k} = G110WorkbookHarness.nameOf(st.writerLog{1, 2});
+                left = setdiff(localEntries(env.work), {name});
+                testCase.assertNumElements(left, 1, 'only the copy is left');
+                copy(k) = left;
+            end
+            testCase.verifyTrue(all(startsWith(stage, 'psyrat_stage_')) && ...
+                all(startsWith(copy, 'psyrat_backup_')), localJoin([stage copy]));
+            testCase.verifyNotEqual(stage{1}, stage{2});
+            testCase.verifyNotEqual(copy{1}, copy{2});
         end
 
         function testSilentNumericCorruptionIsRefused(testCase)

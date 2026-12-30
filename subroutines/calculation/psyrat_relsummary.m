@@ -14,29 +14,49 @@ function [psyrat_data,relerr] = psyrat_relsummary(varargin)
 %   'sing_diff' single-occasion difference score; 'sing_diff_sserr'
 %   single-occasion subject-level difference; 'trt' test-retest (multi-occasion);
 %   'trt_sserr' test-retest subject-level error; 'trt_diff' test-retest
-%   difference score. The splits, dynamic-reliability, and
-%   difference-of-differences families do not use this function at all:
-%   psyrat_report reads their results directly (manual chapter 14). A key
+%   difference score. A stored splits, dynamic-reliability or
+%   difference-of-differences result is not summarized by this function:
+%   psyrat_report reads those results directly (manual chapter 14). A key
 %   outside the accepted set, including a stored rel.analysis value such as
 %   'ic', is rejected with error id varargin:analysis.
 %
-% EITHER (for analysis type 'sing', 'sing_sserr', 'sing_diff')
-%  depcutoff - dependability threshold for considering data reliable
-%  meascutoff - which estimate of dependability to use for cutoff (1 - lower
-%   limit of credible interval, 2 - point estimate, 3 - upper limit of
-%   credible interval)
-%  depcentmeas - which measure of central tendency to use for estimating
-%   overall score dependability after applying trial cutoffs (not used in
-%   'sing_sserr')
-%  diffgcoeff - (optional for 'sing_diff') coefficient for difference-score
-%   reliability: 1 - dependability (absolute), 2 - generalizability
-%   (relative). Default is 1.
+% The key must match the stored result: a result whose rel.analysis is ic,
+% ic_sserrvar, ic_diff, ic_diff_sserrvar, trt, trt_sserrvar or trt_diff
+% accepts only that label's key (in that order, the seven keys above), and
+% a splits, dynamic-reliability or difference-of-differences result accepts
+% no key. Either mismatch is rejected with error id
+% relsummary:analysisMismatch, naming the key and the stored label. A result
+% with no rel.analysis field (saved before the field existed), an empty
+% label, or a label this toolbox does not write is not checked.
 %
-% OR (for analysis type 'trt')
-%  gcoeff - g-theory coefficient to calculate 1 - dependability, 2 -
-%   generalizability
-%  reltype - reliability coefficient to calculate 1 - equivalence, 2 -
-%   stability, 3 - equivalence and stability
+% Arguments by key. Each heading below names the keys it covers. An argument
+% marked (required) stops the call with an error when it is missing.
+%
+% For analysis key 'sing', 'sing_sserr', 'sing_diff' and 'sing_diff_sserr':
+%  depcutoff - (required) dependability threshold for considering data
+%   reliable
+%  meascutoff - (required) which estimate of dependability to use for cutoff
+%   (1 - lower limit of credible interval, 2 - point estimate, 3 - upper
+%   limit of credible interval)
+%  depcentmeas - (required for all four keys) which measure of central
+%   tendency to use for estimating overall score dependability after applying
+%   trial cutoffs: 1 - mean, 2 - median (read but not used by 'sing_sserr')
+%  gcoeff - (optional) g-theory coefficient: 1 - dependability (absolute
+%   error), 2 - generalizability (relative error). Default is 1. Used by
+%   'sing' and 'sing_sserr'. On the two difference keys it is validated
+%   but not used, and diffgcoeff sets the coefficient instead.
+%  diffgcoeff - (optional) coefficient for the difference-score keys
+%   'sing_diff' and 'sing_diff_sserr': 1 - dependability (absolute), 2 -
+%   generalizability (relative). Default is 1. On those two keys it sets
+%   both the difference-score coefficient and the coefficient of the
+%   per-event tables, in place of gcoeff. Validated but not used by 'sing'
+%   and 'sing_sserr'.
+%
+% For analysis key 'trt':
+%  gcoeff - (required) g-theory coefficient to calculate 1 - dependability,
+%   2 - generalizability
+%  reltype - (required) reliability coefficient to calculate 1 -
+%   equivalence, 2 - stability, 3 - equivalence and stability
 %  noccmode - (optional) test-retest occasion estimand. 1 - single-occasion
 %   score (n'_o = 1), the default: reliability of a score from n'_i trials at
 %   one occasion, generalizing over the occasion facet. 2 - multi-occasion
@@ -45,12 +65,36 @@ function [psyrat_data,relerr] = psyrat_relsummary(varargin)
 %  nocc - (optional) composite size k for noccmode == 2. Positive integer.
 %   Defaults to the number of observed occasions (numel(unique(time))). Use an
 %   explicit k for a D-study projection. Ignored for the single-occasion score.
-%  relcutoff - reliability threshold for considering data reliable
-%  meascutoff - which estimate of dependability to use for cutoff (1 - lower
-%   limit of credible interval, 2 - point estimate, 3 - upper limit of
-%   credible interval)
-%  relcentmeas - which measure of central tendency to use for estimating
-%   overall score reliability after applying trial cutoffs
+%  relcutoff - (required) reliability threshold for considering data reliable
+%  meascutoff - (required) which estimate of reliability to use for cutoff
+%   (1 - lower limit of credible interval, 2 - point estimate, 3 - upper
+%   limit of credible interval)
+%  relcentmeas - (required) which measure of central tendency to use for
+%   estimating overall score reliability after applying trial cutoffs: 1 -
+%   mean, 2 - median
+%
+% For analysis key 'trt_sserr' (subject-level test-retest):
+%  gcoeff - (optional) g-theory coefficient: 1 - dependability, 2 -
+%   generalizability. Default is 1.
+%  reltype - (required) as for 'trt'
+%  noccmode - (optional) as for 'trt'
+%  nocc - (optional) as for 'trt'
+%  depcutoff - (required) reliability threshold for participant inclusion.
+%   This key takes depcutoff, not relcutoff, and has no central-tendency
+%   argument.
+%  meascutoff - (required) as for 'trt'
+%
+% For analysis key 'trt_diff' (test-retest difference score):
+%  gcoeff - (required) g-theory coefficient for each condition's
+%   reliability, as for 'trt'
+%  diffgcoeff - (optional) coefficient for the difference score: 1 -
+%   dependability (absolute), 2 - generalizability (relative). Default is 1.
+%  reltype - (required) as for 'trt'
+%  noccmode - (optional) as for 'trt'
+%  nocc - (optional) as for 'trt'
+%  relcutoff - (required) as for 'trt'
+%  meascutoff - (required) as for 'trt'
+%  relcentmeas - (required) as for 'trt', but over all participants
 %
 %Optional Input
 % CI - credible interval width. Decimal from 0 to 1. (default: .95)
@@ -62,9 +106,20 @@ function [psyrat_data,relerr] = psyrat_relsummary(varargin)
 %  GUI-produced files; a batch loop then never blocks on a dialog, and the
 %  same condition is still reported through relerr.nogooddata.
 %
+% Option names are matched without regard to case, except analysis, which
+% must be written in lower case. A name outside the accepted list stops the
+% call with error id varargin:unknownOption. The accepted names are:
+% psyrat_data, analysis,
+% interactive, depcutoff, meascutoff, depcentmeas, gcoeff,
+% diffgcoeff, CI, reltype, relcutoff, relcentmeas, noccmode, nocc. The list is
+% the same for every key, so a name another key reads is accepted (and
+% ignored where unused). A misspelled name is therefore refused rather than
+% silently replaced by its default. A missing psyrat_data or analysis is
+% reported first under its own error id.
+%
 %
 %Outputs
-% psyrat_data - rel field will be added to psyrat_data that includes a summary of
+% psyrat_data - relsummary field will be added to psyrat_data that includes a summary of
 %  reliability information for the data
 % relerr - structure array with information about reliabitliy analyses.
 %  Warnings will be provided to the user if they apply to the analyzed
@@ -187,7 +242,7 @@ if ~isempty(varargin)
         error('varargin:incomplete',... %Error code and associated error
             strcat('WARNING: Inputs are incomplete \n\n',...
             'Make sure each variable input is paired with a value \n',...
-            'See help psyrat_dep for more information about inputs'));
+            'See help psyrat_relsummary for more information about inputs'));
     end
     
     %check if psyrat_data was specified.
@@ -209,7 +264,8 @@ if ~isempty(varargin)
     else
         error('varargin:noanalysistype',... %Error code and associated error
             strcat('WARNING: analysis not specified \n\n',...
-            'Please input the analysis to be run: ''sing'' or ''trt'' \n'));
+            'Please input the analysis to be run: sing, sing_sserr, sing_diff,',...
+            ' sing_diff_sserr, trt, trt_sserr, or trt_diff \n'));
     end
     %the key is a dispatch key, not the stored rel.analysis string. Neither
     %switch below has an otherwise arm, so an unknown key used to fall through
@@ -237,6 +293,118 @@ if ~isempty(varargin)
             'See help psyrat_relsummary for more information \n'));
     end
     relanalysis = char(relanalysis);
+
+    %G135: the whitelist above asks only whether the key is one of the seven.
+    %It did not ask whether the key matches the design the result was fitted
+    %under, so a valid key from another branch was dispatched and that branch
+    %ran on whatever stored components it found. Some such pairs died on a
+    %missing field; others completed. Run on fixtures in the
+    %engine's layout, a subject-level test-retest result with 'sing_sserr',
+    %a subject-level difference result with 'sing_diff' and a nonparallel
+    %test-retest splits result with 'trt' each RETURNED a summary with no
+    %error (tests/TestRelsummaryAnalysisKeyGuard.m). So compare the key with
+    %the stored label here, before any branch runs:
+    %  - no label, or an empty one (a result saved before rel.analysis
+    %    existed): no check, so the call behaves exactly as before.
+    %  - a label from a family this function does not summarize (splits,
+    %    dynamic reliability, difference of differences): refused for every
+    %    key, pointing to psyrat_report.
+    %  - a one-facet or test-retest label: the key must be the one
+    %    psyrat_analysis_key returns for that label.
+    %A label psyrat_analysis_family does not recognize (no engine case writes
+    %one) is not checked. Parallel splits are stored as 'ic' or 'trt' with
+    %rel.splits = 2, so they keep the 'sing' and 'trt' routes.
+    if isstruct(psyrat_data) && isfield(psyrat_data,'rel') && ...
+            isstruct(psyrat_data.rel) && isfield(psyrat_data.rel,'analysis') && ...
+            ~isempty(char(psyrat_data.rel.analysis))
+        storedlabel = char(psyrat_data.rel.analysis);
+        storedfamily = psyrat_analysis_family(storedlabel);
+        if any(strcmp(storedfamily,{'splits','dynrel','dod'}))
+            error('relsummary:analysisMismatch',... %Error code and associated error
+                ['WARNING: analysis key ''%s'' cannot summarize this result ' ...
+                '(stored rel.analysis ''%s'')\n\n' ...
+                'Splits, dynamic-reliability and difference-of-differences results\n' ...
+                'do not use psyrat_relsummary; pass them to psyrat_report directly.\n' ...
+                'See help psyrat_relsummary for more information \n'], ...
+                relanalysis, storedlabel);
+        elseif any(strcmp(storedfamily,{'sing','trt'})) && ...
+                ~strcmp(relanalysis,psyrat_analysis_key(storedlabel))
+            error('relsummary:analysisMismatch',... %Error code and associated error
+                ['WARNING: analysis key ''%s'' does not match this result ' ...
+                '(stored rel.analysis ''%s'')\n\n' ...
+                'The key for a result stored as ''%s'' is ''%s''. Another key could\n' ...
+                'summarize the stored components under a different design.\n' ...
+                'See help psyrat_relsummary for more information \n'], ...
+                relanalysis, storedlabel, storedlabel, ...
+                psyrat_analysis_key(storedlabel));
+        end
+    end
+
+    % Resolve a legacy Gamma result only when this caller selected TRT and
+    % the fitted result carries positive Gamma evidence. Work on the returned
+    % data structure so count, retention and reporting helpers see that route.
+    if strcmp(relanalysis,'trt') && isfield(psyrat_data,'rel') && ...
+            (~isfield(psyrat_data.rel,'analysis') || isempty(char(psyrat_data.rel.analysis))) && ...
+            ~isempty(psyrat_gamma_trt_mean_notice(psyrat_data.rel,relanalysis))
+        psyrat_data.rel.analysis = 'trt';
+    end
+
+    %G132: refuse an option name this function does not read. Each option is
+    %looked up by name (find(strcmpi('<name>',varargin),1) below; psyrat_data
+    %and analysis above, analysis with a case-sensitive strcmp), and nothing
+    %checked the names that were NOT looked up, so a misspelled OPTIONAL name
+    %was silently ignored and its default used: 'gcoef',2 on a one-facet key
+    %returned the dependability coefficient (gcoeff default 1) with no error.
+    %The owner's ruling is to stop, not warn.
+    %
+    %The list is the 14 names read anywhere in this file, including the two
+    %read by local_parse_nocc (noccmode, nocc), to which varargin is forwarded.
+    %It is ONE list for every key on purpose, not a list per key: callers pass
+    %some names on keys that validate but do not use them (psyrat_relfigures
+    %and psyrat_criterionfigures pass 'diffgcoeff' on 'sing'), and the help
+    %above documents that as accepted. A name that is valid for another key is
+    %therefore still accepted here; this check catches only names no key reads.
+    %Matching is case-insensitive, like the lookups themselves ('GCOEFF' is
+    %read as gcoeff below). 'analysis' itself is looked up case-sensitively
+    %above, so a call whose only spelling is mis-cased has already stopped
+    %there.
+    %
+    %Placement: the even-length check above guarantees a value follows every
+    %name, so positions 1, 3, 5, ... are the names. This runs after the
+    %psyrat_data and analysis checks, which keep their own error ids, and
+    %before any branch reads its arguments, so it covers every key. A
+    %misspelled REQUIRED name read inside a branch (for example 'depcutof')
+    %now stops here with this id rather than with that branch's own
+    %missing-argument id.
+    knownoptions = {'psyrat_data','analysis','interactive','depcutoff',...
+        'meascutoff','depcentmeas','gcoeff','diffgcoeff','CI','reltype',...
+        'relcutoff','relcentmeas','noccmode','nocc'};
+    for nameind = 1:2:numel(varargin)
+        optname = varargin{nameind};
+        %a name must be one row of char text; anything else (a number, a
+        %cell, a char matrix) cannot name an option. A string scalar (double
+        %quotes) is refused too: the lookups compare char with the cells of
+        %varargin, which does not match a string, so a string name would be
+        %accepted here and then ignored.
+        istextname = ischar(optname) && (isrow(optname) || isempty(optname));
+        if ~istextname || ~any(strcmpi(char(optname),knownoptions))
+            if istextname
+                nametext = ['''' char(optname) ''''];
+            else
+                nametext = ['a value of class ' class(optname) ...
+                    ' (write option names in single quotes)'];
+            end
+            error('varargin:unknownOption',... %Error code and associated error
+                ['WARNING: unrecognized option name %s (argument %d)\n\n' ...
+                'psyrat_relsummary accepts these option names (case is\n' ...
+                'ignored, except that analysis must be lower case):\n' ...
+                '  %s\n' ...
+                'Check the spelling: an unrecognized name would otherwise be\n' ...
+                'ignored and its default used.\n' ...
+                'See help psyrat_relsummary for more information \n'], ...
+                nametext, nameind, strjoin(knownoptions,', '));
+        end
+    end
 end
 
 %Determine whether this run may show interactive GUI dialogs. Resolution
@@ -282,7 +450,7 @@ switch relanalysis
         %If it is not found, set display error.
         ind = find(strcmpi('depcutoff',varargin),1);
         if ~isempty(ind)
-            depcutoff = varargin{ind+1};
+            depcutoff = local_cutoff(varargin{ind+1},'depcutoff');
         else
             error('varargin:depvalue',... %Error code and associated error
                 strcat('WARNING: depvalue not specified \n\n',...
@@ -334,9 +502,9 @@ switch relanalysis
             end
         else
             error('varargin:depcentmeas',... %Error code and associated error
-                strcat('WARNING: Which central tendency to use for ',...
-                'estimating overall score dependability\n',...
-                'Please ented a valid input for depcentmeas\n',...
+                strcat('WARNING: Which central tendency to use for',...
+                ' estimating overall score dependability\n',...
+                'Please enter a valid input for depcentmeas\n',...
                 '1 - mean\n',...
                 '2 - median\n',...
                 'See help psyrat_relsummary for more information \n'));
@@ -383,11 +551,11 @@ switch relanalysis
             ciperc = varargin{ind+1};
             if ciperc > 1 || ciperc < 0
                 error('varargin:ci',... %Error code and associated error
-                    strcat('WARNING: Size of credible interval should ',...
-                    'be a value between 0 and 1\n',...
+                    strcat('WARNING: Size of credible interval should',...
+                    ' be a value between 0 and 1\n',...
                     'A value of ',sprintf(' %2.2f',ciperc),...
                     ' is invalid\n',...
-                    'See help psyrat_depvtrialsplot for more information \n'));
+                    'See help psyrat_relsummary for more information \n'));
             end
         else
             ciperc = .95; %default: 95%
@@ -432,12 +600,12 @@ switch relanalysis
         %check if depcutoff was specified.
         ind = find(strcmpi('depcutoff',varargin),1);
         if ~isempty(ind)
-            depcutoff = varargin{ind+1};
+            depcutoff = local_cutoff(varargin{ind+1},'depcutoff');
         else
             error('varargin:depvalue',... %Error code and associated error
                 strcat('WARNING: depvalue not specified \n\n',...
-                'Please input the reliability threshold for participant ',...
-                'inclusion.\n',...
+                'Please input the reliability threshold for participant',...
+                ' inclusion.\n',...
                 'See help psyrat_relsummary for more information \n'));
         end
 
@@ -475,8 +643,8 @@ switch relanalysis
             ciperc = varargin{ind+1};
             if ciperc > 1 || ciperc < 0
                 error('varargin:ci',... %Error code and associated error
-                    strcat('WARNING: Size of credible interval should ',...
-                    'be a value between 0 and 1\n',...
+                    strcat('WARNING: Size of credible interval should',...
+                    ' be a value between 0 and 1\n',...
                     'A value of ',sprintf(' %2.2f',ciperc),...
                     ' is invalid\n',...
                     'See help psyrat_relsummary for more information \n'));
@@ -521,7 +689,7 @@ switch relanalysis
         %If it is not found, set display error.
         ind = find(strcmpi('relcutoff',varargin),1);
         if ~isempty(ind)
-            relcutoff = varargin{ind+1};
+            relcutoff = local_cutoff(varargin{ind+1},'relcutoff');
         else
             error('varargin:relcutoff',... %Error code and associated error
                 strcat('WARNING: relcutoff not specified \n\n',...
@@ -573,9 +741,9 @@ switch relanalysis
             end
         else
             error('varargin:relcentmeas',... %Error code and associated error
-                strcat('WARNING: Which central tendency to use for ',...
-                'estimating overall score reliability\n',...
-                'Please ented a valid input for relcentmeas\n',...
+                strcat('WARNING: Which central tendency to use for',...
+                ' estimating overall score reliability\n',...
+                'Please enter a valid input for relcentmeas\n',...
                 '1 - mean\n',...
                 '2 - median\n',...
                 'See help psyrat_relsummary for more information \n'));
@@ -588,11 +756,11 @@ switch relanalysis
             ciperc = varargin{ind+1};
             if ciperc > 1 || ciperc < 0
                 error('varargin:ci',... %Error code and associated error
-                    strcat('WARNING: Size of credible interval should ',...
-                    'be a value between 0 and 1\n',...
+                    strcat('WARNING: Size of credible interval should',...
+                    ' be a value between 0 and 1\n',...
                     'A value of ',sprintf(' %2.2f',ciperc),...
                     ' is invalid\n',...
-                    'See help psyrat_depvtrialsplot for more information \n'));
+                    'See help psyrat_relsummary for more information \n'));
             end
         else
             ciperc = .95; %default: 95%
@@ -646,7 +814,7 @@ switch relanalysis
 
         ind = find(strcmpi('relcutoff',varargin),1);
         if ~isempty(ind)
-            relcutoff = varargin{ind+1};
+            relcutoff = local_cutoff(varargin{ind+1},'relcutoff');
         else
             error('varargin:relcutoff',... %Error code and associated error
                 strcat('WARNING: relcutoff not specified \n\n',...
@@ -694,9 +862,9 @@ switch relanalysis
             end
         else
             error('varargin:relcentmeas',... %Error code and associated error
-                strcat('WARNING: Which central tendency to use for ',...
-                'estimating overall score reliability\n',...
-                'Please ented a valid input for relcentmeas\n',...
+                strcat('WARNING: Which central tendency to use for',...
+                ' estimating overall score reliability\n',...
+                'Please enter a valid input for relcentmeas\n',...
                 '1 - mean\n',...
                 '2 - median\n',...
                 'See help psyrat_relsummary for more information \n'));
@@ -707,8 +875,8 @@ switch relanalysis
             ciperc = varargin{ind+1};
             if ciperc > 1 || ciperc < 0
                 error('varargin:ci',... %Error code and associated error
-                    strcat('WARNING: Size of credible interval should ',...
-                    'be a value between 0 and 1\n',...
+                    strcat('WARNING: Size of credible interval should',...
+                    ' be a value between 0 and 1\n',...
                     'A value of ',sprintf(' %2.2f',ciperc),...
                     ' is invalid\n',...
                     'See help psyrat_relsummary for more information \n'));
@@ -783,6 +951,10 @@ switch relanalysis
 
                 data.g(gloc).e(eloc).label = REL.out.labels(gloc);
                 data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+                point = psyrat_fitlme_point(REL,gloc);
+                if ~isempty(point)
+                    data.g(gloc).e(eloc).original_reml_point = point;
+                end
                 data.g(gloc).e(eloc).sig_u.raw = psyrat_draw_column(REL.out.sig_u,gloc);
                 data.g(gloc).e(eloc).sig_e.raw = psyrat_draw_column(REL.out.sig_e,gloc);
                 data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -797,6 +969,10 @@ switch relanalysis
 
                     data.g(gloc).e(eloc).label = REL.out.labels(gloc);
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+                    point = psyrat_fitlme_point(REL,gloc);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_u.raw = psyrat_draw_column(REL.out.sig_u,gloc);
                     data.g(gloc).e(eloc).sig_e.raw = psyrat_draw_column(REL.out.sig_e,gloc);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -813,6 +989,10 @@ switch relanalysis
                     
                     data.g(gloc).e(eloc).label = REL.out.labels(eloc);
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,eloc);
+                    point = psyrat_fitlme_point(REL,eloc);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_u.raw = psyrat_draw_column(REL.out.sig_u,eloc);
                     data.g(gloc).e(eloc).sig_e.raw = psyrat_draw_column(REL.out.sig_e,eloc);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,eloc);
@@ -833,6 +1013,10 @@ switch relanalysis
                     
                     data.g(gloc).e(eloc).label = REL.out.labels(i);
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,i);
+                    point = psyrat_fitlme_point(REL,i);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_u.raw = psyrat_draw_column(REL.out.sig_u,i);
                     data.g(gloc).e(eloc).sig_e.raw = psyrat_draw_column(REL.out.sig_e,i);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,i);
@@ -875,12 +1059,12 @@ switch relanalysis
         switch meascutoff
             case 1
                 relsummary.meascutoff = strcat('Lower Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
             case 2
                 relsummary.meascutoff = 'Point Estimate';
             case 3
                 relsummary.meascutoff = strcat('Upper Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
         end
         
         %compute dependability data for each group and event
@@ -911,7 +1095,7 @@ switch relanalysis
                     local_observed_trial_info(REL,gloc,eloc);
                 ntrials = max(trltable.GroupCount(:)) + 1000;
                 
-                [llrel,mrel,ulrel] = psyrat_rel_sing('gcoeff',gcoeff,'metric','global',...
+                [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global',...
                     'bp',data.g(gloc).e(eloc).sig_u.raw,...
                     'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                     'obs',[1 ntrials],'CI',ciperc);
@@ -1024,7 +1208,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).dep.ll,...
                         relsummary.group(gloc).event(eloc).dep.m,...
                         relsummary.group(gloc).event(eloc).dep.ul] =...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',depcent,'CI',ciperc);
                     
@@ -1093,7 +1277,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).dep.ll,...
                         relsummary.group(gloc).event(eloc).dep.m,...
                         relsummary.group(gloc).event(eloc).dep.ul] =...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',depcent,'CI',ciperc);
                     
@@ -1122,7 +1306,7 @@ switch relanalysis
                 [relsummary.group(gloc).event(eloc).icc.ll,...
                     relsummary.group(gloc).event(eloc).icc.m,...
                     relsummary.group(gloc).event(eloc).icc.ul] = ...
-                    psyrat_rel_sing('gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                    psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
                     'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,'CI',ciperc);
                 
                 relsummary.group(gloc).event(eloc).betsd.m = ...
@@ -1173,7 +1357,7 @@ switch relanalysis
                     %compute dependability
                     
                     
-                    [llrel,mrel,ulrel] = psyrat_rel_sing('gcoeff',gcoeff,'metric','global',...
+                    [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global',...
                         'bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',[1 ntrials],'CI',ciperc);
@@ -1323,7 +1507,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).dep.ll,...
                         relsummary.group(gloc).event(eloc).dep.m,...
                         relsummary.group(gloc).event(eloc).dep.ul] =...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',depcent,'CI',ciperc);
                     
@@ -1354,7 +1538,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).icc.ll,...
                         relsummary.group(gloc).event(eloc).icc.m,...
                         relsummary.group(gloc).event(eloc).icc.ul] = ...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,'CI',ciperc);
                     
                     relsummary.group(gloc).event(eloc).betsd.m = ...
@@ -1403,7 +1587,7 @@ switch relanalysis
                     
                     
                     
-                    [llrel,mrel,ulrel] = psyrat_rel_sing('gcoeff',gcoeff,'metric','global',...
+                    [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global',...
                         'bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',[1 ntrials],'CI',ciperc);
@@ -1555,7 +1739,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).dep.ll,...
                         relsummary.group(gloc).event(eloc).dep.m,...
                         relsummary.group(gloc).event(eloc).dep.ul] =...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                         'obs',depcent,'CI',ciperc);
                     
@@ -1586,7 +1770,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).icc.ll,...
                         relsummary.group(gloc).event(eloc).icc.m,...
                         relsummary.group(gloc).event(eloc).icc.ul] = ...
-                        psyrat_rel_sing('gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                        psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
                         'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,'CI',ciperc);
                     
                     relsummary.group(gloc).event(eloc).betsd.m = ...
@@ -1632,7 +1816,7 @@ switch relanalysis
                         
                         
                         
-                        [llrel,mrel,ulrel] = psyrat_rel_sing('gcoeff',gcoeff,'metric','global',...
+                        [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global',...
                             'bp',data.g(gloc).e(eloc).sig_u.raw,...
                             'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                             'obs',[1 ntrials],'CI',ciperc);
@@ -1795,7 +1979,7 @@ switch relanalysis
                         [relsummary.group(gloc).event(eloc).dep.ll,...
                             relsummary.group(gloc).event(eloc).dep.m,...
                             relsummary.group(gloc).event(eloc).dep.ul] =...
-                            psyrat_rel_sing('gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                            psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','global','bp',data.g(gloc).e(eloc).sig_u.raw,...
                             'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,...
                             'obs',depcent,'CI',ciperc);
                         
@@ -1835,7 +2019,7 @@ switch relanalysis
                         [relsummary.group(gloc).event(eloc).icc.ll,...
                             relsummary.group(gloc).event(eloc).icc.m,...
                             relsummary.group(gloc).event(eloc).icc.ul] = ...
-                            psyrat_rel_sing('gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
+                            psyrat_rel_with_point(@psyrat_rel_sing,data.g(gloc).e(eloc),'gcoeff',gcoeff,'metric','icc','bp',data.g(gloc).e(eloc).sig_u.raw,...
                             'wp',local_total_within(data.g(gloc).e(eloc).sig_e.raw, data.g(gloc).e(eloc).sig_trl.raw),'i',data.g(gloc).e(eloc).sig_trl.raw,'CI',ciperc);
                         
                         relsummary.group(gloc).event(eloc).betsd.m = ...
@@ -1883,6 +2067,7 @@ switch relanalysis
         
         %place psyrat_data.data in REL to work with
         REL = psyrat_data.rel;
+        gaussian9 = psyrat_gaussian9_origin(REL);
         
         %create a data structure for storing outputs
         data = struct;
@@ -2005,12 +2190,12 @@ switch relanalysis
         switch meascutoff
             case 1
                 relsummary.meascutoff = strcat('Lower Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
             case 2
                 relsummary.meascutoff = 'Point Estimate';
             case 3
                 relsummary.meascutoff = strcat('Upper Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
         end
         
         %compute dependability data for each group and event
@@ -2571,6 +2756,7 @@ switch relanalysis
                 'er_var',cell2mat(REL.out.b_sigma{:,gloc}),...
                 'wp_cov',wp_cov,...
                 'obs',[trls1 trls2],...
+                'gaussian9',gaussian9,...
                 'est',diff_est,...
                 'CI',relsummary.ciperc);
             
@@ -2599,6 +2785,7 @@ switch relanalysis
                 'er_var',cell2mat(REL.out.b_sigma{:,gloc}),...
                 'wp_cov',wp_cov,...
                 'est',diff_est,...
+                'gaussian9',gaussian9,...
                 'CI',relsummary.ciperc,...
                 'depcutoff',depcutoff,...
                 'meascutoff',meascutoff,...
@@ -2814,12 +3001,12 @@ switch relanalysis
         switch meascutoff
             case 1
                 relsummary.meascutoff = strcat('Lower Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
             case 2
                 relsummary.meascutoff = 'Point Estimate';
             case 3
                 relsummary.meascutoff = strcat('Upper Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
         end
         
         %compute dependability data for each group and event
@@ -3512,6 +3699,10 @@ switch relanalysis
         else
             relsummary.gcoeff_name = 'gen';
         end
+        meanNotice = psyrat_gamma_trt_mean_notice(REL);
+        if ~isempty(meanNotice)
+            relsummary.component_mean_notice = meanNotice;
+        end
 
         %RC-26. The per-participant coefficient below is computed FROM reltype
         %(see the local_ssrel_trt_call further down), so a run is one of CE/CS/
@@ -3533,12 +3724,12 @@ switch relanalysis
         switch meascutoff
             case 1
                 relsummary.meascutoff = strcat('Lower Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
             case 2
                 relsummary.meascutoff = 'Point Estimate';
             case 3
                 relsummary.meascutoff = strcat('Upper Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
         end
 
         %compute the per-subject test-retest coefficient for each group and event
@@ -3588,6 +3779,10 @@ switch relanalysis
 
                 ssrel_table = local_ssrel_trt_call(data.g(gloc).e(eloc),...
                     gcoeff,reltype,idtable,ciperc,effnocc);
+                if ~isempty(meanNotice)
+                    %the limits of the SEM stay; these posterior means are infinite
+                    ssrel_table{:,{'sem_pt','ss_errvar','bp_var','pop_errvar'}} = NaN;
+                end
                 relsummary = local_store_ss_chunk(relsummary,ssrel_table,...
                     gloc,eloc,meascutoff,depcutoff);
             end
@@ -3695,6 +3890,10 @@ switch relanalysis
 
                 data.g(gloc).e(eloc).label = REL.out.labels{gloc};
                 data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+                point = psyrat_fitlme_point(REL,gloc);
+                if ~isempty(point)
+                    data.g(gloc).e(eloc).original_reml_point = point;
+                end
                 data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,gloc);
                 data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,gloc);
                 data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -3713,6 +3912,10 @@ switch relanalysis
                     
                     data.g(gloc).e(eloc).label = REL.out.labels{gloc};
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+                    point = psyrat_fitlme_point(REL,gloc);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,gloc);
                     data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,gloc);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -3733,6 +3936,10 @@ switch relanalysis
                     
                     data.g(gloc).e(eloc).label = REL.out.labels{eloc};
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,eloc);
+                    point = psyrat_fitlme_point(REL,eloc);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,eloc);
                     data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,eloc);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,eloc);
@@ -3757,6 +3964,10 @@ switch relanalysis
                     
                     data.g(gloc).e(eloc).label = REL.out.labels{ii};
                     data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,ii);
+                    point = psyrat_fitlme_point(REL,ii);
+                    if ~isempty(point)
+                        data.g(gloc).e(eloc).original_reml_point = point;
+                    end
                     data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,ii);
                     data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,ii);
                     data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,ii);
@@ -3778,6 +3989,10 @@ switch relanalysis
         %edge for this arm's variance-component quantiles; see the 'sing' arm
         %above for why the component SDs follow ciperc rather than a fixed 95%
         ciedge = (1-ciperc)./2;
+        meanNotice = psyrat_gamma_trt_mean_notice(REL);
+        if ~isempty(meanNotice)
+            relsummary.component_mean_notice = meanNotice;
+        end
         
         if reltype == 1
             relsummary.reltype_name = 'ic';
@@ -3814,12 +4029,12 @@ switch relanalysis
         switch meascutoff
             case 1
                 relsummary.meascutoff = strcat('Lower Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
             case 2
                 relsummary.meascutoff = 'Point Estimate';
             case 3
                 relsummary.meascutoff = strcat('Upper Limit of ',...
-                    sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+                    sprintf(' %g',ciperc*100),'% Credible Interval');
         end
         
         
@@ -3852,7 +4067,7 @@ switch relanalysis
                 ntrials = max(trltable.GroupCount(:)) + 1000;
                 
                 
-                [llrel,mrel,ulrel] = psyrat_rel_trt(...
+                [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                     'gcoeff',gcoeff,...
                     'reltype',reltype,...
                     'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -3973,7 +4188,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).rel.ll,...
                         relsummary.group(gloc).event(eloc).rel.m,...
                         relsummary.group(gloc).event(eloc).rel.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4058,7 +4273,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).rel.ll,...
                         relsummary.group(gloc).event(eloc).rel.m,...
                         relsummary.group(gloc).event(eloc).rel.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4098,7 +4313,7 @@ switch relanalysis
                 [relsummary.group(gloc).event(eloc).icc.ll,...
                     relsummary.group(gloc).event(eloc).icc.m,...
                     relsummary.group(gloc).event(eloc).icc.ul] = ...
-                    psyrat_rel_trt(...
+                    psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                     'gcoeff',gcoeff,...
                     'reltype',reltype,...
                     'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4110,19 +4325,11 @@ switch relanalysis
                     'err',data.g(gloc).e(eloc).sig_err.raw,...
                     'obs',1,'nocc',1,'CI',ciperc);
 
-                relsummary.group(gloc).event(eloc).betsd.m = ...
-                    mean(data.g(gloc).e(eloc).sig_id.raw);
-                relsummary.group(gloc).event(eloc).betsd.ll = ...
-                    quantile(data.g(gloc).e(eloc).sig_id.raw,ciedge);
-                relsummary.group(gloc).event(eloc).betsd.ul = ...
-                    quantile(data.g(gloc).e(eloc).sig_id.raw,1-ciedge);
-
-                relsummary.group(gloc).event(eloc).witsd.m = ...
-                    mean(data.g(gloc).e(eloc).sig_err.raw);
-                relsummary.group(gloc).event(eloc).witsd.ll = ...
-                    quantile(data.g(gloc).e(eloc).sig_err.raw,ciedge);
-                relsummary.group(gloc).event(eloc).witsd.ul = ...
-                    quantile(data.g(gloc).e(eloc).sig_err.raw,1-ciedge);
+                d = data.g(gloc).e(eloc);
+                relsummary.group(gloc).event(eloc).betsd = ...
+                    local_trt_sd_summary(d.sig_id.raw,ciedge,meanNotice);
+                relsummary.group(gloc).event(eloc).witsd = ...
+                    local_trt_sd_summary(d.sig_err.raw,ciedge,meanNotice);
 
             case 2 %possible multiple groups but no event types to consider
                 
@@ -4159,7 +4366,7 @@ switch relanalysis
                     
                     
                     
-                    [llrel,mrel,ulrel] = psyrat_rel_trt(...
+                    [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4387,7 +4594,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).rel.ll,...
                         relsummary.group(gloc).event(eloc).rel.m,...
                         relsummary.group(gloc).event(eloc).rel.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4433,7 +4640,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).icc.ll,...
                         relsummary.group(gloc).event(eloc).icc.m,...
                         relsummary.group(gloc).event(eloc).icc.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4445,19 +4652,11 @@ switch relanalysis
                         'err',data.g(gloc).e(eloc).sig_err.raw,...
                         'obs',1,'nocc',1,'CI',ciperc);
                     
-                    relsummary.group(gloc).event(eloc).betsd.m = ...
-                        mean(data.g(gloc).e(eloc).sig_id.raw);
-                    relsummary.group(gloc).event(eloc).betsd.ll = ...
-                        quantile(data.g(gloc).e(eloc).sig_id.raw,ciedge);
-                    relsummary.group(gloc).event(eloc).betsd.ul = ...
-                        quantile(data.g(gloc).e(eloc).sig_id.raw,1-ciedge);
-                    
-                    relsummary.group(gloc).event(eloc).witsd.m = ...
-                        mean(data.g(gloc).e(eloc).sig_err.raw);
-                    relsummary.group(gloc).event(eloc).witsd.ll = ...
-                        quantile(data.g(gloc).e(eloc).sig_err.raw,ciedge);
-                    relsummary.group(gloc).event(eloc).witsd.ul = ...
-                        quantile(data.g(gloc).e(eloc).sig_err.raw,1-ciedge);
+                    d = data.g(gloc).e(eloc);
+                    relsummary.group(gloc).event(eloc).betsd = ...
+                        local_trt_sd_summary(d.sig_id.raw,ciedge,meanNotice);
+                    relsummary.group(gloc).event(eloc).witsd = ...
+                        local_trt_sd_summary(d.sig_err.raw,ciedge,meanNotice);
                     
                     
                 end
@@ -4492,7 +4691,7 @@ switch relanalysis
                     ntrials = max(trltable.GroupCount(:)) + 1000;
                     
                     
-                    [llrel,mrel,ulrel] = psyrat_rel_trt(...
+                    [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4655,7 +4854,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).rel.ll,...
                         relsummary.group(gloc).event(eloc).rel.m,...
                         relsummary.group(gloc).event(eloc).rel.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4694,7 +4893,7 @@ switch relanalysis
                     [relsummary.group(gloc).event(eloc).icc.ll,...
                         relsummary.group(gloc).event(eloc).icc.m,...
                         relsummary.group(gloc).event(eloc).icc.ul] = ...
-                        psyrat_rel_trt(...
+                        psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                         'gcoeff',gcoeff,...
                         'reltype',reltype,...
                         'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4706,19 +4905,11 @@ switch relanalysis
                         'err',data.g(gloc).e(eloc).sig_err.raw,...
                         'obs',1,'nocc',1,'CI',ciperc);
                     
-                    relsummary.group(gloc).event(eloc).betsd.m = ...
-                        mean(data.g(gloc).e(eloc).sig_id.raw);
-                    relsummary.group(gloc).event(eloc).betsd.ll = ...
-                        quantile(data.g(gloc).e(eloc).sig_id.raw,ciedge);
-                    relsummary.group(gloc).event(eloc).betsd.ul = ...
-                        quantile(data.g(gloc).e(eloc).sig_id.raw,1-ciedge);
-                    
-                    relsummary.group(gloc).event(eloc).witsd.m = ...
-                        mean(data.g(gloc).e(eloc).sig_err.raw);
-                    relsummary.group(gloc).event(eloc).witsd.ll = ...
-                        quantile(data.g(gloc).e(eloc).sig_err.raw,ciedge);
-                    relsummary.group(gloc).event(eloc).witsd.ul = ...
-                        quantile(data.g(gloc).e(eloc).sig_err.raw,1-ciedge);
+                    d = data.g(gloc).e(eloc);
+                    relsummary.group(gloc).event(eloc).betsd = ...
+                        local_trt_sd_summary(d.sig_id.raw,ciedge,meanNotice);
+                    relsummary.group(gloc).event(eloc).witsd = ...
+                        local_trt_sd_summary(d.sig_err.raw,ciedge,meanNotice);
                     
                 end
                 
@@ -4753,7 +4944,7 @@ switch relanalysis
                         
                         
                         
-                        [llrel,mrel,ulrel] = psyrat_rel_trt(...
+                        [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                             'gcoeff',gcoeff,...
                             'reltype',reltype,...
                             'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4945,7 +5136,7 @@ switch relanalysis
                         [relsummary.group(gloc).event(eloc).rel.ll,...
                             relsummary.group(gloc).event(eloc).rel.m,...
                             relsummary.group(gloc).event(eloc).rel.ul] = ...
-                            psyrat_rel_trt(...
+                            psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                             'gcoeff',gcoeff,...
                             'reltype',reltype,...
                             'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -4993,7 +5184,7 @@ switch relanalysis
                         [relsummary.group(gloc).event(eloc).icc.ll,...
                             relsummary.group(gloc).event(eloc).icc.m,...
                             relsummary.group(gloc).event(eloc).icc.ul] = ...
-                            psyrat_rel_trt(...
+                            psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                             'gcoeff',gcoeff,...
                             'reltype',reltype,...
                             'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -5005,19 +5196,11 @@ switch relanalysis
                             'err',data.g(gloc).e(eloc).sig_err.raw,...
                             'obs',1,'nocc',1,'CI',ciperc);
                         
-                        relsummary.group(gloc).event(eloc).betsd.m = ...
-                            mean(data.g(gloc).e(eloc).sig_id.raw);
-                        relsummary.group(gloc).event(eloc).betsd.ll = ...
-                            quantile(data.g(gloc).e(eloc).sig_id.raw,ciedge);
-                        relsummary.group(gloc).event(eloc).betsd.ul = ...
-                            quantile(data.g(gloc).e(eloc).sig_id.raw,1-ciedge);
-                        
-                        relsummary.group(gloc).event(eloc).witsd.m = ...
-                            mean(data.g(gloc).e(eloc).sig_err.raw);
-                        relsummary.group(gloc).event(eloc).witsd.ll = ...
-                            quantile(data.g(gloc).e(eloc).sig_err.raw,ciedge);
-                        relsummary.group(gloc).event(eloc).witsd.ul = ...
-                            quantile(data.g(gloc).e(eloc).sig_err.raw,1-ciedge);
+                        d = data.g(gloc).e(eloc);
+                        relsummary.group(gloc).event(eloc).betsd = ...
+                            local_trt_sd_summary(d.sig_id.raw,ciedge,meanNotice);
+                        relsummary.group(gloc).event(eloc).witsd = ...
+                            local_trt_sd_summary(d.sig_err.raw,ciedge,meanNotice);
                         
                     end
                 end
@@ -5096,14 +5279,26 @@ for gloc = 1:numel(relsummary.group)
         else
             relsummary.group(gloc).diffscore.summary_population = 'retained';
         end
-        if strcmpi(psyrat_data.rel.analysis,'trt_diff')
-            relsummary.group(gloc).diffscore.trlcutoff.cutoff_extrapolated = ...
+        if strcmpi(psyrat_data.rel.analysis,'trt_diff') %at observed counts, not projected, unless both events have a cutoff
+            relsummary.group(gloc).diffscore.trlcutoff.cutoff_extrapolated = all([relsummary.group(gloc).event.trlcutoff] > 0) && ...
                 any([relsummary.group(gloc).event.cutoff_extrapolated]);
+        end
+    end
+end
+%Virtual event and pair summaries retain their draws and bounded coefficients.
+%The arithmetic within-person SD has no reportable mean or reviewed interval.
+if psyrat_gaussian9_origin(psyrat_data.rel)
+    for gloc = 1:numel(relsummary.group)
+        for eloc = 1:numel(relsummary.group(gloc).event)
+            relsummary.group(gloc).event(eloc).witsd = struct('m',NaN,'ll',NaN,'ul',NaN);
         end
     end
 end
 %store relsummary information
 psyrat_data.relsummary = relsummary;
+if isfield(relsummary,'meascutoff')
+    psyrat_data.relsummary.meascutoff = psyrat_cutoff_measure_label(psyrat_data);
+end
 psyrat_data.relsummary.data = data;
 
 %Collect any admissibility records the coefficient kernels attached to the
@@ -5114,7 +5309,7 @@ psyrat_data.relsummary.data = data;
 %in the .psyrat file either. Consumers surface it beside the numbers -- see the
 %gbias_note precedent in psyrat_splits_summary.
 psyrat_data.relsummary.admissibility_note = ...
-    psyrat_admissibility_collect(psyrat_data.relsummary);
+    psyrat_admissibility_collect(psyrat_data.relsummary,psyrat_gaussian9_origin(psyrat_data.rel));
 
 end
 
@@ -5160,12 +5355,12 @@ end
 switch meascutoff
     case 1
         relsummary.meascutoff = strcat('Lower Limit of ',...
-            sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+            sprintf(' %g',ciperc*100),'% Credible Interval');
     case 2
         relsummary.meascutoff = 'Point Estimate';
     case 3
         relsummary.meascutoff = strcat('Upper Limit of ',...
-            sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+            sprintf(' %g',ciperc*100),'% Credible Interval');
 end
 
 for gloc = 1:ngroups
@@ -5187,8 +5382,15 @@ for gloc = 1:ngroups
     end
     if isempty(err_varcov)
         wp_cov = zeros(size(bsigma,1),1);
+        er_group = bsigma;
     else
         wp_cov = squeeze(err_varcov(:,2,1));
+        %G200 (owner ruling 2026-12-24): the group coefficient describes the
+        %average over participants, so the error variances come from the same
+        %averaged matrix as the covariance. bsigma describes a typical
+        %participant; pairing it with the averaged covariance describes nobody.
+        %psyrat_diffrel takes log SDs, hence 0.5*log(variance).
+        er_group = 0.5 .* log([err_varcov(:,1,1) err_varcov(:,2,2)]);
     end
 
     event_tables = cell(1,2);
@@ -5299,7 +5501,7 @@ for gloc = 1:ngroups
     diffscore = psyrat_diffrel(...
         'bp',idvar,...
         'bt',trlvar,...
-        'er_var',bsigma,...
+        'er_var',er_group,...
         'wp_cov',wp_cov,...
         'obs',obs,...
         'est',diff_est,...
@@ -5508,6 +5710,15 @@ if ~isfield(out,'sig_trl') || isempty(out.sig_trl)
     end
 elseif ~isfield(out,'sig_trl_source') || isempty(out.sig_trl_source)
     out.sig_trl_source = 'estimated';
+end
+end
+
+function stats = local_trt_sd_summary(draws,ciedge,meanNotice)
+if isempty(meanNotice)
+    stats = struct('m',mean(draws),'ll',quantile(draws,ciedge), ...
+        'ul',quantile(draws,1-ciedge));
+else
+    stats = psyrat_gamma_trt_interval(draws,ciedge);
 end
 end
 
@@ -5794,15 +6005,19 @@ relsummary.noccmode = noccmode;
 relsummary.nocc = effnocc;
 relsummary.nobservedocc = nobservedocc;
 relsummary.nocc_name = nocc_name;
+meanNotice = psyrat_gamma_trt_mean_notice(REL);
+if ~isempty(meanNotice)
+    relsummary.component_mean_notice = meanNotice;
+end
 switch meascutoff
     case 1
         relsummary.meascutoff = strcat('Lower Limit of ',...
-            sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+            sprintf(' %g',ciperc*100),'% Credible Interval');
     case 2
         relsummary.meascutoff = 'Point Estimate';
     case 3
         relsummary.meascutoff = strcat('Upper Limit of ',...
-            sprintf(' %2.0f',ciperc*100),'% Credible Interval');
+            sprintf(' %g',ciperc*100),'% Credible Interval');
 end
 
 for gloc = 1:ngroups
@@ -5856,8 +6071,11 @@ for gloc = 1:ngroups
         trltable = varfun(@length,eventdata,'GroupingVariables',{'id','time'});
         uid = unique(trltable.id,'stable');
         percell = zeros(numel(uid),1);
+        fewest = zeros(numel(uid),1); %smallest count of any occasion, for the cutoff
         for k = 1:numel(uid)
-            percell(k) = mean(trltable.GroupCount(ismember(trltable.id,uid(k))));
+            counts = trltable.GroupCount(ismember(trltable.id,uid(k)));
+            percell(k) = mean(counts);
+            fewest(k) = min(counts);
         end
         percell_by_event{eloc} = percell;
         uid_by_event{eloc} = uid;
@@ -5895,7 +6113,9 @@ for gloc = 1:ngroups
             ev.trlcutoff = trlcutoff;
             ev.relcutoff = struct('m',mrel(trlcutoff),'ll',llrel(trlcutoff),...
                 'ul',ulrel(trlcutoff));
-            inc = percell >= trlcutoff;
+            %G201 (owner ruling 2026-12-24): every occasion has to reach the
+            %cutoff, as for ordinary test-retest scores
+            inc = fewest >= trlcutoff;
             ev.eventgoodids = uid(inc);
             ev.eventbadids = uid(~inc);
             if isempty(ev.eventgoodids)
@@ -5917,8 +6137,8 @@ for gloc = 1:ngroups
             'txp',sig_tid,'oxp',sig_oid,'txo',sig_to,'err',sig_err,...
             'obs',relcent,'nocc',effnocc,'CI',ciperc);
         ev.rel.meas = relcent;
-        %alias .dep to .rel: the difference-score tables (psyrat_depoverallt)
-        %read .dep while the cutoff table (psyrat_depcutofft) reads .rel.
+        %alias .dep to .rel: the overall table (psyrat_depoverallt) reads .dep.
+        %For this design the cutoff table (psyrat_depcutofft) reads .relcutoff.
         ev.dep = ev.rel;
 
         %ICC = single-observation reliability (one trial at one occasion), so it
@@ -5931,10 +6151,8 @@ for gloc = 1:ngroups
             'txp',sig_tid,'oxp',sig_oid,'txo',sig_to,'err',sig_err,...
             'obs',1,'nocc',1,'CI',ciperc);
 
-        ev.betsd = struct('m',mean(sig_id),'ll',quantile(sig_id,ciedge),...
-            'ul',quantile(sig_id,1-ciedge));
-        ev.witsd = struct('m',mean(sig_err),'ll',quantile(sig_err,ciedge),...
-            'ul',quantile(sig_err,1-ciedge));
+        ev.betsd = local_trt_sd_summary(sig_id,ciedge,meanNotice);
+        ev.witsd = local_trt_sd_summary(sig_err,ciedge,meanNotice);
 
         relsummary.group(gloc).event(eloc) = ev;
     end
@@ -6181,4 +6399,14 @@ for k = 1:numel(blocks)
     counts = [counts;tally.GroupCount]; %#ok<AGROW>
 end
 info = local_trial_info(counts);
+end
+
+function v = local_cutoff(v,name)
+%A reliability threshold is a proportion. A percentage (80) was accepted: no
+%coefficient reaches it, so every participant was excluded (G227).
+if ~(isnumeric(v) && isreal(v) && isscalar(v) && v >= 0 && v <= 1)
+    error('varargin:cutoffrange', ...
+        ['WARNING: ''%s'' must be one number from 0 to 1.\n\n' ...
+        'How to fix: give the threshold as a proportion, such as .80 and not 80.'],name);
+end
 end

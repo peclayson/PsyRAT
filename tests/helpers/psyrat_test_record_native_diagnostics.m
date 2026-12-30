@@ -1,6 +1,9 @@
 function psyrat_test_record_native_diagnostics(testCase,rel)
-%Live integration check and optional evidence capture, not an adequacy gate.
-%Existing recovery targets/tolerances stay in their original test classes.
+%Live integration check, optional evidence capture, and convergence gate of the native
+%recovery classes. A fit that fails the early check skips the test (see
+%psyrat_assume_converged), after the evidence file is written. This is no adequacy gate:
+%there is no MCSE or coverage certificate, and the targets and tolerances of the recovery
+%stay in the test classes.
 tables=rel.out.conv.data;
 if ~iscell(tables{1}); tables={tables}; end
 for k=1:numel(tables)
@@ -18,9 +21,7 @@ if ~isempty(folder)
     if ~isfolder(folder); mkdir(folder); end
     [~,revision]=system('git rev-parse HEAD');
     evidence_scope='Existing Gaussian point-recovery/output fixture; no MCSE or coverage certificate';
-    if isa(testCase,'TestDodNativeHmcRecovery')
-        evidence_scope='Pipeline regression only: existing generator has person-nested trial effects; see NATIVE_RECOVERY_LANE_REVIEW.md';
-    end
     save(fullfile(folder,[class(testCase) '.mat']),'rel','revision','evidence_scope','-v7');
 end
+psyrat_assume_converged(testCase,rel,class(testCase));
 end

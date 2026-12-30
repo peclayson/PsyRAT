@@ -76,6 +76,7 @@ classdef TestGammaDiffDynrelSserrLsRecovery < PsyRATTestBase
 
             rel = localRunGammaDiffDynrelSserrLs(testCase, tbl, ...
                 'recov_gamma_diffdynrel_sserr_ls');
+            psyrat_assume_converged(testCase, rel, 'gamma diff dynrel sserr LS');
 
             % Route through the summary: that is the new branch, and it is where a
             % misrouted analysis-13 run would silently produce the GROUP result

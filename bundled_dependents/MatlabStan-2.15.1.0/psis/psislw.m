@@ -35,7 +35,7 @@ for i1=1:size(lw,2)
     x=x-max(x);
     % Divide log weights into body and right tail
     n=numel(x);
-    % PsyRAT local patch (base-MATLAB compatibility, B40): prctile is a
+    % PsyRAT local patch (base-MATLAB compatibility, B40, 2026-08-21): prctile is a
     % Statistics and Machine Learning Toolbox function. MATLAB documents
     % prctile(x,p) as quantile(x,p/100). Checked rather than taken on the
     % documentation's word: bit-identical over 200 random vectors (n 3-500,

@@ -161,8 +161,8 @@ Checkpoint: the Command Window should print "Early-workflow Rhat/ESS check:
 passed" and "Final-inference readiness: unassessed (quantity-specific MCSE and
 uncertainty calibration required)", then "Saving Processed Data...", with no
 divergent-transition warning before them. The largest R-hat in the CmdStan
-summary should be 1.00 (an exported table header records the divergence count,
-here 0).
+summary should be below 1.01 (an exported table header records it, here 1.0073,
+and the divergence count, here 0).
 
 ## 13.5 The splits viewer
 
@@ -172,13 +172,13 @@ early-workflow check as passed, gives final-inference readiness as unassessed,
 and lists the diagnostic source for the fit. It does not block anything, so
 read it and close it.
 
-![Data-Splits Reliability: View Results. The banner names the analysis unit and the red line states the bias caveat that applies to every relative coefficient below.](images/viewer_splits.png)
+![Data-Splits Reliability: View Results. The banner names the analysis unit, and the red line says when the relative coefficients are bounds.](images/viewer_splits.png)
 
 The window is titled Data-Splits Reliability: View Results. Under the dataset
 name sits a banner reading "Analysis unit: SPLITS (each score is the mean of n_i
 items)", and under that, in red, the caveat that Section 13.6 explains:
 
-> Dependability is exact; generalizability is a downward-biased lower bound.
+> G and relative SEM bounds require common split weights across participants.
 
 Two controls and five buttons follow.
 
@@ -206,9 +206,12 @@ explains it.
 The window is titled Data-splits reliability: coefficients. Its columns are
 Stratum, Coefficient, n splits, n occasions, Dependability, D low, D high,
 Generalizability (lower bound), G low, G high, SEM (abs), and
-SEM (rel, upper bound). A fuller version of the bias note sits under the
-table. It adds that the relative SEM is correspondingly an upper bound and
-that dependability is exact for the person-averaged error.
+SEM (rel, upper bound). The note under the table says more. Every participant in
+this file has the same 16 splits, so each split mean counts equally in everyone's
+score. The note calls this common ordinal split weights; the term does not refer to
+the item counts in the `weight` column. Generalizability is then a lower bound and
+the relative SEM an upper bound. Dependability uses the full person-averaged error
+variance.
 
 There is one row, because this design has one stratum and one coefficient.
 
@@ -221,7 +224,7 @@ There is one row, because this design has one stratum and one coefficient.
 | Dependability | .97 | .963 |
 | D low, D high | .96, .98 | |
 | Generalizability (lower bound) | .97 | .967 |
-| G low, G high | .96, .99 | |
+| G low, G high | .96, .98 | |
 | SEM (abs) | 0.39 | 0.39 |
 | SEM (rel, upper bound) | 0.37 | 0.37 |
 
@@ -244,10 +247,10 @@ generator's SDs accordingly, and the last column is the 95% credible interval
 
 | Component | Symbol | Truth | Estimate | 95% CrI |
 |---|---|---|---|---|
-| Between-person variance (universe score) | sigma^2_p | 4.00 | 5.52 | [3.37, 9.03] |
-| Split main-effect variance | sigma^2_s | 0.25 | 0.24 | [0.08, 0.56] |
-| Person x split variance | sigma^2_ps | 0.49 | 0.71 | [0.28, 1.13] |
-| Per-item residual variance (item:split lumped) | sigma^2_(i:s),e | 25.00 | 21.49 | [13.78, 30.85] |
+| Between-person variance (universe score) | sigma^2_p | 4.00 | 5.46 | [3.33, 8.88] |
+| Split main-effect variance | sigma^2_s | 0.25 | 0.25 | [0.08, 0.58] |
+| Person x split variance | sigma^2_ps | 0.49 | 0.73 | [0.31, 1.16] |
+| Per-item residual variance (item:split lumped) | sigma^2_(i:s),e | 25.00 | 21.04 | [13.52, 30.01] |
 
 The per-item residual is the interesting one. The data contain no item-level
 scores at all, and the model still recovers the item-level variance, because
@@ -259,9 +262,9 @@ design, and it is worth a moment's appreciation before Section 13.6 explains
 what it cannot do.
 
 The Save coefficients (CSV) and Save variance table (CSV) buttons export either
-table to `.xlsx` or `.csv` with a provenance header carrying the seed, the
+table to `.xlsx` or `.csv` with a provenance header carrying the measure, the seed, the
 engine, the credible-interval width, the analysis-unit banner, the convergence
-verdict, and the bias note. Export both.
+verdict with the largest R-hat and the smallest effective sample size, and the bias note. Export both.
 
 The two split-level components should come back small, with wide intervals: a
 split main effect is estimated from sixteen split indices and a person-by-split
@@ -278,7 +281,7 @@ an estimator is unbiased, and this run is not evidence that it is; PsyRAT's
 correctness claims rest on the validation suites described in
 `documentation/validation_and_testing.md`.
 
-## 13.6 Why generalizability is only a lower bound
+## 13.6 When generalizability is a lower bound
 
 The caveat line in the viewer is not boilerplate, and it has a specific cause.
 
@@ -298,11 +301,12 @@ computed exactly. The relative coefficient does care: it subtracts a term it
 cannot see, so it subtracts nothing, leaves too much in the error, and comes out
 too low. Its SEM is correspondingly too high.
 
-Hence the labeling. Generalizability (lower bound) and SEM (rel, upper bound) are
-honest column headings, and the toolbox flags every relative coefficient it
-reports from this single-occasion nonparallel design. Use the dependability coefficient when you can. If your
-question genuinely requires the relative coefficient, report the value as a bound
-and say why.
+Every participant in this tutorial has the same 16 ordinal splits. The labels
+Generalizability (lower bound) and SEM (rel, upper bound) apply to this common
+schedule. If participants have unequal numbers of observed splits, their
+weights on a shared split differ. Its main effect can then contribute to a
+rank difference. Report the conventional G and relative SEM in that setting.
+A numeric split-count override gives results for a common projected schedule.
 
 In this file the bound happens to be tight, because the simulator included no
 item main effect for the estimator to miss. Do not read that as reassurance about
@@ -319,8 +323,9 @@ counts enter those weights as well. Its generalizability coefficient uses the
 conventional relative partition, and the toolbox asserts no lower bound and no
 bias guarantee for it, which is why the column reads Generalizability
 (conventional). Dependability is exact only conditional on that score and on
-the fitted model. The viewer banner, the note under the table and the export
-headers all name this target and record the design each participant supplied.
+the fitted model. The viewer banner and the note under the table name this
+target. The Design metadata column of the tables and the export headers record
+the design each participant supplied.
 Two assumptions sit behind it: the splits are matched by their order across
 occasions, and the split-level residuals are independent; the model neither
 verifies that split 1 on one occasion corresponds to split 1 on another nor
@@ -350,11 +355,11 @@ variance per split mean, item part plus split-level part) gives
 4.00 / (4.00 + 2.434 / 3) = .831 at three splits and
 4.00 / (4.00 + 2.434 / 12) = .952 at twelve. The viewer does not know the true
 components. It recomputes from the fitted ones, and the fitted between-person
-variance came out at 5.52 rather than 4.00, so the printed values run higher.
+variance came out at 5.46 rather than 4.00, so the printed values run higher.
 Plugging the variance-components table into the same formula
-(0.24 + 0.71 + 21.49 / 14.757 = 2.41 of variance per split mean) gives
-5.52 / (5.52 + 2.41 / 3) = .87 at three splits and
-5.52 / (5.52 + 2.41 / 12) = .96 at twelve. The viewer prints the same .87 and
+(0.25 + 0.73 + 21.04 / 14.757 = 2.41 of variance per split mean) gives
+5.46 / (5.46 + 2.41 / 3) = .87 at three splits and
+5.46 / (5.46 + 2.41 / 12) = .96 at twelve. The viewer prints the same .87 and
 .96. It averages the coefficient over the posterior draws rather than plugging
 in point estimates, so in other data the two can differ in the second decimal.
 Those are legitimate projections because the number of splits is a count the
@@ -390,14 +395,14 @@ The [Chapter 17](17_reporting.md) template, pre-filled.
 > reliability was estimated with the observed-design data-splits model
 > implemented in PsyRAT, in which each score is the mean of n_i items and n_i
 > is supplied per split (Bayesian estimation in CmdStan; 4 chains, 5,000 warmup
-> and 5,000 sampling iterations, seed 12345; maximum R-hat = 1.00, 0 divergent
+> and 5,000 sampling iterations, seed 12345; maximum R-hat = 1.007, 0 divergent
 > transitions). Splits were nonparallel (items per split ranged from 4 to 40;
 > harmonic mean 14.76). Coefficients are reported at the observed design of 16
 > splits per participant; no decision study over item counts is identified from
 > split means. Dependability was .97, 95% CrI [.96, .98], with an absolute
 > standard error of measurement of 0.39 microvolts. The between-person variance
-> was 5.52 and the per-item residual variance 21.49. The generalizability
-> coefficient (.97) is reported as a downward-biased lower bound, because the
+> was 5.46 and the per-item residual variance 21.04. The generalizability
+> coefficient (.97) is an estimate of a population lower bound on this common schedule, because the
 > item main effect cannot be separated from the person-involving item residual
 > when only split means are available.
 

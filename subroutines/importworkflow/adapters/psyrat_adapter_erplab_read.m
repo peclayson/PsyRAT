@@ -51,7 +51,7 @@ if isempty(ERP) || ~isstruct(ERP) || ~isfield(ERP,'bindata')
 end
 
 bindata = double(ERP.bindata);
-if ndims(bindata) ~= 3
+if isempty(bindata) || ndims(bindata) > 3   %one bin has two dimensions in MATLAB (G233)
     error('psyrat_import:erplabShape', ...
         'Expected ERPLAB bindata shape channel x sample x bin in %s', filepath);
 end

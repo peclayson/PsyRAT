@@ -2,7 +2,7 @@ PsyRAT vendored-bundle stamp
 ============================
 
     upstream_version = 2.15.1.0
-    patch_level = 2
+    patch_level = 10
 
 Those two lines are the machine-readable payload. Everything below is for the
 next person to read; the parser ignores it.
@@ -20,11 +20,16 @@ actually matters for a patched bundle: a patch level.
                     the folder name too, but the folder can be renamed, so the
                     authority is this file.
 
-  patch_level       an integer that increments by one every time PsyRAT changes
-                    a file in this bundle in a way a user must receive. It is
-                    NOT a count of historical commits and should not be
+  patch_level       an integer that increases every time PsyRAT changes a file
+                    in this bundle in a way a user must receive. It is NOT a
+                    count of historical commits and should not be
                     reverse-engineered into one; it starts at 1 with the commit
-                    that introduced this stamp.
+                    that introduced this stamp. Each new level is higher than
+                    every level assigned before it on any development line. A
+                    bundle can therefore skip a level, and a higher level
+                    includes a lower one's changes only when the line that
+                    assigned it already had them (see LEVELS 3 AND 4 ARE NOT
+                    CUMULATIVE below).
 
 
 WHAT LEVEL 1 COVERS
@@ -35,7 +40,8 @@ auditable; details in documentation/dependencies_support_matrix.md):
   1. Within-chain threading (threads_per_chain): stan.m, StanModel.m.
   2. CmdStan auto-discovery: +mstan/stan_home.m.
   3. Permuted-extract indexing repair (S19): mcmc.m:180.
-  4. nansum -> sum(...,'omitnan') (B39): StanFit.m:272, :375.
+  4. nansum -> sum(...,'omitnan') (B39): StanFit.m, in
+     process_exit_success and in block().
   5. prctile replacement in PSIS (B40): psis/psislw.m:38.
 
 
@@ -48,6 +54,88 @@ One additional patch site (G43, 2026-08-29):
      dir()'s lexicographic order (under which cmdstan-2.38.0 beat
      cmdstan-2.40.0), so a machine holding several managed installs resolves
      the newest one.
+
+
+LEVEL 3 IS NOT IN THIS BUNDLE
+-----------------------------
+Level 3 was assigned on a separate development line (the manual re-capture
+work, 2026-10-24) to a different patch set: +mstan/rdump.m writes supported
+real values with 17 significant digits and refuses unsupported inputs,
++mstan/read_stan_csv.m stops with an error when a draw file cannot be opened,
+and StanFit.m retains failed exits. This bundle contains none of those
+changes. Its +mstan/rdump.m is upstream's: for data whose values do not
+exceed 2^31 - 1, whole numbers are written exactly and every other value with
+seven significant digits (MATLAB prints a value that is not whole in %e
+notation where the writer asks for %d). Its
++mstan/read_stan_csv.m and StanFit.m are the level 2 files. This bundle
+therefore goes from level 2 to level 4.
+
+
+WHAT LEVEL 10 COVERS
+--------------------
+StanFit.block(), the wait for the chains, reads the exit code of every chain
+process. A chain that ended with any code other than 0, or one that ended but
+whose draws are not loaded within 300 s, stops the other chains and raises an
+error that names the chain. The earlier wait had no end when a chain crashed,
+and it accepted the partial draws of a chain that was ended from outside.
+
+
+WHAT LEVEL 9 COVERS
+-------------------
+StanModel.m stores the absolute path of an initialization file. The earlier
+code stored the text 'from file', which failed as a file name when sampling()
+copied the model, so no fit could supply an initialization file. Gamma
+analysis 17 supplies one.
+
+
+WHAT LEVEL 8 COVERS
+-------------------
+The compiler pin and normal resolver provide an explicit passive mode for
+guided migration. The mode checks the pinned compiler bytes and Linux/macOS
+execute permissions without starting the compiler. Pending marker detection
+now also sees dangling links.
+
+
+WHAT LEVEL 7 COVERS
+-------------------
+Managed Linux CmdStan compiler, model and summary child processes run with
+LD_LIBRARY_PATH and LD_PRELOAD removed. MATLAB retains its own loader
+environment. Explicit child argument vectors preserve argument boundaries.
+
+
+WHAT LEVEL 6 COVERS
+-------------------
+The B01 candidate carries the existing level 4 code and adds an exact
+CmdStan 2.40.0 selector and installation pin. A malformed explicit selector
+or ambiguous discovered installation stops selection. The bundled wrapper
+requires fresh generated model targets and refuses pre-existing binaries
+and intermediate build files. Shared output CSVs still need run isolation. It rechecks header and executable identity, including SHA-256 and
+binary information, before dispatch. Level 3's independent writer and reader
+changes are outside this candidate.
+
+
+WHAT LEVEL 4 COVERS
+-------------------
+One additional patch site on top of level 2 (2026-12-06):
+
+  7. Optional output precision: StanModel.m accepts 'sig_figs' (an integer
+     from 1 to 18) and passes it to CmdStan as an output argument. It is not
+     passed unless requested, so every command line that does not ask for it
+     is unchanged. The Gamma analysis with participant-specific residual
+     correlations (analysis 21) reads the saved draw files again after the
+     fit and needs them at 15 significant digits; an older copy of this
+     bundle rejects the argument. The data file CmdStan reads is unchanged.
+
+
+LEVELS 3 AND 4 ARE NOT CUMULATIVE
+---------------------------------
+Each adds its own change to level 2, and no bundle holds both. The reader
+compares levels as numbers, so a copy stamped 4 counts as newer than a
+release that expects 3 although it lacks level 3's changes, and a copy
+stamped 3 counts as older than a release that expects 4. Whichever of the two
+patch sets reaches the main line second must bring both into one bundle and
+re-stamp it to a level above both (5), with depvers.matlabstanpatch in the
+same commit.
 
 
 WHEN TO INCREMENT IT

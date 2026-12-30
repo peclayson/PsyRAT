@@ -8,8 +8,7 @@ classdef TestDodDynrelTrtRecovery < matlab.unittest.TestCase
     %
     % THIS TEST IS LOAD-BEARING AND MUST PASS BEFORE MERGE (owner ruling
     % 2026-08-20): the Gaussian family is unanchored at BOTH analyses, so
-    % live recovery is analysis 29's only end-to-end check, exactly as the
-    % gamma-29 ruling made TestGammaDodDynrelTrtLsRecovery load-bearing.
+    % live recovery is analysis 29's only end-to-end check.
     %
     % DRAW BUDGET: 4 chains x 1500 warmup / 1000 sampling - the gamma-29
     % MEASURED budget. Occasion-scale mixing is a facet-geometry property the
@@ -90,13 +89,7 @@ classdef TestDodDynrelTrtRecovery < matlab.unittest.TestCase
                 rel.out.dod_labels.inference_framework, ...
                 'four_gaussian_margins_all_residual_covariances_fixed_zero_v1');
 
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('\n[Gauss DoD trt recovery] max R-hat %.4f over %d params (converged = %d)\n', ...
-                maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Fit did not converge (max R-hat %.4f); recovery is not ' ...
-                'interpretable, so the run is skipped rather than failed.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'Gauss DoD trt');
 
             % ---- Population CES G_dod at z = 0: LONGHAND truth vs surface ----
             trueG = localTrueSurfaceG(T);

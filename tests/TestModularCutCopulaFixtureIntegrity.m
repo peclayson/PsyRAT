@@ -5,7 +5,9 @@ classdef TestModularCutCopulaFixtureIntegrity < PsyRATTestBase
     % These fixtures are different in kind from the rest of the accuracy
     % material: they come from the owner's INDEPENDENT R + CmdStan reference
     % implementation, so a MATLAB test matching them is externally grounded
-    % rather than self-referential. That standing depends on two properties
+    % rather than self-referential. The kernels are ports of that same
+    % reference, so a match shows a faithful port, not an independent
+    % confirmation of the science. That standing depends on two properties
     % this class pins:
     %
     %   1 PROVENANCE. The fixture directory hashes every reference-bundle file

@@ -93,6 +93,12 @@ classdef TestSingDiffCutoffRow < PsyRATTestBase
             % and the difference score still resolves on its own terms
             testCase.verifyGreaterThan( ...
                 rs.group(1).diffscore.trlcutoff.ntrials, 0);
+
+            % so the header note of the exported tables is about the event
+            % alone, and says nothing about the difference-score row
+            note = psyrat_report(out).cutoff_note;
+            testCase.verifySubstring(note, 'trial cutoff and coefficient cells print -1.');
+            testCase.verifyFalse(contains(note, 'difference-score row'));
         end
 
         function testUnreachableDifferenceScoreFallsBackToObservedTrials(testCase)
@@ -124,15 +130,14 @@ classdef TestSingDiffCutoffRow < PsyRATTestBase
             testCase.verifyGreaterThan(rs.group(1).event(2).trlcutoff, 0);
 
             testCase.verifyEqual(ds.trlcutoff.ntrials, -1);
-            testCase.verifyEqual(ds.trlcutoff.pt, ds.pt, 'AbsTol', 0);
+            testCase.verifyTrue(isequaln(ds.trlcutoff.pt,ds.pt));
 
             % G60 wave: this arm ALIASES the parent evaluation, and it used
             % to carry the parent's admissibility record forward, which made
             % psyrat_admissibility_collect gather the identical record twice
             % (the found-cutoff arm's independent evaluation keeps its own).
-            % The trt_diff fallback arm carries the identical two-line fix;
-            % no fixture reaches it decisively, so this pin represents the
-            % family.
+            % The trt_diff fallback arm carries the identical two-line fix,
+            % and TestTrtDiffRelsummary checks it.
             testCase.verifyFalse(isfield(ds.trlcutoff, 'admissibility'), ...
                 ['the aliased fallback must not duplicate the parent''s ' ...
                 'admissibility record']);
@@ -145,6 +150,55 @@ classdef TestSingDiffCutoffRow < PsyRATTestBase
             % without a cutoff does
             t = psyrat_depcutofft('psyrat_data', out, 'gui', 0);
             testCase.verifyEqual(t.Trial_Cutoff{strcmp(t.Label,'diff score')}, -1);
+
+            % its coefficient cell does not print -1, so the header note of the
+            % exported tables must not say that alone. The fixture is a pair
+            % of a four-event fit, and its value is withheld at unequal trial
+            % counts. Without the fields that mark such a pair it is an
+            % ordinary two-event result, and the cell repeats the value of the
+            % overall table.
+            ordinary = localOrdinary(vd);
+            testCase.assertTrue(psyrat_gaussian9_origin(vd.rel));
+            testCase.assertFalse(psyrat_gaussian9_origin(ordinary.rel));
+            says = {'The difference-score row uses the observed reference where available.', ...
+                'but the difference-score row repeats the coefficient of the overall table.'};
+            sources = {vd, ordinary};
+            for k = 1:2
+                rep = psyrat_report(localSummarize(sources{k}, 0.5));
+                testCase.verifySubstring(rep.cutoff_note, 'could not be calculated for diff score');
+                testCase.verifySubstring(rep.cutoff_note, says{k});
+                shown = rep.tables.cutoff.Dependability{strcmp(rep.tables.cutoff.Label,'diff score')};
+                overall = rep.tables.overall.Dependability{strcmp(rep.tables.overall.Label,'diff score')};
+                testCase.verifyEqual(contains(shown, 'Withheld'), k == 1);
+                testCase.verifyFalse(contains(shown, '-1.00'));
+                testCase.verifyEqual(shown, overall);
+            end
+        end
+
+        function testReferenceNoteSaysWhenTheCutoffTableRepeatsIt(testCase)
+            % Nobody has enough trials for a threshold of .9, so the overall
+            % table holds full-sample values, and the header note says so. The
+            % cutoff table repeats the difference coefficient only without a
+            % common cutoff, which perfectly correlated events never have.
+            for correlated = [false true]
+                vd = localOrdinary(localFixture());
+                if correlated
+                    iv = cell2mat(vd.rel.out.id_varcov{:,1});
+                    iv(:) = mean(iv(:,1,1));
+                    vd.rel.out.id_varcov = {num2cell(iv)};
+                end
+                out = localSummarize(vd, 0.9);
+                rep = psyrat_report(out);
+                testCase.assertEmpty(out.relsummary.group(1).goodids);
+                testCase.assertEqual( ...
+                    out.relsummary.group(1).diffscore.trlcutoff.ntrials == -1, correlated);
+                testCase.verifySubstring(rep.retention_note, ...
+                    'The cutoff table repeats it when no common cutoff was found.');
+                overall = rep.tables.overall.Dependability{3};
+                testCase.verifySubstring(overall, ' (full-sample reference)');
+                testCase.verifyEqual(correlated, strcmp(rep.tables.cutoff.Dependability{3}, ...
+                    erase(overall, ' (full-sample reference)')));
+            end
         end
 
         function testExtrapolatedDifferenceCutoffRaisesTheTrialMaxFlag(testCase)
@@ -257,6 +311,13 @@ function lo = localObsMin(rs)
 %common n' needs n' trials in BOTH conditions, so the binding limit is the
 %SMALLER of the two events' observed maxima, not the larger.
 lo = min([rs.group(1).event(1).trlinfo.max rs.group(1).event(2).trlinfo.max]);
+end
+
+function vd = localOrdinary(vd)
+%The fixture is a pair of a four-event fit. Without the fields that mark such a
+%pair it is an ordinary two-event result.
+marks = {'dod_virtual_source','dod_virtual_events','dod_virtual_group','dod_map'};
+vd.rel = rmfield(vd.rel, intersect(fieldnames(vd.rel), marks));
 end
 
 function [out, relerr] = localSummarize(vd, depcutoff)

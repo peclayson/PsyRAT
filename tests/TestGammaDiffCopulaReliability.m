@@ -144,31 +144,30 @@ classdef TestGammaDiffCopulaReliability < matlab.unittest.TestCase
             % way interactions) WITH its cross-cov, plus the residual cross-cov
             % (er_cov). Feeding these into psyrat_diffrel_trt must reproduce the
             % Table-6 CES coefficient computed directly from the difference
-            % components, and the concurrent design (nonzero trial-indexed +
-            % residual cross-covs) must RAISE reliability vs the non-concurrent form
-            % (those cross-covs zeroed). This proves the two-facet integration
-            % contract the case-10 dispatch relies on.
+            % components, and the concurrent design (nonzero residual cross-cov)
+            % must RAISE reliability vs the non-concurrent form (residual cross-cov
+            % zeroed; the trial-indexed cross-covs are kept as estimated in both,
+            % owner ruling 2026-11-09, ledger S14). This proves the two-facet
+            % integration contract the case-10 dispatch relies on.
             rng(6600);   % deterministic draws (reproducibility-first; matches the
                          % seeded convention of the other methods in this file)
             nd = 150; obs = [20 20]; nocc = [2 2]; n = obs(1); no = nocc(1);
             mk = @(v1,v2,cov) local2x2(nd,v1,v2,cov);
             bp  = mk(6.0,5.0,1.8);    % person (cross-cov present either way)
-            bpi = mk(5.0,4.5,0.7);    % person x trial (concurrent cross-cov)
+            bpi = mk(5.0,4.5,0.7);    % person x trial (cross-cov, both arms)
             bpo = mk(2.6,2.4,0.5);    % person x occasion
-            bt  = mk(4.0,3.6,0.9);    % trial (concurrent cross-cov)
+            bt  = mk(4.0,3.6,0.9);    % trial (cross-cov, both arms)
             bo  = mk(2.8,2.6,0.8);    % occasion
-            boi = mk(2.0,1.9,0.25);   % trial x occasion (concurrent cross-cov)
+            boi = mk(2.0,1.9,0.25);   % trial x occasion (cross-cov, both arms)
             wp1 = 10.5 + 0.2*randn(nd,1); wp2 = 9.0 + 0.2*randn(nd,1);
             er_var = [0.5*log(wp1), 0.5*log(wp2)];
             er_cov = 2.7 + 0.1*randn(nd,1);      % residual cross-cov (copula)
 
-            % non-concurrent counterparts: trial-indexed + residual cross-covs zeroed
-            bpiN = mk(5.0,4.5,0);  btN = mk(4.0,3.6,0);  boiN = mk(2.0,1.9,0);
-
+            % non-concurrent counterpart: only the residual cross-cov is zeroed
             args = {'bp',bp,'bpo',bpo,'bo',bo,'er_var',er_var,'obs',obs,...
                 'nocc',nocc,'reltype',3,'est','gen','CI',0.95};
             gConc = psyrat_diffrel_trt('bpi',bpi,'bt',bt,'boi',boi,'er_cov',er_cov,args{:});
-            gNonc = psyrat_diffrel_trt('bpi',bpiN,'bt',btN,'boi',boiN,'er_cov',zeros(nd,1),args{:});
+            gNonc = psyrat_diffrel_trt('bpi',bpi,'bt',bt,'boi',boi,'er_cov',zeros(nd,1),args{:});
 
             % hand reference (CES generalizability, obs/nocc equal so harmmeans = n/no)
             uni = bp(:,1,1)+bp(:,2,2)-2*bp(:,1,2);
@@ -178,7 +177,7 @@ classdef TestGammaDiffCopulaReliability < matlab.unittest.TestCase
             testCase.verifyEqual(gConc.pt, mean(uni./(uni+bpiD+bpoD+bpoiD)), 'RelTol',1e-10, ...
                 'Two-facet concurrent CES generalizability must match reliability-from-vc_delta.');
             testCase.verifyGreaterThan(gConc.pt, gNonc.pt, ...
-                'Concurrent (nonzero trial-indexed + residual cross-covs) must raise two-facet reliability.');
+                'Concurrent (nonzero residual cross-cov) must raise two-facet reliability.');
         end
 
     end

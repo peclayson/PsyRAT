@@ -90,7 +90,7 @@ else
 end
 
 if contains(lower(txt),'<html>')
-    txt = regexprep(txt,'(?i)<br\\s*/?>',sprintf('\n'));
+    txt = regexprep(txt,'(?i)<br\s*/?>',sprintf('\n'));
     txt = regexprep(txt,'(?i)</p>|</tr>|</td>',sprintf('\n'));
     txt = regexprep(txt,'(?i)<[^>]+>','');
     txt = strrep(txt,'&nbsp;',' ');

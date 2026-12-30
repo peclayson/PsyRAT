@@ -83,7 +83,8 @@ ey_prod = EY_f .* EY_s;
 cov_p_obs = ey_prod .* (exp(cov_p_log) - 1);
 cov_i_obs = ey_prod .* (exp(cov_i_log) - 1);
 
-% Non-concurrent difference score: residual covariance is 0 by definition.
+% Events not measured together: the error covariance is zero, including the part
+% that the log link adds (S14, owner ruling of 2026-11-09).
 cov_e_obs = zeros(size(cov_p_obs));
 
 cov = struct( ...

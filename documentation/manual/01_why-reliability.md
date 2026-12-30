@@ -109,8 +109,8 @@ from a Bayesian multilevel model fit in CmdStan, which the GUI requires, so
 every coefficient arrives as a point estimate with an interval rather than as
 a bare number. (From a script, two native MATLAB engines cover a subset of
 designs when CmdStan is absent: native HMC is a Bayesian fit, and native fitlme
-is a restricted maximum likelihood fit whose intervals are a parametric
-bootstrap; [Chapter 5](05_choosing-an-analysis.md) explains.) The
+is a restricted maximum likelihood fit whose intervals are frequentist;
+[Chapter 5](05_choosing-an-analysis.md) explains.) The
 models tolerate unequal trial counts across participants and cells, which is the
 ordinary situation after artifact rejection and which coefficient alpha cannot
 handle without truncating the data (Clayson, 2024).
@@ -135,11 +135,11 @@ single-trial component amplitudes or latencies into the table the analysis
 needs. That path
 is [Chapter 8](08_import-score.md).
 
-The toolbox is GUI-first, and this manual is organized around its screens. Every
-analysis the Process New Data workflow runs is also available from
-`psyrat_run`, which uses the same estimation pipeline, so the same inputs at
-the same seed on the same CmdStan build give the same variance components. Neither route is the lesser one, and I
-use both. [Chapter 14](14_scripting.md) is the scripting reference.
+This manual follows the GUI screens. You can also use `psyrat_run` to
+script a Process New Data analysis. The two routes share estimation code.
+Check the results and diagnostics from each run. For Tutorial 2, agreement
+between the routes has not been established. [Chapter 14](14_scripting.md)
+explains the scripting interface.
 
 There are four things PsyRAT does not do. It does not record or preprocess EEG:
 filtering, re-referencing, ocular correction, and epoching happen in your
@@ -197,9 +197,10 @@ the shift.
 The two coincide when facet means do not differ. If scores do not systematically
 differ across trials or occasions, absolute and relative error variance are the
 same quantity, and the two coefficients are equal (Rocha et al., 2026).
-Otherwise dependability is the smaller of the two, because absolute error
-variance contains every term relative error variance contains and adds the facet
-main effects on top.
+Otherwise, for a single score, dependability is the smaller of the two, because
+absolute error variance contains every term relative error variance contains and
+adds the facet main effects on top. For difference scores the order can reverse
+([Chapter 4](04_gtheory.md), Section 4.4).
 
 Both coefficients are ratios of universe-score variance to universe-score
 variance plus error, which is why both live on the same 0-to-1 scale as a

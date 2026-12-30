@@ -19,7 +19,7 @@ function versions = psyrat_checkversionsofdeps
 % stamp (G56d); only matlabstan returns it, and it deliberately fails every
 % "== 0" needs-update check because a dependents update cannot replace the
 % bundle. See psyrat_matlabstan_bundleinfo for the full scale.
-%   cmdstan - information for cmdstan
+%   cmdstan - 1 for a ready pinned release, 0 if unavailable or incomplete
 %   matlabstan - information for matlab stan
 %   matlabprocessmanager - information for matlab process manager
 %
@@ -49,93 +49,8 @@ versions.matlabprocessmanager = [];
 %pull the current versions of the dependents used by the toolbox
 depvers = psyrat_dependentsversions;
 
-%start off checking the version of cmdstan. Discovery goes through the single
-%toolbox resolver (G43): psyrat_locate_cmdstan delegates to mstan.stan_home,
-%the resolver estimation actually uses, so an env-var-only or managed-home
-%install is found here the same way a fit would find it -- the old path-only
-%which() lookups made exactly those setups trip the spurious "Unable to
-%determine CmdStan version" warning below. The cmdstan-guide.tex read stays
-%as a legacy fallback (pre-~2.22 installs record the version there) for
-%installs the resolver cannot see.
-cs_home = psyrat_locate_cmdstan;
-cs_filepath = which('cmdstan-guide.tex');
-
-if isempty(cs_home) && ~isempty(cs_filepath)
-    %load the file and pull the version information
-    cs_file = fileread(cs_filepath);
-    C = strsplit(cs_file,'\');
-    str = C{5};
-    c_beg = strfind(str,'{');
-    cs_ver = str(c_beg+1:end-2);
-    
-else
-    %cs_home from the resolver above; when it is empty (and no guide.tex was
-    %found either) the command below fails and the tested-version fallback
-    %with its warning still applies, same as before. Quote the path and
-    %handle the Windows .exe the same way psyrat_detect_cmdstan_version
-    %does -- the adversarial wave caught the two centralized readers
-    %disagreeing here, which let a space-bearing home pass the startup gate
-    %and still trip the warning below.
-    stanc = fullfile(cs_home,'bin','stanc');
-    if ispc && exist([stanc '.exe'],'file') == 2
-        stanc = [stanc '.exe'];
-    end
-    command = ['"' stanc '" --version'];
-    cs_ver = '';
-    stdout_text = '';
-
-    try
-        p = processManager('id','stanc version','command',command,...
-            'keepStdout',true,...
-            'printStdout',false,...
-            'pollInterval',0.005);
-
-        %Give the command enough time to emit version text.
-        p.block(1);
-
-        if isprop(p,'stdout') && ~isempty(p.stdout)
-            stdout_text = strjoin(p.stdout,' ');
-        end
-    catch
-        stdout_text = '';
-    end
-
-    %Fallback for environments where processManager stdout is empty.
-    if isempty(strtrim(stdout_text))
-        [~, cmdout] = system(command);
-        stdout_text = cmdout;
-    end
-
-    vers_match = regexp(stdout_text,'\d+\.\d+\.\d+','match','once');
-    if ~isempty(vers_match)
-        cs_ver = vers_match;
-    else
-        %If version cannot be parsed, assume tested version to avoid hard
-        %failure during startup.
-        cs_ver = depvers.cmdstan;
-        warning('Unable to determine CmdStan version from stanc output; using expected version for compatibility check.');
-    end
-end
-
-%format version information for cmdstan that is used by the toolbox
-cs_used_parts = sscanf(depvers.cmdstan,'%d.%d.%d')';
-
-%format version information for cmdstan that is found in the matlab path
-cs_found_parts = sscanf(cs_ver,'%d.%d.%d')';
-
-%compare cmdstan versions
-for ii = 1:3
-    if cs_used_parts(ii) > cs_found_parts(ii)
-        versions.cmdstan = 0;
-        break;
-    elseif cs_used_parts(ii) < cs_found_parts(ii)
-        versions.cmdstan = 2;
-        break;
-    elseif cs_used_parts(ii) == cs_found_parts(ii)
-        versions.cmdstan = 1;
-    end
-end
-
+% CmdStan versions are never inferred from manuals or missing probe output.
+versions.cmdstan = double(~isempty(psyrat_locate_ready_cmdstan()));
 
 %check the version of MatlabStan
 

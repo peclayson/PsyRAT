@@ -71,40 +71,7 @@ if ~strcmpi(strtrim(char(family)), 'gamma') || ~any(strcmp(analysis, R.designs))
     return;
 end
 
-%---- wrap the note to the figure width ----------------------------------------
-oldunits = get(fig, 'Units');
-set(fig, 'Units', 'pixels');
-restoreUnits = onCleanup(@() set(fig, 'Units', oldunits));
-pos = get(fig, 'Position');
-maxchars = max(40, floor(0.96 * pos(3) / 8));   %about 8 px per character at 10 pt
-lines = local_wrap(R.figure, maxchars);
-linepx = 17;                                   %line pitch for 10-pt text
-band = numel(lines) * linepx + 12;             %pixels added above the panels
-
-%---- grow the figure upward and keep every normalized object's pixel geometry --
-oldh = pos(4);
-newh = oldh + band;
-axs = findall(fig, 'Type', 'axes');
-for k = 1:numel(axs)
-    set(axs(k), 'Units', 'normalized');
-    p = get(axs(k), 'Position');
-    set(axs(k), 'Position', [p(1) p(2)*oldh/newh p(3) p(4)*oldh/newh]);
-end
-everything = findall(fig);
-notes = everything(arrayfun(@(o) isa(o, 'matlab.graphics.shape.TextBox'), everything));
-for k = 1:numel(notes)
-    set(notes(k), 'Units', 'normalized');
-    p = get(notes(k), 'Position');
-    set(notes(k), 'Position', [p(1) p(2)*oldh/newh p(3) p(4)*oldh/newh]);
-end
-set(fig, 'Position', [pos(1) pos(2)-band pos(3) newh]);
-
-%---- the note itself ------------------------------------------------------------
-h = annotation(fig, 'textbox', [0.02 (oldh + 4)/newh 0.96 (band - 8)/newh], ...
-    'String', lines(:), 'Tag', 'psyrat_restricted_disclosure', 'FontSize', 10, ...
-    'Interpreter', 'none', 'EdgeColor', 'none', 'Margin', 2, ...
-    'HorizontalAlignment', 'left', 'VerticalAlignment', 'middle', ...
-    'FitBoxToText', 'off');
+h = psyrat_figure_top_note(fig, R.figure, 'psyrat_restricted_disclosure');
 
 %---- the machine-readable record for a saved FIG ------------------------------
 ud = get(fig, 'UserData');
@@ -117,28 +84,5 @@ if isstruct(ud) && isscalar(ud)
         'source', 'psyrat_gamma_twofacet_restriction');
     set(fig, 'UserData', ud);
 end
-end
 
-function out = local_wrap(str, maxchars)
-%Greedy word wrap by character count. A character count is not a pixel width,
-%so the rendered figure is read in the native look.
-words = strsplit(str, ' ');
-out = {};
-cur = '';
-for k = 1:numel(words)
-    if isempty(cur)
-        cand = words{k};
-    else
-        cand = [cur ' ' words{k}];
-    end
-    if numel(cand) > maxchars && ~isempty(cur)
-        out{end + 1} = cur; %#ok<AGROW>
-        cur = words{k};
-    else
-        cur = cand;
-    end
-end
-if ~isempty(cur)
-    out{end + 1} = cur;
-end
 end

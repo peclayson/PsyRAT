@@ -5,7 +5,7 @@ classdef TestIndependentOracleAgreement < matlab.unittest.TestCase
     %   TestCalculationAccuracyOracle compares production against PsyRATAccuracyOracle,
     %   whose expressions are the same algebra as the production functions. That is a
     %   REGRESSION test: it proves the formulas have not changed. It cannot prove they are
-    %   right, because both sides would have to be wrong in the same way for it to notice.
+    %   right, because an error made in the same way on both sides goes unnoticed.
     %
     %   This class compares production against PsyRATIndependentOracle, which was
     %   transcribed from the published tables of Rocha et al. (2026) by a reader working

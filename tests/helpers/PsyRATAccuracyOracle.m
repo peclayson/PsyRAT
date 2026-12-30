@@ -5,8 +5,8 @@ classdef PsyRATAccuracyOracle
     % It does not, and the distinction decides what a green test run is allowed to prove.
     % The expressions here are the SAME ALGEBRA as the production functions -- in several
     % cases character-identical -- so agreement demonstrates that the formulas are
-    % UNCHANGED, never that they are CORRECT. Both sides would have to be wrong in the
-    % same way for a mirror to notice, which is exactly what duplicating a formula
+    % UNCHANGED, never that they are CORRECT. An error made in the same way on both
+    % sides goes unnoticed, which is exactly what duplicating a formula
     % guarantees. A comment in this file's own range-layout helper says as much.
     %
     % Two further limits worth knowing before citing a green run:
@@ -544,7 +544,8 @@ classdef PsyRATAccuracyOracle
             % means the per-item residual sig_e^2 lumps the item main effect with
             % the person-involving item residual: dependability (gcoeff 1) is
             % exact, generalizability (gcoeff 2) excludes the split main effect
-            % sig_s^2 and is a downward-biased lower bound. resid is the per-item
+            % sig_s^2 and is a lower bound when all participants have the same
+            % number of splits. resid is the per-item
             % residual scaled to one split (variance / nbar_i).
             sp = sig_p(:).^2; ss = sig_s(:).^2; sps = sig_ps(:).^2;
             resid = sig_e(:).^2 ./ nbar_i;
@@ -558,8 +559,9 @@ classdef PsyRATAccuracyOracle
         end
 
         function [ll,pt,ul] = splitsSingleSem(kind,sig_s,sig_ps,sig_e,nsplit,nbar_i,ci)
-            % SEM = sqrt(error variance) for Table 4. kind = 'rel' (lower-bound
-            % relative, an upper bound on the true relative SEM) or 'abs' (exact).
+            % SEM = sqrt(error variance) for Table 4. kind = 'rel' (an upper bound
+            % on the true relative SEM when all participants have the same number
+            % of splits) or 'abs' (exact).
             ss = sig_s(:).^2; sps = sig_ps(:).^2; resid = sig_e(:).^2 ./ nbar_i;
             relvar = (sps + resid) ./ nsplit;
             absvar = (sps + ss + resid) ./ nsplit;
@@ -641,8 +643,9 @@ classdef PsyRATAccuracyOracle
                 cor_p, sd_trl, cor_trl, extra)
             % Regression mirror of PSYRAT_GAMMA_DOD_COMPONENTS_LS: the
             % observed-scale 4x4 component matrices assembled from the
-            % location-scale converter formulas, with the six residual
-            % cross-covariances at exactly zero (the nonconcurrent estimand).
+            % location-scale converter formulas, with the six error
+            % covariances between events at exactly zero (the nonconcurrent
+            % estimand, including the term that the log link adds).
             % One-facet crosses use the product-identity grouping
             % (PSYRAT_GAMMA_CROSSCOV_RESCOR); two-facet diagonals and crosses
             % use the subtraction groupings of PSYRAT_GAMMA_VARCOMPS_TRT_LS /
@@ -707,14 +710,11 @@ classdef PsyRATAccuracyOracle
                         po = cfun(cp + co + cpo) - p - o;
                         pt = cfun(cp + ci + cpi) - p - t;
                         ot = cfun(co + ci + cio) - o - t;
-                        total = cfun(cp + co + ci + cpo + cpi + cio);
-                        res = total - p - o - t - po - pt - ot;
-                        vals = {p, t, o, pt, po, ot, res};
+                        vals = {p, t, o, pt, po, ot, zeros(nd,1)};
                     else
                         p = pref .* expm1(cp);
                         i = pref .* expm1(ci);
-                        pim = pref .* expm1(cp) .* expm1(ci);
-                        vals = {p, i, pim};
+                        vals = {p, i, zeros(nd,1)};
                     end
                     for k = 1:numel(keys)
                         mats.(keys{k})(:,a,b) = vals{k};

@@ -369,8 +369,21 @@ classdef TestPreflightValidation < PsyRATTestBase
             report = psyrat_preflight_validate('datatable', tbl, 'diffest', 2, 'sserrvar', 2);
 
             testCase.verifyTrue(report.ok);
-            ids = {report.errors.id};
-            testCase.verifyFalse(any(strcmp(ids, 'preflight:diffWithSubjectReliabilityUnsupported')));
+            testCase.verifyEmpty(report.errors);
+        end
+
+        function testPreflightNamesTheEventProblemOfDifferenceScores(testCase)
+            tbl = table({'s1';'s1';'s2';'s2'}, [1.0; 1.2; 0.9; 1.1], ...
+                {'A';'B';'A';'B'}, 'VariableNames', {'id','meas','event'});
+            noevent = removevars(tbl, 'event');
+            cases = {noevent, 2, 'preflight:diffNeedsEventColumn'; ...
+                noevent, 3, 'preflight:dodNeedsEventColumn'; ...
+                tbl, 3, 'preflight:dodNeedsFourEvents'};
+            for k = 1:3
+                report = psyrat_preflight_validate('datatable', cases{k,1}, 'diffest', cases{k,2});
+                testCase.verifyFalse(report.ok);
+                testCase.verifyTrue(any(strcmp({report.errors.id}, cases{k,3})), cases{k,3});
+            end
         end
 
         function testPreflightBlocksDoDWithSubjectReliability(testCase)
@@ -394,6 +407,64 @@ classdef TestPreflightValidation < PsyRATTestBase
             testCase.verifyFalse(report.ok);
             ids = {report.errors.id};
             testCase.verifyTrue(any(strcmp(ids, 'preflight:diffCovNoPairs')));
+        end
+
+        function testPreflightRefusesUnequalPairsWithResidualCovariance(testCase)
+            % G208. With residual covariance on, trial k of one event is paired with
+            % trial k of the other. After one lost trial every later pair joins two
+            % different trials, and the covariance comes out too small.
+            tbl = pairTable();
+            at = @(id,time,event) find(strcmp(tbl.id,id) & strcmp(tbl.time,time) & strcmp(tbl.event,event), 1);
+            run = @(t,varargin) psyrat_preflight_validate('datatable', t, 'diffest', 2, varargin{:});
+            covariance = {'diffwpcov', 2, 'diffrescor', 2};
+            message = @(r) r.errors(strcmp({r.errors.id},'diffrescor:unpaired')).message;
+
+            lost = tbl; lost(at('p2','v2','B'),:) = [];
+            report = run(lost, covariance{:});
+            testCase.assertTrue(any(strcmp({report.errors.id}, 'diffrescor:unpaired')));
+            for part = {'''p2''','''v2''','4 trial','3 trial'}
+                testCase.verifySubstring(message(report), part{1});
+            end
+            testCase.verifyTrue(run(tbl, covariance{:}).ok, 'equal counts pass');
+            testCase.verifyTrue(run(lost).ok, 'without residual covariance the counts may differ');
+
+            % One loss at each visit, from different events: the totals are equal.
+            lost = tbl; lost([at('p1','v1','A') at('p1','v2','B')],:) = [];
+            report = run(lost, covariance{:});
+            testCase.assertTrue(any(strcmp({report.errors.id}, 'diffrescor:unpaired')));
+            testCase.verifySubstring(message(report), '2 cell(s)');
+
+            % One visit, participant-level analysis 8, person 1 of the second group.
+            single = removevars(tbl,'time');
+            single.group = repelem({'g1';'g2'}, 16); single.id(:) = {'p1'};
+            testCase.verifyTrue(run(single, covariance{:}, 'sserrvar', 2).ok, 'control');
+            single(end,:) = [];
+            report = run(single, covariance{:}, 'sserrvar', 2);
+            testCase.verifySubstring(message(report), '''g2''');
+
+            % A visit without any trial of one event makes no wrong pair; empty
+            % cells draw a warning only (owner ruling 2026-08-16).
+            empty = tbl; empty(strcmp(tbl.id,'p1') & strcmp(tbl.time,'v2') & strcmp(tbl.event,'A'),:) = [];
+            testCase.verifyFalse(any(strcmp({run(empty, covariance{:}).errors.id}, 'diffrescor:unpaired')));
+
+            % Gamma analysis 18 makes its own check, which refuses that cell too.
+            tbl.dim1 = double(strcmp(tbl.id,'p1')); lost = tbl; lost(1,:) = [];
+            testCase.verifyTrue(run(lost, covariance{:}, 'dynrel', 2, 'sserrvar', 1, 'family', 'gamma').ok);
+            testCase.verifyFalse(run(lost, covariance{:}, 'dynrel', 2, 'sserrvar', 1).ok);
+        end
+
+        function testPreflightCountsDodEventsPerPersonOfEachGroup(testCase)
+            % G207. Person 1 of group B lacks one of the four events; person 1 of
+            % group A, who has the same id, hid the gap.
+            tbl = table(repmat({'1'},8,1), repelem({'A';'B'},4), (1:8)', repmat({'a';'b';'c';'d'},2,1), ...
+                'VariableNames', {'id','group','meas','event'});
+            tbl = [tbl; tbl]; tbl.id(9:16) = {'2'};
+            args = {'diffest', 3, 'dynrel', 2, 'sserrvar', 2};
+            testCase.verifyEmpty(psyrat_preflight_validate('datatable', tbl, args{:}).errors);
+            report = psyrat_preflight_validate('datatable', tbl([1:7 9:16],:), args{:});
+            bad = strcmp({report.errors.id}, 'preflight:dodPersonMissingCell');
+            testCase.assertTrue(any(bad));
+            testCase.verifySubstring(report.errors(bad).message, '1 (group B)');
         end
 
         function testPreflightDetectsDiffNeedsTwoEvents(testCase)
@@ -702,6 +773,22 @@ classdef TestPreflightValidation < PsyRATTestBase
                 'contain the old join delimiter']);
         end
 
+        function testPreflightIncompleteCellsCountPersonsWithinGroups(testCase)
+            % G228. Ids start again in the second group, and person 1 there lacks
+            % a cell that person 1 of the first group has.
+            tbl = [buildEventTimeTable(22, 12, true); buildEventTimeTable(22, 12, true)];
+            tbl.group = repelem({'A';'B'}, height(tbl)/2);
+            tbl.meas(end/2+1:end) = tbl.meas(end/2+1:end) + .5;
+            first = tbl.id{end};
+            gone = strcmp(tbl.group,'B') & strcmp(tbl.id,first) & strcmp(tbl.event,'error') & strcmp(tbl.time,'t2');
+            testCase.assertTrue(any(gone));
+            report = psyrat_preflight_validate('datatable', tbl(~gone,:));
+            mask = strcmp({report.warnings.id}, 'preflight:incompleteEventTimeCells');
+            testCase.assertTrue(any(mask));
+            testCase.verifySubstring(report.warnings(mask).what, '1 of 176');
+            testCase.verifySubstring(report.warnings(mask).what, [first ' (group B): error @ t2']);
+        end
+
         function testPreflightIncompleteCellsRequiresEventAndTime(testCase)
             % Scope control: the warning is defined on the event x occasion
             % grid, so it must be silent when either facet column is absent.
@@ -744,6 +831,14 @@ function tbl = buildBalancedTable(nid, ntrials)
 ids = repelem((1:nid)', ntrials);
 meas = 0.01 * (1:nid * ntrials)';
 tbl = table(ids, meas, 'VariableNames', {'id','meas'});
+end
+
+function tbl = pairTable()
+%Two persons, two visits, two events, four trials in each cell.
+[trial,time,event,person] = ndgrid(1:4,1:2,1:2,1:2);
+pick = @(names,k) reshape(names(k(:)),[],1);
+tbl = table(pick({'p1','p2'},person), pick({'A','B'},event), pick({'v1','v2'},time), ...
+    trial(:) + 5*person(:) + event(:)/3 + time(:)/7, 'VariableNames', {'id','event','time','meas'});
 end
 
 function tbl = buildEventTimeTable(nid, ntrials, complete)

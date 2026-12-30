@@ -19,6 +19,12 @@ function out = psyrat_rel_dodiffdynrel_trt_gamma_ls(varargin)
 % nocc    - [1 x 4] per-cell occasion counts n'_o
 % reltype - 1 (CE), 2 (CS), or 3 (CES)
 %
+% G and D means are withheld (NaN) for unequal active counts. The pooled
+% remainder SD mean is always withheld. gd_mean_status and sige_status
+% record why. n_excluded counts undefined draws omitted from each interval.
+% Finite flagged draws remain in quantiles. invalid_frac is a separate flag
+% over all decompositions. No flags or quantiles establish mean existence.
+%
 %See also PSYRAT_REL_DODIFFDYNREL_GAMMA_LS,
 %PSYRAT_SSREL_DODIFFDYNREL_TRT_GAMMA_LS, PSYRAT_DOD_COMPOSITE.
 
@@ -97,12 +103,14 @@ if size(b_dim,2) ~= 4 || size(b_dim,3) ~= kdim || ...
 end
 for counts = {{obs,'obs'},{nocc,'nocc'}}
     cn = counts{1}{1};
-    if numel(cn) ~= 4 || any(cn <= 0) || any(isnan(cn))
+    if ~isnumeric(cn) || ~isreal(cn) || numel(cn) ~= 4 || ...
+            any(cn(:) <= 0) || any(~isfinite(cn(:)))
         error(['varargin:' counts{1}{2}],... %Error code and associated error
             'WARNING: %s must be four positive per-cell counts.\n',counts{1}{2});
     end
 end
 obs = obs(:)'; nocc = nocc(:)';
+[holdGD,gdStatus] = psyrat_gamma29_means(obs,nocc,cvec);
 
 sd_p = sd_id(:,1:4);
 cor_p = cor_id(:,1:4,1:4);
@@ -113,7 +121,8 @@ if ndim == 2; z2 = z2(:)'; nz2 = numel(z2); else; nz2 = 1; end
 gridops = psyrat_dynrel_grid();
 G = gridops.empty(nz1,nz2);  D = gridops.empty(nz1,nz2);
 ICCg = gridops.empty(nz1,nz2);  ICCd = gridops.empty(nz1,nz2);
-sige_pt = nan(nz1,nz2);
+G.n_excluded = zeros(nz1,nz2); D.n_excluded = zeros(nz1,nz2);
+ICCg.n_excluded = zeros(nz1,nz2); ICCd.n_excluded = zeros(nz1,nz2);
 invalid_frac = nan(nz1,nz2);
 ciedge = (1-ciperc)/2;
 
@@ -221,11 +230,10 @@ for a = 1:nz1
                 badcoef(Gx) | badcoef(Dx);
         end
 
-        [G.ll(a,c),G.pt(a,c),G.ul(a,c)] = local_sum(Gd,ciedge);
-        [D.ll(a,c),D.pt(a,c),D.ul(a,c)] = local_sum(Dd,ciedge);
-        [ICCg.ll(a,c),ICCg.pt(a,c),ICCg.ul(a,c)] = local_sum(ig,ciedge);
-        [ICCd.ll(a,c),ICCd.pt(a,c),ICCd.ul(a,c)] = local_sum(id_,ciedge);
-        sige_pt(a,c) = mean(sqrt(max(spio.value,0)),'omitnan');
+        [G.ll(a,c),G.pt(a,c),G.ul(a,c),G.n_excluded(a,c)] = local_sum(Gd,ciedge,holdGD);
+        [D.ll(a,c),D.pt(a,c),D.ul(a,c),D.n_excluded(a,c)] = local_sum(Dd,ciedge,holdGD);
+        [ICCg.ll(a,c),ICCg.pt(a,c),ICCg.ul(a,c),ICCg.n_excluded(a,c)] = local_sum(ig,ciedge,false);
+        [ICCd.ll(a,c),ICCd.pt(a,c),ICCd.ul(a,c),ICCd.n_excluded(a,c)] = local_sum(id_,ciedge,false);
         invalid_frac(a,c) = mean(inval);
     end
 end
@@ -235,8 +243,16 @@ out.ndim = ndim; out.obs = obs; out.nocc = nocc; out.reltype = reltype;
 out.ci = ciperc;
 out.z1 = z1;
 if ndim == 2; out.z2 = z2; end
-out.sige_pt = gridops.squeeze1d(sige_pt,ndim);
 out.invalid_frac = gridops.squeeze1d(invalid_frac,ndim);
+out.n_draws = ndraws;
+out.gd_mean_status = gdStatus;
+out.sige_pt = nan(size(out.invalid_frac));
+out.sige_status = "withheld (pooled remainder SD has no finite mean)";
+% The common grid helper reshapes ll/pt/ul only.
+G.n_excluded = gridops.squeeze1d(G.n_excluded,ndim);
+D.n_excluded = gridops.squeeze1d(D.n_excluded,ndim);
+ICCg.n_excluded = gridops.squeeze1d(ICCg.n_excluded,ndim);
+ICCd.n_excluded = gridops.squeeze1d(ICCd.n_excluded,ndim);
 out.G = gridops.squeeze(G,ndim);
 out.D = gridops.squeeze(D,ndim);
 out.ICCg = gridops.squeeze(ICCg,ndim);
@@ -250,8 +266,12 @@ r = num ./ den;
 r(~isfinite(num) | ~isfinite(den) | num < 0 | den <= 0) = NaN;
 end
 
-function [ll,pt,ul] = local_sum(draws,ciedge)
+function [ll,pt,ul,nExcluded] = local_sum(draws,ciedge,withhold)
 q = quantile(draws,[ciedge 1-ciedge]);
-pt = mean(draws,'omitnan');
+pt = NaN;
+if ~withhold
+    pt = mean(draws,'omitnan');
+end
+nExcluded = nnz(isnan(draws));
 ll = q(1); ul = q(2);
 end

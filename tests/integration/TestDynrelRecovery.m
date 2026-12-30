@@ -60,6 +60,7 @@ classdef TestDynrelRecovery < PsyRATTestBase
             dataTbl = table(ids, meas, dim1, 'VariableNames', {'id', 'meas', 'dim1'});
 
             rel = localRunDynrel(testCase, dataTbl, 'dynrecov_1dim');
+            psyrat_assume_converged(testCase, rel, 'dynrel');
 
             % ---- posterior means ----
             gro = cell2mat(rel.out.gro_sds{1});      % draws x 2

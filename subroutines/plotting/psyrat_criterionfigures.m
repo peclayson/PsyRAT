@@ -23,6 +23,21 @@ function psyrat_criterionfigures(varargin)
 
 [psyrat_prefs, psyrat_data] = psyrat_findprefsdata(varargin);
 
+%Refuse a name that is not read here. 'criterioncutoff' in particular was
+%ignored, and the output was made for a criterion score of 0 (G227).
+known = {'psyrat_data','psyrat_prefs','analysis'};
+for k = 1:2:numel(varargin)
+    name = varargin{k};
+    if ~(ischar(name) && any(strcmpi(name,known)))
+        error('varargin:unknownOption', ...
+            ['WARNING: unknown option %s.\n\n' ...
+            'psyrat_criterionfigures reads psyrat_data, psyrat_prefs, and analysis.\n' ...
+            'How to fix: every other setting, the criterion score included, is a field ' ...
+            'of psyrat_prefs.view (psyrat_prefs.view.criterioncutoff).'], ...
+            local_option_name(name));
+    end
+end
+
 if isempty(psyrat_data)
     error('varargin:psyrat_data',... %Error code and associated error
         strcat('WARNING: psyrat_data not specified \n\n',...
@@ -86,10 +101,11 @@ end
 %an earlier draft translated the rebuild's nonExistentField errors into
 %this refusal, which mislabeled SUPPORTED designs on a mismatched route
 %(plain trt data on the default 'sing' route dies on sig_e too) and
-%masked genuine field problems. A family check cannot capture those:
-%mismatched supported designs and legacy label-free structs (family
-%'sing' by default) fall through and fail with the raw, factually true
-%error, exactly as before G50.
+%masked genuine field problems. A family check cannot capture those.
+%Since G135 a mismatched supported design stops at psyrat_relsummary's key
+%check (relsummary:analysisMismatch, which names the key and the stored
+%label); a legacy label-free struct (family 'sing' by default) still falls
+%through and fails with the raw, factually true error.
 %
 %trt_splits is refused since G55 (owner ruling 2026-08-30, reversing the
 %G50-era constraint that left it unrefused). Its failure mode is the
@@ -127,23 +143,39 @@ if isfield(psyrat_data,'rel') && isfield(psyrat_data.rel,'analysis')
     end
 end
 
-settings = local_settings(psyrat_prefs,analysis);
+gammaTrt = strcmp(analysis,'trt') && ...
+    ~isempty(psyrat_gamma_trt_mean_notice(psyrat_data.rel,analysis));
+if gammaTrt
+    psyrat_data.rel.analysis = 'trt';
+end
+settings = local_settings(psyrat_prefs,analysis,gammaTrt);
+settings.ciNote = '';
 
 %relerr stays empty when psyrat_data already carries a relsummary and no
 %rebuild runs, which makes the two error branches at the end of this function
 %inert on that path (they are guarded by isfield).
 relerr = struct;
+reuseSummary = isfield(psyrat_data,'relsummary') && isfield(psyrat_data.relsummary,'data');
 
-if ~isfield(psyrat_data,'relsummary') || ~isfield(psyrat_data.relsummary,'data')
+if ~reuseSummary
     [psyrat_data, relerr] = local_build_relsummary(psyrat_data, psyrat_prefs, analysis, settings);
     if isfield(relerr,'nogooddata') && relerr.nogooddata == 1
         return;
     end
 end
 
-if ~isfield(psyrat_data.relsummary,'ciperc')
+if gammaTrt && reuseSummary
+    settings.ciNote = local_cached_ci_note(psyrat_data.relsummary);
+    if ~isempty(settings.ciNote) && isfield(psyrat_data.relsummary,'ciperc')
+        % The export provenance must not issue a stale interval width.
+        psyrat_data.relsummary = rmfield(psyrat_data.relsummary,'ciperc');
+    end
+elseif ~isfield(psyrat_data.relsummary,'ciperc')
     psyrat_data.relsummary.ciperc = 0.95;
 end
+
+%before the selectors below are set: whom the rows describe (G229)
+psyrat_data.relsummary.selection_note = local_selection_note(reuseSummary);
 
 if strcmp(analysis,'sing')
     psyrat_data.relsummary.gcoeff = settings.gcoeff;
@@ -190,9 +222,9 @@ end
 %non-modal dialog does not raise above an existing figure).
 %
 %Not gated on analysis, so the one-facet route gets them too. That is
-%deliberate -- one-facet data has no occasion facet and so cannot diverge from
-%its parent, but psyrat_relfigures already raises these dialogs for it, and a
-%one-facet trial-cutoff failure is worth reporting on either screen.
+%deliberate: a one-facet trial-cutoff failure is worth reporting on either
+%screen. One-facet data can differ from the main view too, because this screen
+%always selects participants for dependability.
 %
 %Reachability, re-measured twice on 2026-08-29 (G42, then corrected by the
 %adversarial wave). The trlcutoff branch fires on live routes (pinned via
@@ -242,11 +274,16 @@ end
 
 end
 
-function settings = local_settings(psyrat_prefs,analysis)
+function settings = local_settings(psyrat_prefs,analysis,gammaTrt)
 settings = struct;
 
-if ~isfield(psyrat_prefs.view,'criterioncutoff')
+settings.cutoffNote = '';
+if ~isfield(psyrat_prefs.view,'criterioncutoff') || ...
+        (gammaTrt && isempty(psyrat_prefs.view.criterioncutoff))
     psyrat_prefs.view.criterioncutoff = 0;
+    if gammaTrt
+        settings.cutoffNote = 'Criterion cutoff uses the fixed default of 0.';
+    end
 end
 if ~isfield(psyrat_prefs.view,'plotcriterion')
     psyrat_prefs.view.plotcriterion = 1;
@@ -296,11 +333,25 @@ else
     settings.centmeas = psyrat_prefs.view.relcentmeas;
 end
 
-if isnan(settings.cutoff)
+if (gammaTrt && (~isnumeric(settings.cutoff) || ~isscalar(settings.cutoff) || ...
+        ~isreal(settings.cutoff) || ~isfinite(settings.cutoff))) || isnan(settings.cutoff)
     error('varargin:criterioncutoff',... %Error code and associated error
         strcat('WARNING: criterion cutoff must be numeric\n'));
 end
 
+end
+
+function notice = local_cached_ci_note(summary)
+notice = '';
+if ~isfield(summary,'ciperc') || isempty(summary.ciperc)
+    notice = 'Criterion D intervals unavailable. The cached credible interval width is missing.';
+else
+    width = summary.ciperc;
+    if ~isnumeric(width) || ~isscalar(width) || ~isreal(width) || ...
+            ~isfinite(width) || width < 0 || width > 1
+        notice = 'Criterion D intervals unavailable. The cached credible interval width is invalid.';
+    end
+end
 end
 
 function [psyrat_data, relerr] = local_build_relsummary(psyrat_data, psyrat_prefs, analysis, settings)
@@ -418,6 +469,8 @@ L = psyrat_unitlabels(usplit);
 [ngroups, nevents, gnames, enames, modelcase] = local_groupinfo(psyrat_data);
 
 x = 1:settings.ntrials;
+gammaTrt = ~isempty(psyrat_gamma_trt_mean_notice(psyrat_data.rel));
+someUnavailable = false;
 
 if nevents > 2
     xplots = ceil(sqrt(nevents));
@@ -445,30 +498,19 @@ ylbl = rel_name;
 for eloc = 1:nevents
     plotrel = nan(1+settings.ntrials-1, ngroups);
     for gloc = 1:ngroups
-        d = psyrat_data.relsummary.data.g(gloc).e(eloc);
-        if strcmp(analysis,'sing')
-            [ll,pt,ul] = local_cutscore_sing(d, settings.cutoff, [1 settings.ntrials], ...
-                psyrat_data.relsummary.ciperc);
+        obs = [1 settings.ntrials];
+        if gammaTrt
+            mu = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,'mu');
+            [ll,pt,ul,issue] = local_gamma_criterion(psyrat_data,gloc,eloc,mu,settings,obs);
+            someUnavailable = someUnavailable || ~isempty(issue);
         else
-            %Cut-scores are always absolute (dependability); force gcoeff = 1
-            %regardless of settings.gcoeff. psyrat_cutscore_trt rejects gcoeff = 2.
-            %'nocc',1 below is pinned for a DIFFERENT reason -- a ruling, not a
-            %validity constraint. See local_occnote, which states it on screen.
-            [ll,pt,ul] = psyrat_cutscore_trt( ...
-                'gcoeff',1,...
-                'reltype',settings.reltype,...
-                'bp',d.sig_id.raw,...
-                'bo',d.sig_occ.raw,...
-                'bt',d.sig_trl.raw,...
-                'txp',d.sig_trlxid.raw,...
-                'oxp',d.sig_occxid.raw,...
-                'txo',d.sig_trlxocc.raw,...
-                'err',d.sig_err.raw,...
-                'mu',d.mu.raw,...
-                'cut',settings.cutoff,...
-                'obs',[1 settings.ntrials],...
-                'nocc',1,...
-                'CI',psyrat_data.relsummary.ciperc);
+            ciperc = psyrat_data.relsummary.ciperc;
+            d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+            if strcmp(analysis,'sing')
+                [ll,pt,ul] = local_cutscore_sing(d,settings.cutoff,obs,ciperc);
+            else
+                [ll,pt,ul] = local_trt_criterion(local_trt_draws(d),settings,obs,ciperc);
+            end
         end
 
         switch settings.line
@@ -498,7 +540,18 @@ for eloc = 1:nevents
         set(leg,'FontSize',12,'Interpreter','none');
         legend('boxoff');
     end
-    if ~strcmpi(enames{eloc},'none')
+    if ~isempty(settings.ciNote)
+        measurement = enames{eloc};
+        if strcmpi(measurement,'none')
+            measurement = 'Measurement';
+        end
+        lines = {measurement; settings.ciNote};
+        if ismember(settings.line,[1 3])
+            lines{end+1} = 'Select Point Estimate to view criterion D.';
+            plottitle = [plottitle ' Unavailable'];
+        end
+        title(lines,'FontSize',12,'Interpreter','none');
+    elseif ~strcmpi(enames{eloc},'none')
         %Interpreter none here and on the legend above: an underscored event
         %or group name (inc_cor) must print literally, where the default TeX
         %interpreter would subscript the character after the underscore.
@@ -518,6 +571,18 @@ else
         pref, plottitle, settings.cutoff, occnote);
 end
 
+if ~isempty(settings.cutoffNote)
+    fig.Name = [fig.Name ' - default cutoff'];
+end
+if someUnavailable
+    fig.Name = [fig.Name ' - some D curves unavailable'];
+end
+
+psyrat_d_occasion_figure_note(fig, ...
+    psyrat_d_summary_notice(psyrat_data,1,settings.reltype));
+%the window title names the occasions (G187)
+psyrat_figure_top_note(fig,psyrat_trt_coeflabel(psyrat_data,'nodiff','noocc'),'psyrat_trt_coefficient_note');
+
 end
 
 function local_tablecriterion(psyrat_data, analysis, settings)
@@ -530,6 +595,7 @@ end
 L = psyrat_unitlabels(usplit);
 [ngroups, nevents, gnames, enames, modelcase] = local_groupinfo(psyrat_data);
 rel_name = local_relname(psyrat_data.relsummary);
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
 
 labels = {};
 cutoffs = [];
@@ -537,15 +603,21 @@ trlused = [];
 goodns = [];
 badns = [];
 emptyrows = [];
+someUnavailable = false;
 referenceLines = {};
 muvals = [];
+if ~isempty(meanNotice)
+    muvals = cell(0,1);
+end
 ptvals = [];
 llvals = [];
 ulvals = [];
 
 for gloc = 1:ngroups
     for eloc = 1:nevents
-        d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+        if isempty(meanNotice)
+            d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+        end
         ev = psyrat_data.relsummary.group(gloc).event(eloc);
 
         switch modelcase
@@ -573,33 +645,27 @@ for gloc = 1:ngroups
         goodns(end+1,1) = local_goodn(ev); %#ok<AGROW>
         badns(end+1,1) = local_badn(grp); %#ok<AGROW>
         emptyrows(end+1,1) = emptyretained; %#ok<AGROW>
-        muvals(end+1,1) = local_muvalue(d); %#ok<AGROW>
+        if isempty(meanNotice)
+            muvals(end+1,1) = local_muvalue(d); %#ok<AGROW>
+            muReference = sprintf('%.12g',muvals(end));
+        else
+            muDraws = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,'mu');
+            muReference = local_gamma_mu_reference(muDraws);
+            muvals{end+1,1} = muReference; %#ok<AGROW>
+        end
 
         if isempty(obs) || ~isfinite(obs)
             ll = NaN; pt = NaN; ul = NaN;
+        elseif ~isempty(meanNotice)
+            [ll,pt,ul,issue] = local_gamma_criterion(psyrat_data,gloc,eloc,muDraws,settings,obs);
+            if ~isempty(issue)
+                someUnavailable = true;
+                referenceLines{end+1,1} = sprintf('%s: %s',labels{end},issue); %#ok<AGROW>
+            end
         elseif strcmp(analysis,'sing')
-            [ll,pt,ul] = local_cutscore_sing(d, settings.cutoff, obs, ...
-                psyrat_data.relsummary.ciperc);
+            [ll,pt,ul] = local_cutscore_sing(d,settings.cutoff,obs,psyrat_data.relsummary.ciperc);
         else
-            %Cut-scores are always absolute (dependability); force gcoeff = 1
-            %regardless of settings.gcoeff. psyrat_cutscore_trt rejects gcoeff = 2.
-            %'nocc',1 below is pinned for a DIFFERENT reason -- a ruling, not a
-            %validity constraint. See local_occnote, which states it on screen.
-            [ll,pt,ul] = psyrat_cutscore_trt( ...
-                'gcoeff',1,...
-                'reltype',settings.reltype,...
-                'bp',d.sig_id.raw,...
-                'bo',d.sig_occ.raw,...
-                'bt',d.sig_trl.raw,...
-                'txp',d.sig_trlxid.raw,...
-                'oxp',d.sig_occxid.raw,...
-                'txo',d.sig_trlxocc.raw,...
-                'err',d.sig_err.raw,...
-                'mu',d.mu.raw,...
-                'cut',settings.cutoff,...
-                'obs',obs,...
-                'nocc',1,...
-                'CI',psyrat_data.relsummary.ciperc);
+            [ll,pt,ul] = local_trt_criterion(local_trt_draws(d),settings,obs,psyrat_data.relsummary.ciperc);
         end
 
         ptvals(end+1,1) = pt; %#ok<AGROW>
@@ -618,9 +684,9 @@ for gloc = 1:ngroups
                 labels{end},detail); %#ok<AGROW>
             referenceLines{end+1,1} = sprintf(...
                 ['Raw criterion reference (%s): population=%s; %s used=%.12g; '...
-                'criterion-score cutpoint=%.12g; mu=%.12g; D [lower point upper]='...
+                'criterion-score cutpoint=%.12g; mu=%s; D [lower point upper]='...
                 '[%.12g %.12g %.12g].'],labels{end},population,L.Units,obs,...
-                settings.cutoff,muvals(end),ll,pt,ul); %#ok<AGROW>
+                settings.cutoff,muReference,ll,pt,ul); %#ok<AGROW>
         end
         if isfield(ev,'cutoff_extrapolated') && ev.cutoff_extrapolated
             referenceLines{end+1,1} = sprintf(...
@@ -672,6 +738,17 @@ tbl = table(labels, goodns, cutoffs, trlused, muvals, ptvals, llvals, ulvals, ba
 %40 pixels for grid/border slack; the footer sits above the save button.
 figwidth = 1055; % 965 pixels of columns + margins and grid slack
 figheight = 430;
+tableBottom = 95;
+footnoteHeight = 17;
+if ~isempty(meanNotice)
+    figheight = 450;
+    tableBottom = 112;
+    footnoteHeight = 34;
+end
+if ~isempty(settings.ciNote)
+    tableBottom = tableBottom + 20;
+    figheight = figheight + 20;
+end
 
 %The occasion note is appended only when there is one (two-facet data), so the
 %one-facet window title is unchanged to the character.
@@ -707,31 +784,111 @@ if ~isempty(occnote)
 end
 
 t = uitable('Parent',fig,'Position',...
-    [25 95 figwidth-50 figheight-170],...
+    [25 tableBottom figwidth-50 figheight-tableBottom-75],...
     'Data',table2cell(tbl));
 set(t,'ColumnName',{'Label' 'n Included' 'Criterion Cutoff' [L.Units ' Used']...
     'Mu' ...
     'D Point Estimate' 'D Lower CI' 'D Upper CI' 'n Excluded'});
 %Criterion outputs are always absolute dependability. Short GUI headings
 %remain readable; the exported table retains its established variable names.
-set(t,'ColumnWidth',{160 95 120 90 75 130 100 100 95});
+if isempty(meanNotice)
+    set(t,'ColumnWidth',{160 95 120 90 75 130 100 100 95});
+else
+    set(t,'ColumnWidth',{145 90 120 85 150 125 90 90 90});
+end
 set(t,'RowName',[]);
 
 uicontrol(fig,'Style','push','fontsize',13,...
     'HorizontalAlignment','center',...
     'String','Save Table',...
     'Position', [figwidth/3 24 figwidth/3 50],...
-    'Callback',{@local_save_table, psyrat_data, tbl, settings.cutoff, referenceLines});
+    'Callback',{@local_save_table, psyrat_data, tbl, settings.cutoff, ...
+        referenceLines, settings.reltype, settings.cutoffNote, settings.ciNote});
 
-footnote = 'Mu is the fitted model mean from the estimation sample.';
+footnote = [local_mu_note(psyrat_data.rel) psyrat_data.relsummary.selection_note];
+if someUnavailable
+    footnote = [footnote ' Some D rows have unavailable or invalid draws.'];
+end
+if ~isempty(settings.cutoffNote)
+    footnote = [footnote ' ' settings.cutoffNote];
+end
 if any(emptyrows)
     footnote = [footnote ' Dashed rows retain nobody; raw criterion references are saved in export metadata.'];
-elseif ~isempty(referenceLines)
+elseif ~isempty(referenceLines) && ~someUnavailable
     footnote = [footnote ' D-study cutoff projections are distinct from criterion cutpoints.'];
 end
 uicontrol(fig,'Style','text','FontSize',10,'HorizontalAlignment','center',...
-    'String',footnote,'Position',[25 76 figwidth-50 17]);
+    'String',footnote,'Position',[25 76 figwidth-50 footnoteHeight]);
+if ~isempty(settings.ciNote)
+    uicontrol(fig,'Style','text','FontSize',10,'HorizontalAlignment','center', ...
+        'String',settings.ciNote,'Position',[25 tableBottom-20 figwidth-50 18]);
+end
 
+psyrat_d_occasion_figure_note(fig, ...
+    psyrat_d_summary_notice(psyrat_data,1,settings.reltype));
+%the window title names the occasions (G187)
+psyrat_figure_top_note(fig,psyrat_trt_coeflabel(psyrat_data,'nodiff','noocc'),'psyrat_trt_coefficient_note');
+
+end
+
+function [ll,pt,ul,issue] = local_gamma_criterion(pd,g,e,mu,settings,obs)
+fields = {'sig_id','sig_occ','sig_trl','sig_trlxid','sig_occxid','sig_trlxocc','sig_err'};
+% CE fixes occasions and CS fixes trials in the criterion D equation.
+required = true(1,numel(fields));
+required(2) = settings.reltype ~= 1;
+required(3) = settings.reltype ~= 2;
+draws = repmat({0},1,numel(fields)+1);
+draws{end} = mu;
+for k = find(required)
+    draws{k} = psyrat_gamma_trt_draws(pd,g,e,fields{k});
+end
+used = draws([required true]);
+issue = '';
+if any(cellfun(@isempty,used))
+    issue = 'Criterion D unavailable because required draws are missing.';
+elseif ~strcmp(local_gamma_mu_reference(mu),'Withheld') || ...
+        any(cellfun(@(v) ~isnumeric(v) || ~isreal(v) || ~isvector(v) || ...
+        numel(v) ~= numel(mu) || any(~isfinite(v(:)) | v(:) < 0),used))
+    issue = 'Criterion D unavailable because required draws are invalid.';
+end
+if isempty(issue)
+    if isempty(settings.ciNote)
+        [ll,pt,ul] = local_trt_criterion(draws,settings,obs,pd.relsummary.ciperc);
+    else
+        % A supported width lets the existing kernel compute the same D
+        % mean. Its quantiles are unused and never reach any output.
+        [~,pt,~] = local_trt_criterion(draws,settings,obs,.95);
+        ll = NaN(size(pt));
+        ul = ll;
+    end
+else
+    ll = NaN(1,obs(end)-obs(1)+1);
+    pt = ll;
+    ul = ll;
+end
+end
+
+function text = local_gamma_mu_reference(draws)
+text = 'Withheld';
+if isempty(draws)
+    text = 'Withheld (draws unavailable)';
+elseif ~isnumeric(draws) || ~isreal(draws) || ~isvector(draws) || ...
+        any(~isfinite(draws(:)) | draws(:) <= 0)
+    text = 'Withheld (invalid draws)';
+end
+end
+
+function draws = local_trt_draws(d)
+draws = {d.sig_id.raw,d.sig_occ.raw,d.sig_trl.raw,d.sig_trlxid.raw, ...
+    d.sig_occxid.raw,d.sig_trlxocc.raw,d.sig_err.raw,d.mu.raw};
+end
+
+function [ll,pt,ul] = local_trt_criterion(draws,settings,obs,ciperc)
+% Criterion decisions use absolute error at one occasion.
+[ll,pt,ul] = psyrat_cutscore_trt('gcoeff',1,'reltype',settings.reltype, ...
+    'bp',draws{1},'bo',draws{2},'bt',draws{3},'txp',draws{4},'oxp',draws{5}, ...
+    'txo',draws{6},'err',draws{7},'mu',draws{8},'cut',settings.cutoff, ...
+    'obs',obs,'nocc',1,'CI',ciperc);
 end
 
 function [ll, pt, ul] = local_cutscore_sing(d, cutoff, obs, ciperc)
@@ -744,7 +901,7 @@ if isfield(d,'sig_u') && isfield(d,'sig_e') && isfield(d,'mu')
     %Table 2): wp^2 = sigma_pi,e^2 + sigma_i^2. Building wp from sig_e and
     %the trial main effect sig_trl keeps sigma_i^2 in the absolute
     %(dependability) error. This mirrors the relsummary wiring
-    %(psyrat_relsummary.m:458). Legacy result structs produced before the
+    %(the 'sing' branch of psyrat_relsummary). Legacy result structs produced before the
     %one-facet trial main effect was modeled carry no sig_trl; default it to
     %residual-only so the wiring reduces to the prior behavior (sigma_i = 0).
     if isfield(d,'sig_trl') && isfield(d.sig_trl,'raw') && ~isempty(d.sig_trl.raw)
@@ -875,6 +1032,26 @@ if isfield(ev,'goodn') && ~isempty(ev.goodn)
 end
 end
 
+function note = local_selection_note(reuseSummary)
+%Which participants the rows describe (G229). This screen selects them for
+%dependability at one occasion, whatever the main view selected. A summary that
+%was carried in is used as it is, with its own selection.
+note = '';
+if ~reuseSummary
+    note = [' Participants were selected for dependability at one occasion, so the '...
+        'number included can differ from that in other tables.'];
+end
+end
+
+function note = local_mu_note(rel)
+note = psyrat_gamma_trt_mean_notice(rel);
+if isempty(note)
+    note = 'Mu is the fitted model mean from the estimation sample.';
+else
+    note = ['Mu is the fitted observed-scale mean. ' note];
+end
+end
+
 function muval = local_muvalue(d)
 %Extract a scalar average score (mu) for display in summary tables.
 muval = NaN;
@@ -979,6 +1156,9 @@ psyrat_data = varargin{3};
 tbl = varargin{4};
 cutoff = varargin{5};
 referenceLines = varargin{6};
+reltype = varargin{7};
+cutoffNote = varargin{8};
+ciNote = varargin{9};
 
 %XLSX now writes cross-platform via writecell/writetable, so both formats are
 %offered on every platform (including macOS).
@@ -997,11 +1177,24 @@ end
 %all -- so a saved criterion table recorded no seed, engine, priors or
 %convergence verdict and could not be interpreted on its own (RC-28).
 filehead = {'Table Generated on'; datestr(clock);''};
-filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+filehead{end+1} = psyrat_versionline(psyrat_data);
 filehead{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
-filehead{end+1} = sprintf('Criterion Cutoff: %0.4f', cutoff);
+if isempty(psyrat_gamma_trt_mean_notice(psyrat_data.rel))
+    filehead{end+1} = sprintf('Criterion Cutoff: %0.4f', cutoff);
+else
+    filehead{end+1} = sprintf('Criterion Cutoff: %.17g', cutoff);
+end
+if ~isempty(cutoffNote)
+    filehead{end+1} = cutoffNote;
+end
+if ~isempty(ciNote)
+    filehead{end+1} = ciNote;
+end
 %run provenance (seed/engine/priors/convergence); fail-open
 filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+%This export averages the bootstrap draws (psyrat_cutscore_sing/_trt), also when the other
+%tables report the original REML fit, so its own line replaces theirs.
+filehead(startsWith(filehead,'G/D point estimate: ')) = {'Criterion point estimate: mean of accepted bootstrap draws'};
 %Scope of THIS export, stated after the provenance block so it qualifies the
 %"Coefficient:" line that block emits on the two-facet route. That line reports
 %the user's view-time selections, but the criterion table does not honor all of
@@ -1014,8 +1207,12 @@ filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
 %relative-error coefficient.
 filehead{end+1} = ['Scope: criterion cut-scores are always absolute-error '...
     '(dependability) at n''_o = 1, regardless of any coefficient selection '...
-    'reported above.'];
-filehead{end+1} = 'Mu is the fitted model mean from the estimation sample.';
+    'reported above.' psyrat_data.relsummary.selection_note];
+dNotice = psyrat_d_summary_notice(psyrat_data,1,reltype);
+if ~isempty(dNotice)
+    filehead{end+1} = dNotice;
+end
+filehead{end+1} = local_mu_note(psyrat_data.rel);
 filehead = [filehead; referenceLines(:)];
 filehead{end+1} = '';
 
@@ -1057,4 +1254,13 @@ else
     psyrat_export_stage('commit',fid,stage,target);
 end
 
+end
+
+function txt = local_option_name(name)
+%How a refused option name is printed.
+if (ischar(name) && isrow(name)) || (isstring(name) && isscalar(name) && ~ismissing(name))
+    txt = ['''' char(name) ''''];
+else
+    txt = ['of class ' class(name)];
+end
 end

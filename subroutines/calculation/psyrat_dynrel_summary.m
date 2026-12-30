@@ -21,14 +21,29 @@ function summary = psyrat_dynrel_summary(REL,varargin)
 %Optional Inputs
 % CI       - credible-interval width in (0,1], default .95.
 % ngrid    - number of grid points per dimension axis, default 25.
+% zpoints  - standardized values that join the grid of every dimension, such as
+%            [-1 0 1] for one SD below the mean, the mean and one SD above. A
+%            value outside the range of the group or event is left out.
+%            Default [] (none).
 % obs      - n' (trial count) for the surface. Scalar applied to every stratum,
 %            or [] (default) to use each stratum's median trial count
-%            (REL.out.ntrials).
+%            (REL.out.ntrials). The non-concurrent two-event difference
+%            designs (analyses 12, 13, 15, and 16) use the stored
+%            per-event counts (REL.out.ntrials_ev) by default and also accept
+%            a 2-element [n1 n2]; the DoD designs accept a 4-element per-cell
+%            vector. Gamma analysis 21 (a result with REL.out.ssrho) is
+%            summarized by psyrat_gamma_ssrho_summary and has its own rule:
+%            [] scores every participant at 24 trial pairs (the length its
+%            feasibility study evaluated; '' and "" count as empty), the
+%            word 'observed' scores each participant at their own number of
+%            observed pairs, and one positive number scores everyone at that
+%            length, rounded to a whole number of pairs (at least 1).
 % marginal - 0 (default): typical person, delta_p = 0. 1: lognormal
 %            population-average over the person scale random effect.
 %            GAUSSIAN non-difference designs only; forced to 0 (with a
 %            warning) under gamma, where it never selected anything.
-% surface_target - gamma NON-difference designs (11/26/14/27) only (Q9):
+% surface_target - gamma non-difference designs11/26/14/27 (Q9), and
+%            new gamma location-scale dynamic differences15/16:
 %            'population_marginal' (the primary, observation variance
 %            marginalized over the person scale population before each draw's
 %            coefficient - the surface every earlier version reported) or
@@ -37,22 +52,44 @@ function summary = psyrat_dynrel_summary(REL,varargin)
 %            REL.out.gamma_target.surface_target when present, else to the
 %            population-marginal primary (psyrat_gamma_target_resolve). Any
 %            other value, or any value on another design, is an error. Never
-%            changes the per-participant table.
+%            changes the per-participant table. Designs15/16 use a separate
+%            REL.out.gamma_difftrt_target stamp with exact nested-trial counts.
+%            For15/16 typical-person sets only observation log-SD effects to
+%            zero; mean-surface components remain population components.
 % remainder_scheme - analysis 27 only (Q8 legacy routing): overrides the
 %            per-participant remainder scheme resolved from the result's
 %            gamma_target stamp. Requesting the v2 scheme on an unstamped
 %            (pre-Q8) saved result is refused; migrate the file instead.
+% return_draws - Gamma two-facet difference analyses 15/16 only (default
+%            false): when true, summary.strata(s).varcomp_draws holds, row
+%            for row with varcomp, the posterior draws each row was reduced
+%            from, in the stored draw order. A valid value has no effect on
+%            any other design; a value that is not a logical or numeric
+%            scalar is an error for every design.
 %
 %Output (struct)
 % summary.ndim, summary.dim_names, summary.ci, summary.marginal
 % summary.isgamma, summary.isgamma_ls - family/parameterization flags for the
 %            viewer and headless report (estimand labeling)
 % summary.surface_target - the resolved gamma surface target ('' otherwise)
+% summary.d_occasion_notice - text for D at the selected universe and fitted
+%            occasion count; empty when the warning does not apply.
 % summary.gamma_target - the explicit target contract for the gamma
 %            non-difference designs ([] otherwise): gamma_target_version,
 %            surface_target, subject_target, remainder_scheme,
 %            parameterization, count_source, surface_count_source, analysis,
 %            subject_scheme_source, stamped (see psyrat_gamma_target_resolve)
+% summary.gamma_difftrt_target - present only for gamma15/16: selected
+%            target and covariance/count rules.
+% summary.design_note - present for gamma15/16; describes the
+%            balanced crossed D-study projection used for irregular data.
+% summary.gamma_difftrt_label - present for gamma15/16: the label each
+%            analysis may show at this summary's selection, resolved at view
+%            time by psyrat_gamma_difftrt_qualification (never stored in the
+%            result); [] when the resolver could not be called. Carriers
+%            (psyrat_gamma_difftrt_lines, the figure caption, the viewer note,
+%            the provenance lines of an export of this summary) read it; only
+%            a validated label changes their text.
 % summary.copula_labels - modular cut-copula provenance labels (any design
 %            storing REL.out.copula; copied from the stage output via
 %            psyrat_copula_labels; [] for every other design). Programmatic
@@ -62,25 +99,54 @@ function summary = psyrat_dynrel_summary(REL,varargin)
 %            REL.out.dod_labels, via psyrat_dod_labels; [] otherwise). Same
 %            carrier doctrine as copula_labels; also keys the viewer's
 %            typical-person estimand line.
+% summary.component_mean_notice - present only for gamma 14 and 27: the posterior
+%            means of the variances and SEMs in the unit of the scores are infinite.
+%            They are NaN in the strata, as is .sige_pt; varcomp and ssrel_table keep
+%            their limits.
 % summary.strata(s) for each group/event stratum s:
 %   .label                 - stratum name
 %   .obs                   - n' used
 %   .obs_ev                - per-event/per-cell n': [n1 n2] for the gamma
-%                            difference designs, a 1x4 per-cell vector for the
-%                            DoD designs 28/29 (both families); [] otherwise
+%                            difference designs and, when per-event counts
+%                            are stored or a 2-element 'obs' is given, for
+%                            the Gaussian non-concurrent difference designs
+%                            (analyses 12, 13, 15, 16); a 1x4 per-cell vector for
+%                            the DoD designs 28/29 (both families); []
+%                            otherwise
 %   .nocc                  - occasion n' (two-facet variants only; [])
 %   .z1 (, .z2)            - grid axes (observed range)
 %   .G, .D, .ICCg, .ICCd  - surfaces (ll/pt/ul) from psyrat_rel_dynrel
-%   .sige_pt              - relative residual SD over the grid
-%   .varcomp              - table of reported variance components (Greek labels)
-%   .ssrel_table          - per-participant table (subject-level variants; [])
+%   .sige_pt              - relative residual SD over the grid (NaN for gamma
+%                           14 and 27, see .component_mean_notice)
+%   .varcomp              - table of reported variance components (Greek labels);
+%                           Gamma15/16 also separate highest-order mean R_e
+%                           from selected observation variance Q_e at z = 0.
+%   .varcomp_draws        - present only for Gamma15/16 called with
+%                           'return_draws' true: cell column of the draws
+%                           behind each varcomp row (see Optional Inputs)
+%   .ssrel_table          - per-participant table (subject-level variants; []);
+%                           Gamma16 nocc_projection records the selected
+%                           D-study count; occs1/occs2 remain observed counts.
 %   .quaddiag             - per-participant quadrature provenance (modular
 %                           cut-copula designs only; [])
+%   .rescov_diag          - n/frac/err_max for the posterior draws whose
+%                           population-average copula quadrature did not meet
+%                           its tolerance (concurrent gamma location-scale
+%                           difference surfaces only; [])
 %   .copula_flags         - stage-2 diagnostic counts, n_draws/n_invalid/
 %                           n_calibration (modular cut-copula designs only; [])
 %   .dod_flags            - signed-projection invalidity counts, n_evals/
 %                           n_invalid/n_invalid_std (nonconcurrent DoD designs
 %                           only; [])
+% Gamma 29 only, including saved fits without dod_labels:
+%   .obs_ev/.nocc_ev      - ordered trials/visits for the rectangular
+%                           projection (.obs/.nocc NaN without a common count)
+%   .invalid_frac         - separate surface flags at each grid point
+%   .n_draws              - denominator of the fractions. Each coefficient's
+%                           n_excluded counts NaNs omitted from quantiles.
+%                           Finite flagged values remain in those quantiles.
+%   .gd_mean_status/.sige_status - withholding reasons for NaN means. See
+%                           ssrel_table for individual and standardized rows.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -100,6 +166,11 @@ function summary = psyrat_dynrel_summary(REL,varargin)
 
 ciperc   = psyrat_opt(varargin,'CI',.95);
 ngrid    = psyrat_opt(varargin,'ngrid',25);
+zpoints  = psyrat_opt(varargin,'zpoints',[]);
+if ~isnumeric(zpoints) || ~isreal(zpoints) || ~all(isfinite(zpoints(:)))
+    error('dynrel:badZpoints',...
+        '''zpoints'' must be numbers, for example [-1 0 1].');
+end
 obs_in   = psyrat_opt(varargin,'obs',[]);
 marginal = psyrat_opt(varargin,'marginal',0);
 %occasion n' and reltype are only consumed by the trial + occasion two-facet
@@ -118,6 +189,22 @@ reltype  = psyrat_opt(varargin,'reltype',3);
 %psyrat_gamma_target_resolve); both are validated and never coerced.
 surface_target_in   = psyrat_opt(varargin,'surface_target',[]);
 remainder_scheme_in = psyrat_opt(varargin,'remainder_scheme',[]);
+%PER-DRAW SEAM. 'return_draws' (default false) is honored for the Gamma two-facet
+%difference analyses 15/16 only. When true, summary.strata(s).varcomp_draws is a
+%cell column aligned row for row with the varcomp table of that stratum, holding
+%the posterior draws from which each row's estimate and interval were reduced, in
+%the stored draw order. It exists so that the convergence gate of those analyses
+%can assess the Monte Carlo precision of every printed number. It is off by
+%default, so a default call returns exactly the fields it returned before.
+return_draws = psyrat_opt(varargin,'return_draws',false);
+if ~(isscalar(return_draws) && (islogical(return_draws) || isnumeric(return_draws)) && ...
+        ~isnan(double(return_draws)))
+    %Validated and never coerced, like the other options: a char such as 'yes'
+    %would otherwise be turned into a nonscalar logical and fail far from here.
+    error('dynrel:badreturndraws',...
+        'return_draws must be a logical scalar (true or false).');
+end
+return_draws = logical(return_draws);
 
 %accepted-set guard: psyrat_analysis_family is the single source of truth for
 %which analysis strings are dynamic-reliability variants (shared with the GUI
@@ -137,6 +224,17 @@ if ~isfield(REL,'analysis') || ...
         '''ic_diff_dynrel_sserrvar_trt_rho'', '...
         '''ic_dodiff_dynrel_sserrvar'', or '...
         '''ic_dodiff_dynrel_sserrvar_trt'').']);
+end
+
+%Gamma analysis 21 (participant-specific residual correlation under Gamma
+%margins) stores the result of its own three-stage estimator in REL.out.ssrho
+%and none of the posterior draws the branches below summarize. It shares its
+%analysis name with the Gaussian analysis 21, so it is recognized by that
+%stored record and summarized by its own function, which returns the same
+%summary layout.
+if isfield(REL,'out') && isstruct(REL.out) && isfield(REL.out,'ssrho')
+    summary = psyrat_gamma_ssrho_summary(REL,varargin{:});
+    return
 end
 
 %the two-event difference-score variants have a different REL.out layout
@@ -231,6 +329,19 @@ isdodtrt = strcmp(REL.analysis,'ic_dodiff_dynrel_sserrvar_trt');
 %silently advertising summary.marginal = 1 over a typical-person surface. (The
 %GUI already disables the estimand control for difference analyses; this guards
 %direct programmatic callers.)
+%Gamma15/16 have an explicit surface_target, independent of the legacy
+%Gaussian Boolean. Do not claim a typical-person fallback when the actual
+%resolved target can be population-marginal (or an explicit typical choice).
+isgamma_difftrt_nc = isfield(REL,'family') && strcmp(REL.family,'gamma') && ...
+    isfield(REL,'gammascale') && isequal(REL.gammascale,2) && ...
+    any(strcmp(REL.analysis,{'ic_diff_dynrel_trt','ic_diff_dynrel_sserrvar_trt'}));
+if marginal == 1 && isgamma_difftrt_nc
+    warning('dynrel:marginalgamma', ...
+        ['The Gaussian marginal toggle does not select a Gamma dynamic difference ' ...
+        'target and is ignored. Use ''surface_target'' to choose population-marginal ' ...
+        'or typical-person observation variance; population mean components are retained.']);
+    marginal = 0;
+end
 if marginal == 1 && (isdiff || isdifftrt)
     warning('dynrel:marginalnotsupported',...
         ['The population-average (marginal) estimand is not defined for '...
@@ -250,6 +361,7 @@ end
 %zero; see psyrat_rel_dodiffdynrel_gamma_ls) - do not restate the marginal
 %claim as a universal.
 isgamma = isfield(REL,'family') && strcmp(REL.family,'gamma');
+meanNotice = psyrat_gamma_trt_mean_notice(REL); %analyses 14 and 27 under gamma, else empty
 %the LOCATION-SCALE gamma variant (gammascale = 2) replaces the log-nu scale
 %submodel with a log residual SD, so it reads DIFFERENT REL.out slots and
 %converts through a different function. The family alone does not identify it.
@@ -295,8 +407,23 @@ end
 %refused loudly if wrong (psyrat_gamma_target_resolve). gamma_target is []
 %for every other design, and an explicit 'surface_target' or
 %'remainder_scheme' on such a design is an error, not a silent no-op.
-[surface_target, gamma_target] = psyrat_gamma_target_resolve(REL, ...
-    surface_target_in, remainder_scheme_in, obs_in);
+if isgamma && ~isgamma_ls && any(strcmp(REL.analysis,...
+        {'ic_diff_dynrel_trt','ic_diff_dynrel_sserrvar_trt'}))
+    error('dynrel:gammatrtdesign','Gamma dynamic two-facet differences require location-scale draws.');
+end
+gamma_difftrt_target = [];
+if isgamma_difftrt_nc
+    if ~isempty(remainder_scheme_in)
+        error('dynrel:remainderschemeunsupported',...
+            'Gamma dynamic difference designs have one explicit highest-order remainder scheme.');
+    end
+    [surface_target,gamma_difftrt_target] = psyrat_gamma_difftrt_target(...
+        REL,surface_target_in,obs_in);
+    gamma_target = [];
+else
+    [surface_target, gamma_target] = psyrat_gamma_target_resolve(REL, ...
+        surface_target_in, remainder_scheme_in, obs_in);
+end
 
 ndim = REL.ndim;
 nstrata = numel(REL.out.labels);
@@ -308,10 +435,12 @@ summary.ci = ciperc;
 summary.marginal = marginal;
 %isgamma is carried on the summary so the viewer and headless report can label the
 %estimand correctly. The Gaussian marginal flag does not describe either gamma
-%surface: neither parameterization has a delta_p to set to zero, so the surface is
-%ALWAYS the marginal one regardless of summary.marginal, which is forced to 0
-%above. Without this flag both exports print "typical person (delta_p = 0)" on a
-%gamma run, which is wrong in both halves - and doubly misleading on the
+%surface, and summary.marginal is forced to 0 above. Which surface it is depends on
+%the design: the one that 'surface_target' names (11, 14, 15, 16, 26, 27), the
+%marginal over the dispersion (the other two-event designs), or the typical person
+%(28, 29).
+%Without this flag both exports print "typical person (delta_p = 0)" on every
+%gamma run, which is wrong for most of them - and doubly misleading on the
 %subject-level per-participant table, which is CONDITIONAL on each person's own
 %scale effect.
 summary.isgamma = isgamma;
@@ -332,6 +461,43 @@ summary.isgamma_ls = isgamma_ls;
 %are flagged, not relabeled.
 summary.surface_target = surface_target;
 summary.gamma_target = gamma_target;
+%Use fitted counts here, while the original REL is available. A figure
+%drawn later from this summary may have a different projected occasion count.
+summary.d_occasion_notice = psyrat_d_occasion_notice(REL,reltype);
+if isgamma_difftrt_nc
+    summary.gamma_difftrt_target = gamma_difftrt_target;
+    summary.design_note = ['Gamma dynamic two-facet difference. ' ...
+        'Surfaces project balanced crossed designs with nested ordinal trial sets ' ...
+        'and shared occasions; they are not exact averages of irregular observed cells.'];
+    %The label of each analysis is resolved at view time for THIS summary's
+    %selection (psyrat_gamma_difftrt_qualification; specification 3.4) and is
+    %never written into the result. allow_gate is false because the gate
+    %itself calls this summary: the verdict stored at fit time is reused where
+    %the resolver allows it, and otherwise the label stays Development-only.
+    %The participant kinds are passed only when the caller chose them
+    %('reltype'); otherwise the resolver's default (all three kinds) applies.
+    %The block has its own try: if the resolver is absent or fails, the label
+    %is [] and the note above stands, exactly as before this change. It
+    %computes no number.
+    summary.gamma_difftrt_label = [];
+    try
+        summary.gamma_difftrt_label = psyrat_gamma_difftrt_qualification(REL, ...
+            struct('CI',ciperc,'obs',obs_in,'nocc',nocc_in, ...
+            'reltype',psyrat_opt(varargin,'reltype',[]), ...
+            'surface_target',surface_target),struct('allow_gate',false));
+        gdt_own = 'analysis15';
+        if issubjtrt
+            gdt_own = 'analysis16';
+        end
+        gdt_entry = summary.gamma_difftrt_label.(gdt_own);
+        if strcmp(gdt_entry.status,'validated_label')
+            summary.design_note = [upper(gdt_entry.label) ': gamma dynamic two-facet ' ...
+                'difference. ' gdt_entry.text];
+        end
+    catch
+        %The development-only note set above stands.
+    end
+end
 %The modular cut-copula provenance labels ride on the summary as the
 %PROGRAMMATIC carrier for API consumers and tests; the PRINTED disclosure the
 %user sees (report + export headers + viewer note) is emitted by
@@ -351,11 +517,43 @@ end
 %write - never on analysis strings, and read through the shared helper so this
 %carrier and the printed provenance cannot drift. [] for every other design.
 summary.dod_labels = psyrat_dod_labels(REL.out);
+isgamma29 = isdodtrt && isgamma_ls;
+if isgamma29
+    % A missing legacy disclosure label does not change the analysis.
+    summary.gamma29 = struct('reltype',reltype,'trial_source','user', ...
+        'visit_source','user','cells','cells 1/2/3/4');
+    if isempty(obs_in)
+        summary.gamma29.trial_source = 'rounded cell medians';
+        if ~local_gamma29_medians(REL.out,'ntrials',nstrata)
+            error('dynrel:dodobs','Observed per-cell trial counts are missing or invalid.');
+        end
+    elseif ~isnumeric(obs_in) || ~isreal(obs_in) || ~isvector(obs_in) || any(obs_in < 0)
+        error('dynrel:dodobs','Use a nonnegative trial count or four nonnegative trial counts.');
+    end
+    if isempty(nocc_in)
+        summary.gamma29.visit_source = 'default';
+    elseif (ischar(nocc_in) || (isstring(nocc_in) && isscalar(nocc_in))) && ...
+            strcmpi(char(nocc_in),'observed')
+        summary.gamma29.visit_source = 'rounded cell medians';
+        if ~local_gamma29_medians(REL.out,'nocc',nstrata)
+            error('dynrel:dodnocc','Observed per-cell visit counts are missing or invalid.');
+        end
+    elseif ~isnumeric(nocc_in) || ~isreal(nocc_in) || ~isvector(nocc_in) || any(nocc_in < 0)
+        error('dynrel:dodnocc','Use ''observed'' or one or four nonnegative visit counts.');
+    end
+    if isfield(REL,'dod_map') && numel(REL.dod_map) == 4
+        summary.gamma29.cells = char(strjoin(string(REL.dod_map(:)),'/'));
+    end
+end
 %obs_ev carries the vector n': PER-EVENT [n1 n2] for the gamma difference
 %designs, and a PER-CELL 1x4 vector for the DoD designs 28/29 in both
-%families (resolved below). Elsewhere it is populated only by the gamma
-%difference variant, whose designs are routinely unbalanced (e.g. error vs correct
-%trials). obs stays the scalar reference count for every variant so the plot label
+%families (resolved below). The Gaussian non-concurrent difference designs
+%(analyses 12 and 13, G148; 15 and 16, G214) populate it too, when the result stores
+%per-event counts or the caller gives a pair; difference designs are routinely
+%unbalanced (e.g. error vs correct trials). NOTE the report and the
+%variance-component export switch to per-event count columns whenever obs_ev
+%has two elements, equal or not, so a result with a stored pair has a
+%different column layout from one without. obs stays the scalar reference count for every variant so the plot label
 %and the variance-component table keep their existing contract.
 %The field list here must match the st struct assembled per stratum EXACTLY, in
 %name and in order: `summary.strata(s) = st` is a struct-array assignment and
@@ -363,8 +561,40 @@ summary.dod_labels = psyrat_dod_labels(REL.out);
 %design except the modular cut-copula ones.
 summary.strata = struct('label',{},'obs',{},'obs_ev',{},'nocc',{},'z1',{},'z2',{},...
     'G',{},'D',{},'ICCg',{},'ICCd',{},'sige_pt',{},'varcomp',{},...
-    'ssrel_table',{},'quaddiag',{},'copula_flags',{},'dod_flags',{});
+    'ssrel_table',{},'quaddiag',{},'rescov_diag',{},'copula_flags',{},'dod_flags',{});
+%Per-stratum variance-component draws. Filled only for Gamma 15/16 when
+%'return_draws' is true, and attached after the stratum loop.
+vc_draws = cell(1,nstrata);
 
+%The Gaussian NON-CONCURRENT two-event difference designs (analyses 12 and 13
+%since G148; 15 and 16, with occasions, since G214) take a per-event n'; the
+%per-stratum block below resolves it.
+%Family is tested through ~isgamma, as the surface dispatch below does: a
+%Gaussian result may carry no family field at all.
+isnonconcdiff = isdiff && ~(isdiffrescor || issubjrescor || issubjrho);
+isgaussnonconctrt = ~isgamma && ...
+    any(strcmp(REL.analysis,{'ic_diff_dynrel_trt','ic_diff_dynrel_sserrvar_trt'}));
+isgaussnonconc = (isnonconcdiff && ~isgamma) || isgaussnonconctrt;
+hasntrialsev = isfield(REL.out,'ntrials_ev') && ~isempty(REL.out.ntrials_ev);
+%A result estimated before G148/G159/G214 stored only the scalar count (every
+%Gaussian result of analyses 12, 13, 15, and 16, and every gamma analysis-13
+%result), and its surface is evaluated at that one count for both events. This function does
+%not derive the pair for such a result. Say once per call that the surface
+%assumes equal counts, unless the caller chose n' with 'obs'.
+if (isnonconcdiff || isgaussnonconctrt) && ~hasntrialsev && isempty(obs_in)
+    countunit = 'participant';
+    if isgaussnonconctrt; countunit = 'participant and occasion'; end
+    warning('dynrel:noPerEventCounts',...
+        ['This result does not store per-event trial counts (it was '...
+        'estimated before they were recorded), so the '...
+        'reference surface uses one n'' for both events. That is exact only '...
+        'when the two events have the same number of trials. If they do '...
+        'not, pass ''obs'',[n1 n2] with the median number of trials per '...
+        '%s for each event, or estimate the model again.'],countunit);
+end
+
+gamma18Components = cell(1,nstrata);
+sharedCov = cell(1,nstrata);
 for s = 1:nstrata
     %observed standardized dimension values for this stratum (subject-level)
     zsub = REL.out.dimz{s};
@@ -386,6 +616,12 @@ for s = 1:nstrata
     %omits NaN, so max(1,NaN) silently returns 1 and the surface would be
     %reported at n' = 1 with no diagnostic (and the downstream validators, which
     %only see the floored value, could never fire).
+    if isgamma && (isdiffrescor || isdifftrtrescor) && ~isgamma_ls && ...
+            (~isnumeric(obs) || ~isreal(obs) || ~isvector(obs) || ...
+             ~ismember(numel(obs),[1 2]) || any(~isfinite(obs) | obs<1) || ...
+             any(double(obs)>=flintmax) || any(obs~=obs(1)) || (~isempty(obs_in) && any(obs~=fix(obs))))
+        error('psyrat:pairedProjection','Use a positive integer count of matched trials.');
+    end
     if any(~isfinite(obs))
         error('dynrel:obsnonfinite',...
             ['WARNING: the requested n'' (obs) is not finite.\nHow to fix: pass a '...
@@ -402,12 +638,30 @@ for s = 1:nstrata
     %by its own n', so pass the exact counts. A user-supplied scalar 'obs'
     %override is broadcast to both events; a 2-element override is used as given.
     obs_ev = [];
-    if isdiff && isgamma
+    if isgamma_difftrt_nc
+        if ~isempty(obs_in)
+            raw_pair = obs_in;
+        elseif hasntrialsev
+            raw_pair = REL.out.ntrials_ev(:,s)';
+        else
+            error('dynrel:missingPerEventCounts',...
+                'Gamma dynamic two-facet differences require per-event counts or an explicit obs pair.');
+        end
+        if ~isnumeric(raw_pair) || ~isreal(raw_pair) || ~isvector(raw_pair) || ...
+                ~any(numel(raw_pair) == [1 2]) || any(~isfinite(raw_pair)) || ...
+                any(raw_pair < 1) || (isempty(obs_in) && numel(raw_pair) ~= 2)
+            error('dynrel:badPerEventCounts','Both event trial counts must be finite and positive.');
+        end
+    end
+    if (isdiff && isgamma) || isgamma_difftrt_nc
         if ~isempty(obs_in)
             obs_ev = max(1,round(obs_in));
             if isscalar(obs_ev); obs_ev = [obs_ev obs_ev]; end
         elseif isfield(REL.out,'ntrials_ev') && ~isempty(REL.out.ntrials_ev)
             obs_ev = max(1,round(REL.out.ntrials_ev(:,s)'));
+        elseif isgamma_difftrt_nc
+            error('dynrel:missingPerEventCounts',...
+                'Gamma dynamic two-facet difference results require stored per-event counts or an explicit obs pair.');
         else
             obs_ev = [obs obs];
         end
@@ -415,6 +669,35 @@ for s = 1:nstrata
         %surface actually used, so the plot label and varcomp table do not claim
         %a count no event has.
         obs = round(mean(obs_ev));
+    end
+
+    %PER-EVENT n' for the GAUSSIAN NON-CONCURRENT difference designs
+    %(analyses 12 and 13, G148; 15 and 16, G214). Before, these evaluated both
+    %events at the scalar above. The engine now stores per-event median counts for them
+    %as it does for the gamma family, and the surface uses that pair.
+    %  - a 2-element 'obs' override is used as given;
+    %  - a scalar 'obs' override keeps its meaning (one count for both
+    %    events) and leaves obs_ev empty, as before G148;
+    %  - with no override, the stored pair is used when the result has one;
+    %  - an older result has no stored pair: obs_ev stays empty
+    %    and the scalar is used for both events, so its numbers and its
+    %    report layout do not change (the notice before this loop says so).
+    %The concurrent Gaussian variants are deliberately excluded: their events
+    %are paired trial by trial, so one count applies to both, and
+    %psyrat_rel_diffdynrel refuses an unequal pair alongside rescor.
+    if isgaussnonconc
+        if ~isempty(obs_in)
+            if numel(obs_in) == 2
+                obs_ev = max(1,round(obs_in(:)'));
+            end
+        elseif hasntrialsev
+            obs_ev = max(1,round(REL.out.ntrials_ev(:,s)'));
+        end
+        if ~isempty(obs_ev)
+            %same convention as the gamma block above: the scalar reference
+            %count is the rounded mean of the pair the surface used
+            obs = round(mean(obs_ev));
+        end
     end
 
     %PER-CELL n' for the DoD designs: a 1 x 4 vector in dodmap constituent
@@ -442,9 +725,11 @@ for s = 1:nstrata
     %which would otherwise collapse the axis to a single point and render a
     %degenerate plot; it also warns, since the scale slope is not identified
     %within a stratum that has no dimension variation. Shared by both variants.
-    z1 = local_axis(zsub(:,1),ngrid,REL.dim_names{1},REL.out.labels{s});
+    z1 = local_axis(zsub(:,1),ngrid,zpoints,REL.dim_names{1},REL.out.labels{s});
     if ndim == 2
-        z2 = local_axis(zsub(:,2),ngrid,REL.dim_names{2},REL.out.labels{s});
+        z2 = local_axis(zsub(:,2),ngrid,zpoints,REL.dim_names{2},REL.out.labels{s});
+    else
+        z2 = [];
     end
 
     ssrel = [];
@@ -529,7 +814,14 @@ for s = 1:nstrata
                     'finite scalar, or a 4-element per-cell vector of finite '...
                     'counts.\n']);
             end
-            nocc_used = round(mean(nocc4));
+            if isgamma29
+                % No scalar substitutes for a vector of unequal counts.
+                nocc_used = nocc4(1);
+                if any(nocc4 ~= nocc_used); nocc_used = NaN; end
+                if any(obs_ev ~= obs_ev(1)); obs = NaN; end
+            else
+                nocc_used = round(mean(nocc4));
+            end
             sdocc = cell2mat(REL.out.sd_occ{s});
             sdtid = cell2mat(REL.out.sd_tid{s});
             sdoid = cell2mat(REL.out.sd_oid{s});
@@ -605,8 +897,12 @@ for s = 1:nstrata
         bsig  = cell2mat(REL.out.b_sigma{s});      % draws x 2 (per-event log-resid SD)
         bsdim = cell2mat(REL.out.b_sigma_dim{s});  % draws x KDIM (scale slopes)
         bdim  = cell2mat(REL.out.b_dim{s});        % draws x KDIM (mean slopes)
+        %n' for the surface: the per-event pair when one was resolved above
+        %(non-concurrent analyses 12 and 13, G148), otherwise the scalar.
+        obs_surface = obs;
+        if ~isempty(obs_ev); obs_surface = obs_ev; end
         dargs = {'id_varcov',idvc,'trl_varcov',trvc,'b_sigma',bsig,...
-            'b_sigma_dim',bsdim,'ndim',ndim,'z1',z1,'obs',obs,'CI',ciperc};
+            'b_sigma_dim',bsdim,'ndim',ndim,'z1',z1,'obs',obs_surface,'CI',ciperc};
         if ndim == 2; dargs = [dargs, {'z2',z2}]; end %#ok<AGROW>
         %concurrent variants feed the estimated residual correlation so the
         %z-conditioned residual covariance enters the difference variance. The group
@@ -677,8 +973,9 @@ for s = 1:nstrata
         %that subset rather than pairing a short rho against full-length
         %margins. Owner decision 2026-08-09: subsample everything, keeping every
         %quantity per-draw consistent, in preference to a plug-in at the
-        %posterior mean. The cost is the quadrature - one call per grid point per
-        %retained draw - which the viewer's own cache absorbs.
+        %posterior mean. The cost is the quadrature - one table of the
+        %within-cell correlation per retained draw, shared by every grid point
+        %(G150). The viewer's cache avoids repeating it for an identical request.
         cutrho = [];
         if issubjrescor
             cop = REL.out.copula{s};
@@ -707,9 +1004,9 @@ for s = 1:nstrata
         %throws. That is the exact failure the comment below records having
         %already happened once for case 13.
         if issubj || issubjrescor
-            %SUBJECT-LEVEL read-out (analysis 13). The surface above is the
-            %typical-person reference curve and is computed identically for both
-            %analyses; this block adds the per-participant table that is the whole
+            %SUBJECT-LEVEL read-out (analyses 13 and 19). The surface above is the
+            %group surface and is computed identically for analyses 12 and 13; this
+            %block adds the per-participant table that is the whole
             %difference between 12 and 13.
             %
             %WITHOUT THIS BLOCK A CASE-13 GAMMA RUN FAILS SILENTLY, and that is
@@ -783,9 +1080,35 @@ for s = 1:nstrata
             'sd_id',sdid,'sd_trl',sdtrl,'cor_id',corid,'cor_i',cori,...
             'ndim',ndim,'z1',z1,'obs',obs_ev,'CI',ciperc};
         if ndim == 2; dargs = [dargs, {'z2',z2}]; end %#ok<AGROW>
+        if isdiffrescor
+            rho = cell2mat(REL.out.rho_e{s});
+            dargs = [dargs, {'rho_e',rho}];
+        end
         rel = psyrat_rel_diffdynrel_gamma(dargs{:});
         varcomp = local_gamma_diff_varcomp_table(bb,bnu,bdim,bnudim,sdid,...
             sdtrl,corid,cori,ndim,REL.dim_names,ciperc);
+        if isdiffrescor
+            % Heavy-tailed log SDs preclude raw-scale variance and covariance means.
+            % Keep the original equal-tail limits and withhold the point column.
+            raw = startsWith(varcomp.symbol,'sigma');
+            varcomp.estimate(raw) = NaN;
+            varcomp.component(raw) = strcat(varcomp.component(raw),' (interval only)');
+            joint=local_cutrho_varcomp(rho,ciperc);
+            joint.component(:)={'Joint latent Gaussian copula correlation'};
+            varcomp = [varcomp; joint];
+            %The grid may not contain zero, particularly inside a stratum.
+            %Evaluate the table point through the same checked score path.
+            args0=dargs;
+            args0{find(strcmp(args0,'z1'),1)+1}=0;
+            if ndim==2; args0{find(strcmp(args0,'z2'),1)+1}=0; end
+            psyrat_rel_diffdynrel_gamma(args0{:});
+            wp = psyrat_gamma17_rescov(bb,exp(bnu),sdid,sdtrl,corid(:,1,2),cori,rho);
+            [add,getT] = local_vc_accumulator(ciperc);
+            add('Pooled residual covariance at z = 0 (interval only)','sigma_pi,e,12(0)',wp);
+            pooled = getT();
+            pooled.estimate(:) = NaN;
+            varcomp = [varcomp; pooled];
+        end
         sige_pt = rel.sige_pt;
     elseif istrt
         %trial + occasion two-facet non-difference (Stage 3): reuse the
@@ -927,11 +1250,111 @@ for s = 1:nstrata
                     s_occ,s_trl,s_txp,s_oxp,s_txo,reltype,nocc_used,ciperc,ndim);
             end
         end
+    elseif isdifftrtrescor && isgamma && ~isgamma_ls
+        if numel(obs)>1
+            if numel(obs)~=2 || obs(1)~=obs(2)
+                error('psyrat:gamma18Projection','Gamma 18 requires matching event trial counts.');
+            end
+            obs=obs(1);
+        end
+        if ~isempty(nocc_in) && isnumeric(nocc_in) && ...
+                (~isreal(nocc_in) || ~isscalar(nocc_in) || ~isfinite(nocc_in) || nocc_in~=fix(nocc_in))
+            error('dynrel:badOccasionCounts','Gamma 18 requires a positive integer visit projection.');
+        end
+        nocc_used = double(local_resolve_gamma_difftrt_nocc(nocc_in,REL,s));
+        obs = double(obs);
+        params = struct();
+        fields = {'b','b_nu','b_dim','b_nu_dim','sd_id','sd_trl','sd_occ','sd_tid', ...
+            'sd_oid','sd_to','cor_p','cor_t','cor_o','cor_pt','cor_po','cor_ot','rho_e'};
+        for j=1:numel(fields)
+            key=fields{j};
+            params.(key)=cell2mat(REL.out.(key){s});
+        end
+        rel=psyrat_rel_diffdynrel_trt_shared_gamma(params,z1,z2,obs,nocc_used,reltype,ciperc);
+        %A fitted source records the actual half-normal scales. User
+        %preferences may have changed since this result was saved.
+        rawMeans=psyrat_gamma18_mean_scope(REL,s);
+        if ~rawMeans
+            rel.sige_pt(:)=NaN;
+            rel.residual_covariance.pt(:)=NaN;
+            for column=["var_A","var_B","cov_AB","var_difference"]
+                rel.components.(column)(:)=NaN;
+            end
+        end
+        gamma18Components{s}=rel.components;
+        atZero=psyrat_gamma18_draws(params,zeros(1,ndim),obs,nocc_used,reltype);
+        [add,getT]=local_vc_accumulator(ciperc);
+        names={'Person','Trial','Visit','Person x trial','Person x visit','Trial x visit','Three-way + observation'};
+        symbols={'p','t','v','pt','pv','tv','ptv,e'};
+        for j=1:7
+            add([names{j} ' event A variance at z = 0'],['var_A_' symbols{j}],atZero.var_A(:,j));
+            add([names{j} ' event B variance at z = 0'],['var_B_' symbols{j}],atZero.var_B(:,j));
+            add([names{j} ' event covariance at z = 0'],['cov_AB_' symbols{j}],atZero.cov_AB(:,j));
+            add([names{j} ' difference variance at z = 0'],['var_diff_' symbols{j}],atZero.var_difference(:,j));
+        end
+        add('Shared Gaussian copula correlation','rho_e,12(copula)',params.rho_e);
+        varcomp=getT();
+        if ~rawMeans
+            idx=1:height(varcomp)-1;
+            varcomp.estimate(idx)=NaN;
+            varcomp.component(idx)=strcat(varcomp.component(idx),' (interval only, prior unverified)');
+        end
+        sige_pt=rel.sige_pt;
+    elseif isgamma_difftrt_nc
+        %New analyses15/16: complete posterior, independent observation errors,
+        %six shared latent blocks and exact nested-trial D-study covariance.
+        bb = cell2mat(REL.out.b{s});
+        bsig = cell2mat(REL.out.b_sigma{s});
+        bdim = cell2mat(REL.out.b_dim{s});
+        bsigdim = cell2mat(REL.out.b_sigma_dim{s});
+        sdid = cell2mat(REL.out.sd_id{s});
+        corid = cell2mat(REL.out.cor_id{s});
+        sdtrl = cell2mat(REL.out.sd_trl{s}); sdocc = cell2mat(REL.out.sd_occ{s});
+        sdtid = cell2mat(REL.out.sd_tid{s}); sdoid = cell2mat(REL.out.sd_oid{s});
+        sdto = cell2mat(REL.out.sd_to{s});
+        cort = cell2mat(REL.out.cor_t{s}); coro = cell2mat(REL.out.cor_o{s});
+        corpt = cell2mat(REL.out.cor_pt{s}); corpo = cell2mat(REL.out.cor_po{s});
+        corot = cell2mat(REL.out.cor_ot{s});
+        nocc_used = local_resolve_gamma_difftrt_nocc(nocc_in,REL,s);
+        args = {'b',bb,'b_sigma',bsig,'b_dim',bdim,'b_sigma_dim',bsigdim,...
+            'sd_id',sdid,'cor_id',corid,'sd_trl',sdtrl,'sd_occ',sdocc,...
+            'sd_tid',sdtid,'sd_oid',sdoid,'sd_to',sdto,...
+            'cor_t',cort,'cor_o',coro,'cor_pt',corpt,'cor_po',corpo,'cor_ot',corot,...
+            'ndim',ndim,'nocc',nocc_used,'reltype',reltype,'CI',ciperc};
+        surfaceargs = [args,{'z1',z1,'obs',obs_ev,'surface_target',surface_target}];
+        if ndim == 2; surfaceargs = [surfaceargs,{'z2',z2}]; end %#ok<AGROW>
+        rel = psyrat_rel_diffdynrel_trt_nonconcurrent_gamma_ls(surfaceargs{:});
+        %One output by default and two when the draws are wanted. The builder
+        %keeps draws only when it is called with two outputs, so the default
+        %call is the call that was made before the seam existed.
+        vc_out = cell(1,1+return_draws);
+        [vc_out{:}] = local_gamma_difftrt_varcomp_table_ls(bb,bsig,bdim,bsigdim,...
+            sdid,sdtrl,sdocc,sdtid,sdoid,sdto,corid,cort,coro,corpt,corpo,...
+            corot,ndim,REL.dim_names,ciperc,surface_target,true);
+        varcomp = vc_out{1};
+        if return_draws; vc_draws{s} = vc_out{2}; end
+        sige_pt = rel.sige_pt;
+        if issubjtrt
+            ssinfo = REL.out.ssinfo{s};
+            [gg,dd] = psyrat_ssrel_diffdynrel_trt_gamma_ls(args{:},...
+                'er_ss1',cell2mat(REL.out.er_var_ss1{s}),...
+                'er_ss2',cell2mat(REL.out.er_var_ss2{s}),'idtable',ssinfo);
+            ssrel = local_pack_ssrel_diff(ssinfo,gg,dd);
+            %Observed occs1/occs2 are descriptive; the coefficient uses this
+            %common selected D-study occasion count, not those observed counts.
+            ssrel.nocc_projection = repmat(nocc_used,height(ssrel),1);
+            %The analysis-16 row is appended to the table, so its draws are
+            %appended to the draws in the same position.
+            ss_out = cell(1,1+return_draws);
+            [ss_out{:}] = local_subj_scale_varcomp_gamma(corid,ciperc);
+            varcomp = [varcomp;ss_out{1}];
+            if return_draws; vc_draws{s} = [vc_draws{s};ss_out{2}]; end
+        end
     elseif (isdifftrt || issubjtrt) && isgamma_ls
         %trial + occasion two-facet difference, GAMMA LOCATION-SCALE. Today the
         %only design that reaches here is analysis 20, the two-facet MODULAR
         %CUT-COPULA (family = 'gamma', gammascale = 2, concurrent,
-        %subject-level); its non-concurrent siblings under gamma are not enabled.
+        %subject-level); gamma15/16 dispatch through the preceding branch.
         %
         %THIS MUST BE TESTED BEFORE THE GAUSSIAN isdifftrt BRANCH BELOW, for the
         %reason recorded on the one-facet chain: the Gaussian branch reads
@@ -943,8 +1366,8 @@ for s = 1:nstrata
         %worse, read a slot that happens to exist and report a number computed
         %from the wrong quantity.
         %
-        %FAIL-LOUD GUARD. The barred siblings - 15 (ic_diff_dynrel_trt), 16
-        %(ic_diff_dynrel_sserrvar_trt), 18 (ic_diff_dynrel_trt_rescor) and 22
+        %FAIL-LOUD GUARD. The barred concurrent siblings18
+        %(ic_diff_dynrel_trt_rescor) and22
         %(ic_diff_dynrel_sserrvar_trt_rho) - satisfy this branch's condition
         %too, and nothing below distinguishes them: a stored result from a
         %lifted upstream guard or a future increment would be summarized
@@ -1027,7 +1450,7 @@ for s = 1:nstrata
         sige_pt = rel.sige_pt;
 
         if issubjtrtrescor
-            %SUBJECT-LEVEL read-out. The surface above is the typical-person
+            %SUBJECT-LEVEL read-out. The surface above is the group
             %reference curve; this adds the per-participant table, which is the
             %whole point of analysis 20. Draws are already subsampled to the
             %retained set above, so the per-subject columns take the same sel.
@@ -1075,10 +1498,13 @@ for s = 1:nstrata
         bsdim = cell2mat(REL.out.b_sigma_dim{s}); % draws x KDIM (scale slopes)
         bdim  = cell2mat(REL.out.b_dim{s});       % draws x KDIM (mean slopes)
         nocc_used = local_resolve_nocc(nocc_in,REL,s);
+        %the pair of trial counts in analyses 15 and 16, one count when paired
+        obs_surface = obs;
+        if ~isempty(obs_ev); obs_surface = obs_ev; end
         dargs = {'id_varcov',idvc,'trl_varcov',trvc,'occ_varcov',ocvc,...
             'tid_varcov',tidvc,'oid_varcov',oidvc,'to_varcov',tovc,...
             'b_sigma',bsig,'b_sigma_dim',bsdim,'ndim',ndim,'z1',z1,...
-            'obs',obs,'nocc',nocc_used,'reltype',reltype,'CI',ciperc};
+            'obs',obs_surface,'nocc',nocc_used,'reltype',reltype,'CI',ciperc};
         if ndim == 2; dargs = [dargs, {'z2',z2}]; end %#ok<AGROW>
         %concurrent variants feed the estimated residual correlation. Group
         %(isdifftrtrescor) and population subject (issubjtrtrescor) use a single
@@ -1229,21 +1655,46 @@ for s = 1:nstrata
                 ndim,ciperc);
         end
     end
+    if ~isempty(meanNotice)
+        %Gamma 14 and 27: the posterior means of the variances and SEMs in the unit of
+        %the scores are infinite. Their limits stay. All other averages stay too, also
+        %sigma(0), the residual SD at z = 0, whose posterior mean is finite.
+        varcomp.estimate(startsWith(string(varcomp.symbol),'sigma^2_')) = NaN;
+        sige_pt(:) = NaN;
+        if ~isempty(ssrel)
+            ssrel{:,{'sem_gen_pt','sem_dep_pt'}} = NaN;
+        end
+    end
 
     st = struct();
     st.label = REL.out.labels{s};
     st.obs = obs;
-    st.obs_ev = obs_ev; %[n1 n2] gamma difference / 1x4 per-cell for DoD 28/29 (both families) / [] otherwise
+    st.obs_ev = obs_ev; %[n1 n2] gamma difference and Gaussian non-concurrent difference with a resolved pair / 1x4 per-cell for DoD 28/29 (both families) / [] otherwise
     st.nocc = nocc_used; %occasion n' (only the two-facet variant; [] otherwise)
     st.z1 = rel.z1;
     if ndim == 2; st.z2 = rel.z2; else; st.z2 = []; end
     st.G = rel.G; st.D = rel.D; st.ICCg = rel.ICCg; st.ICCd = rel.ICCd;
     st.sige_pt = sige_pt;
+    if isfield(rel,'residual_covariance')
+        sharedCov{s} = rel.residual_covariance;
+    end
     st.varcomp = varcomp;
     st.ssrel_table = ssrel;
     %empty except for the modular cut-copula designs, where it records how
     %hard the copula quadrature had to work per participant.
     st.quaddiag = quaddiag;
+    %empty except for the concurrent gamma location-scale difference surfaces
+    %on their population-average route, where it carries how many posterior
+    %draws left that stratum's quadrature short of tolerance. The kernel warns
+    %once per stratum when it happens, but a viewer that reuses a cached
+    %summary prints nothing, so the count is kept here as well.
+    if isfield(rel,'rescov_unconverged_n')
+        st.rescov_diag = struct('n', rel.rescov_unconverged_n, ...
+            'frac', rel.rescov_unconverged_frac, ...
+            'err_max', rel.rescov_err_max);
+    else
+        st.rescov_diag = [];
+    end
     %empty except for the modular cut-copula designs, where it carries the
     %stage-2 diagnostic counts (n_draws/n_invalid/n_calibration) so the flags
     %the stage records are visible downstream instead of dying in REL.out.
@@ -1253,9 +1704,64 @@ for s = 1:nstrata
     %posterior_invalid_* convention) so flagged draws are visible downstream.
     st.dod_flags = dodflags;
 
-    summary.strata(s) = st;
+    if isgamma29
+        st.nocc_ev = rel.nocc;
+        st.invalid_frac = rel.invalid_frac;
+        st.n_draws = rel.n_draws;
+        st.gd_mean_status = rel.gd_mean_status;
+        st.sige_status = rel.sige_status;
+        % A standalone consumer can receive a grid from another projection
+        % in an otherwise current summary. Carry its own selection with it.
+        selection = struct('trials',rel.obs,'visits',rel.nocc,'reltype',rel.reltype, ...
+            'ci',rel.ci,'n_draws',rel.n_draws);
+        st.G.selection = selection;
+        st.D.selection = selection;
+    end
+    if isgamma29 && s == 1
+        % Keep the extra fields off the common template for other designs.
+        summary.strata = st;
+    else
+        summary.strata(s) = st;
+    end
+end
+if isgamma && ~isgamma_ls && isdiffrescor
+    summary.paired_gamma_caption='Experimental Gamma 17. Position-matched trial pairs. Raw component means unavailable.';
+elseif isgamma && ~isgamma_ls && isdifftrtrescor
+    summary.paired_gamma_caption='Development-only Gamma 18. Position-matched trial pairs across visits. Inspect fit diagnostics.';
+end
+if ~isempty(meanNotice)
+    summary.component_mean_notice = meanNotice;
+end
+if any(~cellfun(@isempty,sharedCov))
+    for s=1:nstrata; summary.strata(s).residual_covariance=sharedCov{s}; end
+end
+if isdifftrtrescor && isgamma && ~isgamma_ls
+    for s=1:nstrata
+        summary.strata(s).components=gamma18Components{s};
+        summary.strata(s).raw_means_verified=psyrat_gamma18_mean_scope(REL,s);
+    end
 end
 
+%PER-DRAW SEAM, Gamma 15/16 with 'return_draws' only. The field is attached here,
+%after the loop, because summary.strata(s) = st above is a struct-array
+%assignment that rejects any field the template lacks. Adding the field to the
+%template would change the field list of every design.
+if return_draws && isgamma_difftrt_nc
+    for s = 1:nstrata
+        summary.strata(s).varcomp_draws = vc_draws{s};
+    end
+end
+
+end
+
+function ok = local_gamma29_medians(out,name,nstrata)
+% Validate the original per-cell record before rounding or flooring. A
+% requested projection that supplies its own counts never reads this field.
+ok = isfield(out,name);
+if ~ok; return; end
+counts = out.(name);
+ok = isnumeric(counts) && isreal(counts) && isequal(size(counts),[4 nstrata]) && ...
+    all(isfinite(counts(:))) && all(counts(:) >= 0);
 end
 
 function T = local_diff_varcomp_table(idvc,trvc,bsig,bsdim,bdim,ndim,...
@@ -1387,7 +1893,7 @@ T = table(name,sym,ptv,llv,ulv,'VariableNames',...
     {'component','symbol','estimate','ci_lower','ci_upper'});
 end
 
-function ax = local_axis(zvals,ngrid,dimname,label)
+function ax = local_axis(zvals,ngrid,zpoints,dimname,label)
 %Build a grid axis over the observed range of a standardized dimension. When
 %the stratum has (near) no variation in this dimension (min == max), widen the
 %axis to a small symmetric window so the surface still renders, and warn that
@@ -1408,6 +1914,9 @@ if ~isfinite(lo) || ~isfinite(hi) || (hi - lo) <= eps(max(1,abs(hi)))
         char(string(dimname)),char(string(label)));
 end
 ax = linspace(lo,hi,ngrid);
+if ~isempty(zpoints)
+    ax = unique([ax, reshape(zpoints(zpoints > lo & zpoints < hi),1,[])]);
+end
 end
 
 function T = local_varcomp_table(sig_p,sig_i,log0,bsig,bmean,sig_dp,rho,...
@@ -1418,7 +1927,7 @@ function T = local_varcomp_table(sig_p,sig_i,log0,bsig,bmean,sig_dp,rho,...
 add('Between-person variance (universe score, conditional on dimensions)',...
     'sigma^2_p', sig_p.^2);
 add('Trial main-effect variance','sigma^2_i', sig_i.^2);
-add('Residual variance at z = 0','sigma^2_pi,e(0)', exp(log0).^2);
+add('Residual variance at z = 0 (typical person)','sigma^2_pi,e(0)', exp(log0).^2);
 add('Person scale SD','sigma_delta_p', sig_dp);
 add('Location-scale correlation','rho', rho);
 
@@ -1860,7 +2369,7 @@ ssrel.sem_gen_pt = gen.sem_pt; ssrel.sem_gen_ll = gen.sem_ll; ssrel.sem_gen_ul =
 ssrel.sem_dep_pt = dep.sem_pt; ssrel.sem_dep_ll = dep.sem_ll; ssrel.sem_dep_ul = dep.sem_ul;
 end
 
-function T = local_subj_scale_varcomp_gamma(corid,ciperc)
+function [T,D] = local_subj_scale_varcomp_gamma(corid,ciperc)
 %Person scale-RE variance components for the GAMMA subject-level dynamic
 %difference (analysis 13, location-scale). The gamma twin of
 %local_subj_scale_varcomp.
@@ -1887,7 +2396,8 @@ function T = local_subj_scale_varcomp_gamma(corid,ciperc)
 %subject-level path. It does not: local_diff_varcomp_table never receives sd_id and
 %emits none of these rows, so there the twin adds five genuinely absent rows. Here
 %only the cross-event scale correlation is absent, so only it is added.
-[add,getT] = local_vc_accumulator(ciperc);
+%Optional second output D: the draws behind each row, kept only when asked for.
+[add,getT,getD] = local_vc_accumulator(ciperc,nargout > 1);
 
 %The scale-scale coupling ACROSS events - the one person-scale quantity the
 %location-scale difference table does not already carry. It is estimated and
@@ -1898,6 +2408,7 @@ function T = local_subj_scale_varcomp_gamma(corid,ciperc)
 add('Person scale correlation (events)','rho_sigma1,sigma2', reshape(corid(:,3,4),[],1));
 
 T = getT();
+if nargout > 1; D = getD(); end
 end
 
 function T = local_subj_scale_varcomp(sdid,Lid,ciperc)
@@ -1927,19 +2438,47 @@ add('Person scale correlation (events)','rho_sigma1,sigma2', cor34);
 T = getT();
 end
 
+function nocc = local_resolve_gamma_difftrt_nocc(nocc_in,REL,s)
+%New Gamma15/16 must not coerce malformed explicit/observed counts to one.
+%Valid positive scalar overrides retain the existing integer-rounding rule.
+if isempty(nocc_in)
+    nocc = 1;
+    return;
+end
+is_observed = ((ischar(nocc_in) && isrow(nocc_in)) || ...
+    (isstring(nocc_in) && isscalar(nocc_in))) && strcmpi(nocc_in,'observed');
+if is_observed
+    if ~isfield(REL.out,'nocc') || ~isnumeric(REL.out.nocc) || ...
+            ~isreal(REL.out.nocc) || ~isvector(REL.out.nocc) || numel(REL.out.nocc) < s
+        error('dynrel:badOccasionCounts','Stored occasion counts must contain one valid count per stratum.');
+    end
+    nocc = REL.out.nocc(s);
+    if ~isfinite(nocc) || nocc < 1 || nocc ~= round(nocc)
+        error('dynrel:badOccasionCounts','Stored observed occasion counts must be finite positive integers.');
+    end
+elseif isnumeric(nocc_in) && isreal(nocc_in) && isscalar(nocc_in) && ...
+        isfinite(nocc_in) && nocc_in >= 1
+    nocc = round(nocc_in);
+else
+    error('dynrel:badOccasionCounts', ...
+        'Gamma dynamic two-facet nocc must be empty, ''observed'', or a finite positive scalar.');
+end
+end
+
 function nocc = local_resolve_nocc(nocc_in,REL,s)
 %Resolve the occasion n' for the two-facet surface. [] -> 1 (owner default);
 %'observed' -> this stratum's number of occasions (REL.out.nocc(s)); a numeric
-%scalar -> that value. Always at least 1.
+%scalar of 1 or more -> that value. Anything else is refused (G227).
 if isempty(nocc_in)
     nocc = 1;
 elseif (ischar(nocc_in) || isstring(nocc_in)) && ...
         strcmpi(char(nocc_in),'observed')
     nocc = REL.out.nocc(s);
-elseif isnumeric(nocc_in) && isscalar(nocc_in)
+elseif isnumeric(nocc_in) && isscalar(nocc_in) && isfinite(nocc_in) && nocc_in >= 1
     nocc = nocc_in;
 else
-    nocc = 1;
+    error('dynrel:badOccasionCounts',...
+        'nocc must be empty, ''observed'', or one finite number of 1 or more.');
 end
 nocc = max(1,round(nocc));
 end
@@ -2077,10 +2616,15 @@ function T = local_gamma_diff_varcomp_table(bb,bnu,bdim,bnudim,sdid,sdtrl,...
 [add,getT] = local_vc_accumulator(ciperc);
 
 sp_a = sdid(:,1); sp_b = sdid(:,2);
-sv_a = sdid(:,3); sv_b = sdid(:,4);
 si_a = sdtrl(:,1); si_b = sdtrl(:,2);
-cov_pv_a = corid(:,1,3) .* sp_a .* sv_a;
-cov_pv_b = corid(:,2,4) .* sp_b .* sv_b;
+sharedShape = size(sdid,2)==2;
+if sharedShape
+    sv_a = 0; sv_b = 0; cov_pv_a = 0; cov_pv_b = 0;
+else
+    sv_a = sdid(:,3); sv_b = sdid(:,4);
+    cov_pv_a = corid(:,1,3) .* sp_a .* sv_a;
+    cov_pv_b = corid(:,2,4) .* sp_b .* sv_b;
+end
 cor_p = corid(:,1,2);
 cori  = cori(:);
 
@@ -2112,10 +2656,12 @@ add('Dispersion df at z = 0, event 1','nu_1(0)', exp(bnu(:,1)));
 add('Dispersion df at z = 0, event 2','nu_2(0)', exp(bnu(:,2)));
 add('Person log-mean SD, event 1','s_p,1', sp_a);
 add('Person log-mean SD, event 2','s_p,2', sp_b);
-add('Person log-nu SD, event 1','s_v,1', sv_a);
-add('Person log-nu SD, event 2','s_v,2', sv_b);
-add('Person mean<->log-nu correlation, event 1','rho_pv,1', corid(:,1,3));
-add('Person mean<->log-nu correlation, event 2','rho_pv,2', corid(:,2,4));
+if ~sharedShape
+    add('Person log-nu SD, event 1','s_v,1', sv_a);
+    add('Person log-nu SD, event 2','s_v,2', sv_b);
+    add('Person mean<->log-nu correlation, event 1','rho_pv,1', corid(:,1,3));
+    add('Person mean<->log-nu correlation, event 2','rho_pv,2', corid(:,2,4));
+end
 add('Cross-event person-mean correlation (log scale)','rho_p', cor_p);
 add('Trial log-mean SD, event 1','s_i,1', si_a);
 add('Trial log-mean SD, event 2','s_i,2', si_b);
@@ -2230,11 +2776,11 @@ end
 T = getT();
 end
 
-function T = local_gamma_difftrt_varcomp_table_ls(bb,bsig,bdim,bsigdim,sdid,...
+function [T,D] = local_gamma_difftrt_varcomp_table_ls(bb,bsig,bdim,bsigdim,sdid,...
     sdtrl,sdocc,sdtid,sdoid,sdto,corid,cort,coro,corpt,corpo,corot,...
-    ndim,dim_names,ciperc)
+    ndim,dim_names,ciperc,surface_target,nonconcurrent)
 %Posterior summaries of the reported gamma LOCATION-SCALE TWO-FACET DYNAMIC
-%DIFFERENCE components (analysis 20, gammascale = 2). The two-facet twin of
+%DIFFERENCE components (analyses 15/16 and 20, gammascale = 2). The two-facet twin of
 %local_gamma_diff_varcomp_table_ls: same row structure, six crossed components
 %per event instead of two, and the residual is the THREE-WAY term rather than
 %the one-facet's pooled person x trial + error.
@@ -2249,17 +2795,29 @@ function T = local_gamma_difftrt_varcomp_table_ls(bb,bsig,bdim,bsigdim,sdid,...
 %residual is sigma^2_pto,e, the three-way interaction plus unmodelled noise
 %(Rast & Clayson, in press, page 4). Do not carry the one-facet label across.
 %
-%The residual cross-covariance is deliberately NOT reported here, and the reason
-%is that at z = 0 this table can only see HALF of it. The pooled channel is the
-%mean-surface three-way cross term PLUS the copula-derived observation term, and
+%For concurrent analysis 20, the residual cross-covariance is deliberately
+%NOT reported here: at z = 0 this table can only see HALF of it. The pooled
+%channel is the mean-surface three-way cross term PLUS the copula observation term, and
 %the latter needs a quadrature point that this table has no basis to choose: the
-%surface evaluates it at the typical person, the per-participant calculator at
-%each person's own expected means, and the two are different numbers. Emitting
+%surface averages it over the population, the per-participant calculator takes
+%it at each person's own expected means, and the two are different numbers. Emitting
 %the mean-surface half alone under a "residual covariance" label would invite
 %exactly the confusion the per-participant diagnostic table exists to prevent.
-%The five reported cross-covariances have no such ambiguity. See
+%The six reported crossed-block covariances have no such ambiguity. See
 %psyrat_ssrel_diffdynrel_trt_rescor_gamma_ls for the per-participant quantities.
-[add,getT] = local_vc_accumulator(ciperc);
+%New nonconcurrent 15/16 instead report the full highest-order mean covariance
+%(observation covariance is zero), plus separate highest-order mean variances
+%R_e and selected observation variances Q_e. Their residual is explicitly R_e+Q_e.
+if nargin < 20; surface_target = 'population_marginal'; end
+if nargin < 21; nonconcurrent = false; end
+variance_converter = @psyrat_gamma_varcomps_trt_ls;
+covariance_converter = @psyrat_gamma_crosscov_trt_rescor;
+if nonconcurrent
+    variance_converter = @psyrat_gamma_varcomps_trt_ls_stable;
+    covariance_converter = @psyrat_gamma_crosscov_trt_stable;
+end
+%Optional second output D: the draws behind each row, kept only when asked for.
+[add,getT,getD] = local_vc_accumulator(ciperc,nargout > 1);
 
 sp_a = sdid(:,1); sp_b = sdid(:,2);
 ssd_a = sdid(:,3); ssd_b = sdid(:,4);
@@ -2275,21 +2833,41 @@ cor_p = corid(:,1,2);
 cort = cort(:); coro = coro(:); corpt = corpt(:);
 corpo = corpo(:); corot = corot(:);
 
-%observed-score components at z = 0, the same converters psyrat_rel_diffdynrel_
-%trt_gamma_ls uses per z. The cross-event helper is the CONCURRENT wrapper with a
-%zero residual covariance: at z = 0 the mean-surface cross terms are what this
-%table reports, and the residual cross term is per-participant (see above).
-vc_a = psyrat_gamma_varcomps_trt_ls(bb(:,1), sp_a, so_a, st_a, spo_a, spt_a, ...
-    sot_a, bsig(:,1), ssd_a);
-vc_b = psyrat_gamma_varcomps_trt_ls(bb(:,2), sp_b, so_b, st_b, spo_b, spt_b, ...
-    sot_b, bsig(:,2), ssd_b);
-cc = psyrat_gamma_crosscov_trt_rescor( ...
+%Observed-score components at z = 0, using the same target-specific converters
+%as the surface. The covariance call supplies zero observation covariance;
+%analysis 20 omits its incomplete pooled-residual result, while independent
+%observation errors make that result complete for new analyses 15/16.
+res_sd_a = ssd_a; res_sd_b = ssd_b;
+if strcmp(surface_target,'typical_person')
+    res_sd_a = zeros(size(ssd_a)); res_sd_b = zeros(size(ssd_b));
+end
+vc_a = variance_converter(bb(:,1), sp_a, so_a, st_a, spo_a, spt_a, ...
+    sot_a, bsig(:,1), res_sd_a);
+vc_b = variance_converter(bb(:,2), sp_b, so_b, st_b, spo_b, spt_b, ...
+    sot_b, bsig(:,2), res_sd_b);
+cc = covariance_converter( ...
     bb(:,1), sp_a, so_a, st_a, spo_a, spt_a, sot_a, ...
     bb(:,2), sp_b, so_b, st_b, spo_b, spt_b, sot_b, ...
     cor_p, coro, cort, corpo, corpt, corot, 0);
 
-add('Difference universe-score variance at z = 0 (observed score)',...
-    'sigma^2_p_delta(0)', vc_a.sigma_p2 + vc_b.sigma_p2 - 2*cc.cov_p);
+if nonconcurrent
+    contrast = psyrat_gamma_difftrt_contrast( ...
+        bb(:,1),[sp_a so_a st_a spo_a spt_a sot_a], ...
+        bb(:,2),[sp_b so_b st_b spo_b spt_b sot_b], ...
+        [cor_p coro cort corpo corpt corot], ...
+        vc_a.e_cond_var,vc_b.e_cond_var,[1 1],1);
+    %For CE/CS the universe also includes PO/PT projections. This row is
+    %always the person component, independently of the selected coefficient.
+    person_label = 'Person difference variance at z = 0 (observed score)';
+else
+    person_label = 'Difference universe-score variance at z = 0 (observed score)';
+end
+if nonconcurrent
+    person_contrast = contrast.mean(:,1);
+else
+    person_contrast = vc_a.sigma_p2+vc_b.sigma_p2-2*cc.cov_p;
+end
+add(person_label,'sigma^2_p_delta(0)',person_contrast);
 add('Person variance at z = 0, event 1','sigma^2_p,1(0)', vc_a.sigma_p2);
 add('Person variance at z = 0, event 2','sigma^2_p,2(0)', vc_b.sigma_p2);
 add('Person covariance at z = 0 (events)','sigma_p,12(0)', cc.cov_p);
@@ -2302,18 +2880,50 @@ vcpairs = { ...
     'Trial x occasion', 'io',   vc_a.sigma_ot2, vc_b.sigma_ot2, cc.cov_ot};
 for k = 1:size(vcpairs,1)
     nm = vcpairs{k,1}; sym = vcpairs{k,2};
+    if nonconcurrent
+        component_order = [3 2 5 4 6]; %T,O,PT,PO,OT in contrast order
+        difference_variance = contrast.mean(:,component_order(k));
+    else
+        difference_variance = vcpairs{k,3} + vcpairs{k,4} - 2*vcpairs{k,5};
+    end
     add([nm ' difference variance at z = 0'], ...
-        sprintf('sigma^2_%s_delta(0)',sym), ...
-        vcpairs{k,3} + vcpairs{k,4} - 2*vcpairs{k,5});
+        sprintf('sigma^2_%s_delta(0)',sym),difference_variance);
     add([nm ' variance at z = 0, event 1'], sprintf('sigma^2_%s,1(0)',sym), vcpairs{k,3});
     add([nm ' variance at z = 0, event 2'], sprintf('sigma^2_%s,2(0)',sym), vcpairs{k,4});
     add([nm ' covariance at z = 0 (events)'], sprintf('sigma_%s,12(0)',sym), vcpairs{k,5});
 end
 
-add('Residual variance at z = 0, event 1 (three-way + dispersion)',...
+if nonconcurrent
+    %Recover R directly: subtracting Q from the pooled residual can erase a
+    %small legitimate component. Q is the selected lognormal SD moment.
+    remainder_a = psyrat_gamma_mean_remainder_trt(bb(:,1),sp_a,so_a,st_a,spo_a,spt_a,sot_a);
+    remainder_b = psyrat_gamma_mean_remainder_trt(bb(:,2),sp_b,so_b,st_b,spo_b,spt_b,sot_b);
+    add('Highest-order mean variance at z = 0, event 1','R_1(0)',remainder_a);
+    add('Highest-order mean variance at z = 0, event 2','R_2(0)',remainder_b);
+    if strcmp(surface_target,'typical_person')
+        observation_target = 'typical-person';
+    else
+        observation_target = 'population-marginal';
+    end
+    add(['Observation variance at z = 0, event 1 (' observation_target ')'], ...
+        'Q_1(0)',vc_a.e_cond_var);
+    add(['Observation variance at z = 0, event 2 (' observation_target ')'], ...
+        'Q_2(0)',vc_b.e_cond_var);
+    residual_label = 'highest-order mean + selected observation variance';
+else
+    residual_label = 'three-way + dispersion';
+end
+add(['Residual variance at z = 0, event 1 (' residual_label ')'],...
     'sigma^2_pto,e,1(0)', vc_a.sigma_res2);
-add('Residual variance at z = 0, event 2 (three-way + dispersion)',...
+add(['Residual variance at z = 0, event 2 (' residual_label ')'],...
     'sigma^2_pto,e,2(0)', vc_b.sigma_res2);
+if nonconcurrent
+    add('Highest-order mean covariance at z = 0 (independent observation errors)',...
+        'sigma_pto,12(0)',cc.cov_res);
+    add(['Residual difference variance at z = 0 (observed score' ...
+        local_surface_target_suffix(surface_target) ')'],...
+        'sigma^2_pto,e_delta(0)',contrast.raw(:,7));
+end
 
 %log-scale parameters (what the model estimates)
 add('Log-mean intercept (z = 0), event 1','alpha_1(0)', bb(:,1));
@@ -2367,6 +2977,7 @@ for k = 1:numel(slopelabels)
 end
 
 T = getT();
+if nargout > 1; D = getD(); end
 end
 
 function T = local_gamma_trt_varcomp_table(alpha0,lognu0,bmean,bnu,sig_p,sig_v,...
@@ -2536,7 +3147,7 @@ add('Trial main-effect variance','sigma^2_i', s_trl.^2);
 add('Person x trial variance','sigma^2_pt', s_txp.^2);
 add('Person x occasion variance','sigma^2_po', s_oxp.^2);
 add('Trial x occasion variance','sigma^2_to', s_txo.^2);
-add('Residual variance at z = 0','sigma^2_pto,e(0)', exp(log0).^2);
+add('Residual variance at z = 0 (typical person)','sigma^2_pto,e(0)', exp(log0).^2);
 add('Person scale SD','sigma_delta_p', sig_dp);
 add('Location-scale correlation','rho', rho);
 
@@ -2598,7 +3209,7 @@ end
 T = getT();
 end
 
-function [add,getT] = local_vc_accumulator(ciperc)
+function [add,getT,getD] = local_vc_accumulator(ciperc,keepdraws)
 %Shared accumulator for the variance-component tables. Returns two function
 %handles that share this invocation's workspace (the standard MATLAB
 %nested-function idiom): add(name,symbol,draws) appends one row -- the posterior
@@ -2607,13 +3218,22 @@ function [add,getT] = local_vc_accumulator(ciperc)
 %shares one definition of the per-row math and the
 %{component,symbol,estimate,ci_lower,ci_upper} column layout instead of
 %re-declaring an identical nested closure and table() call.
+%Optional second argument keepdraws (default false) and third handle getD: when
+%keepdraws is true, add() also stores the draws it reduced, and getD() returns
+%them as a cell column in row order. Every builder that calls this function
+%with one argument keeps nothing, exactly as before.
+if nargin < 2; keepdraws = false; end
 ciedge = (1-ciperc)/2;
-name = {}; sym = {}; ptv = []; llv = []; ulv = [];
+name = {}; sym = {}; ptv = []; llv = []; ulv = []; drw = {};
     function add_(n,s,draws)
         name{end+1,1} = n; sym{end+1,1} = s;
         ptv(end+1,1) = mean(draws);
         llv(end+1,1) = quantile(draws,ciedge);
         ulv(end+1,1) = quantile(draws,1-ciedge);
+        if keepdraws; drw{end+1,1} = draws; end %the vector just reduced, unchanged
+    end
+    function D = getD_()
+        D = drw;
     end
     function T = getT_()
         T = table(name,sym,ptv,llv,ulv,'VariableNames',...
@@ -2621,6 +3241,7 @@ name = {}; sym = {}; ptv = []; llv = []; ulv = [];
     end
 add = @add_;
 getT = @getT_;
+getD = @getD_;
 end
 
 function labels = local_slopelabels(ndim,dim_names)

@@ -45,6 +45,7 @@ classdef TestSplitsRecovery < PsyRATTestBase
             % run by TestSplitsParallel, so it is not re-derived here.
             [tbl, tr] = localSimParallelSingle(2025);
             rel = localRunSplitsParallel(testCase, tbl, 'recov_splits_parallel');
+            psyrat_assume_converged(testCase, rel, 'splits parallel');
 
             testCase.verifyEqual(rel.analysis, 'ic');
             testCase.verifyEqual(rel.splits, 2);
@@ -72,6 +73,7 @@ classdef TestSplitsRecovery < PsyRATTestBase
             % p x (i:s), single occasion (Rocha Table 4).
             [tbl, tr] = localSimSingle(2024);
             rel = localRunSplits(testCase, tbl, 'recov_splits_ic');
+            psyrat_assume_converged(testCase, rel, 'splits ic');
             testCase.verifyEqual(rel.analysis, 'ic_splits');
 
             % well-powered components recovered (person, per-item residual,
@@ -106,6 +108,7 @@ classdef TestSplitsRecovery < PsyRATTestBase
             % p x o x (i:s), multi occasion (Rocha Table 5).
             [tbl, tr] = localSimTrt(909);
             rel = localRunSplits(testCase, tbl, 'recov_splits_trt');
+            psyrat_assume_converged(testCase, rel, 'splits trt');
             testCase.verifyEqual(rel.analysis, 'trt_splits');
 
             sp = mean(rel.out.sig_id(:));

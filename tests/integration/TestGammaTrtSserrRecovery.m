@@ -88,15 +88,7 @@ classdef TestGammaTrtSserrRecovery < PsyRATTestBase
 
             % Gate on convergence via assume: a non-converged fit is filtered
             % (Incomplete), never a false PASS.
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[gamma trt sserr recovery] max R-hat=%.4f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Gamma ', ...
-                'subject-level test-retest fit non-converged (max R-hat=%.4f >= 1.1 ', ...
-                '/ n_eff gate); recovery not validated in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'gamma trt sserr');
 
             % ---- Field contract: the slots psyrat_relsummary -> psyrat_ssrel_trt reads ----
             for f = {'mu','gro_sds','pop_sdlog','ind_sdlog','sig_occ','sig_trl', ...

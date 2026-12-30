@@ -95,6 +95,12 @@ if strcmp(REL.analysis,'ic')
     end
 
     
+    %one group and event: the label is plain text, not a list (G196)
+    REL.out.labels = cellstr(REL.out.labels);
+    REL.out.mu = local_chain_order(REL.out.mu,REL);
+    REL.out.sig_u = local_chain_order(REL.out.sig_u,REL);
+    REL.out.sig_e = local_chain_order(REL.out.sig_e,REL);
+
     %create an x-axis for the number of observations
     x = 1:nsamples;
     
@@ -345,6 +351,8 @@ end
 %was wrong: if the rerun prompt is dismissed with the window X, guidata on
 %the now-absent handle throws in psyrat_computevarcompwarp before that
 %function's own close/delete of this figure is reached, so it can survive.
+%(G149 has since given the prompt a close handler and the caller an isempty
+%guard, so that path now reaches the cleanup; the tag stays for teardown.)
 tplots.Tag = 'psyrat_tplots';
 
 if askuser == 1
@@ -357,11 +365,18 @@ if askuser == 1
     row = figheight - rowspace*2.5;
     
     %initialize gui
+    %CloseRequestFcn: the window's close box answers "Do Not Rerun" (see
+    %psyrat_traceclose below; tracker G149, mirroring G13 in
+    %psyrat_reruncheck). Without it MATLAB's default closereq deleted the
+    %figure, uiwait returned, and psyrat_computevarcompwarp's guidata call on
+    %the empty handle errored AFTER the estimation had finished, before the
+    %result was saved.
     psyrat_gui= psyrat_newfigure('unit','pix','Visible','off',...
         'position',[400 400 figwidth figheight],...
         'menub','no',...
         'numbertitle','off',...
-        'resize','off');
+        'resize','off',...
+        'CloseRequestFcn',@psyrat_traceclose);
     
     movegui(psyrat_gui,'center');
     
@@ -399,10 +414,38 @@ end
 
 end
 
+function draws = local_chain_order(stored,REL)
+%Put stored draws back into chain order (G196). MatlabStan returns them in the
+%order randperm(n) gives after rng(seed) (mcmc.m, permute_index), so blocks of
+%rows are mixtures of all chains, not chains. Without a stored seed the order
+%cannot be undone and the draws stay as they are.
+draws = stored;
+if ~isfield(REL,'seed') || isempty(REL.seed)
+    return
+end
+state = rng;
+restore = onCleanup(@() rng(state));
+rng(REL.seed);
+order = randperm(size(stored,1));
+draws(order,:) = stored;
+end
+
 function psyrat_setrerun(varargin)
 %to rerun or not to rerun the model
 psyrat_gui = varargin{4};
 guidata(psyrat_gui,varargin{3});
+uiresume(psyrat_gui);
+
+end
+
+function psyrat_traceclose(varargin)
+%the close box is the third way out of this prompt and it means "Do Not
+%Rerun": store 0 and release uiwait, exactly as that button does, and leave
+%the figure alive for psyrat_computevarcompwarp to close and delete (it does
+%so after either button too). Deleting here would hand the caller an empty
+%handle again (tracker G149).
+psyrat_gui = varargin{1};
+guidata(psyrat_gui,0);
 uiresume(psyrat_gui);
 
 end

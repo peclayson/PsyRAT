@@ -1,7 +1,12 @@
-function lbl = psyrat_trt_coeflabel(psyrat_data)
+function lbl = psyrat_trt_coeflabel(psyrat_data,varargin)
 %Coefficient-estimand label for test-retest (TRT) reliability outputs.
 %
 %lbl = psyrat_trt_coeflabel(psyrat_data)
+%lbl = psyrat_trt_coeflabel(psyrat_data,'nodiff')  without the clause on the
+%   difference score, for a view that shows the conditions only
+%lbl = psyrat_trt_coeflabel(psyrat_data,'noocc')   without the occasion clause,
+%   for ICCs (always at one occasion) and views that state it elsewhere
+%The two words can be combined.
 %
 %A test-retest run reports ONE of three user-selected coefficients, and they
 %are not near-neighbors: on a single dataset the same variance components gave
@@ -40,8 +45,7 @@ function lbl = psyrat_trt_coeflabel(psyrat_data)
 %Outputs
 % lbl - a human-readable label for the selected TRT coefficient estimand, or
 %   '' when the results struct records no reltype (all one-facet designs, and
-%   the subject-level test-retest design, which computes from a reltype but
-%   does not store it)
+%   a subject-level test-retest summary stored before the field existed)
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -100,14 +104,16 @@ end
 %Emitted only when the two differ, so the common case (both dependability,
 %their shared default) keeps a single clause and existing output is unchanged.
 dname = local_errtype(rs,'diffgcoeff');
-if ~isempty(dname) && isfield(rs,'gcoeff') && ~isempty(rs.gcoeff) && ...
+if ~any(strcmp('nodiff',varargin)) && ~isempty(dname) && isfield(rs,'gcoeff') && ~isempty(rs.gcoeff) && ...
         ~isequal(rs.diffgcoeff, rs.gcoeff)
     lbl = [lbl '; difference score: ' dname];
 end
 
 %occasion estimand, from the existing helper rather than a second copy of the
 %same logic. It always returns a label, so no guard is needed here.
-lbl = [lbl '; ' psyrat_trt_occlabel(psyrat_data)];
+if ~any(strcmp('noocc',varargin))
+    lbl = [lbl '; ' psyrat_trt_occlabel(psyrat_data)];
+end
 
 end
 

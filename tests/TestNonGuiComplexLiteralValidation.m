@@ -263,59 +263,30 @@ classdef TestNonGuiComplexLiteralValidation < PsyRATTestBase
                 '0.5+0.1i must raise psyrat_scoring:areaLatencyParams.');
         end
 
-        function testScoringBuilderFallsBackOnComplexLikeGarbage(testCase)
-            %The GUI-facing builder has its own clamps ahead of the validator,
-            %and both were blind. Their documented contract is a silent fallback
-            %to the conventional default, so the observable here is the VALUE
-            %the spec ends up with, not an error.
-            %The complex literals here have a real part that DIFFERS from the
-            %fallback default (7 against the default 3; 0.7 against 0.5). That
-            %is deliberate and load-bearing: an earlier draft used '3-4i' and
-            %'0.5+0.1i', whose real parts ARE the defaults, so an implementation
-            %that silently coerced with real(n) instead of rejecting would have
-            %produced identical observables and both assertions would have
-            %passed. Real-part coercion is the most likely wrong fix for this
-            %bug class, so the fixture has to be able to see it.
-            complexSpec = psyrat_scoring_spec_from_inputs( ...
-                'local_peak_amplitude', localBuilderInputs('neighborhood','7-4i'));
-            garbageSpec = psyrat_scoring_spec_from_inputs( ...
-                'local_peak_amplitude', localBuilderInputs('neighborhood','abc'));
-            validSpec   = psyrat_scoring_spec_from_inputs( ...
-                'local_peak_amplitude', localBuilderInputs('neighborhood','5'));
-
-            testCase.assertEqual(validSpec.method_params.neighborhood_samples, 5, ...
-                ['positive control: a valid neighborhood must be carried ' ...
-                'through, not replaced by the default.']);
-
-            testCase.verifyEqual(complexSpec.method_params.neighborhood_samples, ...
-                garbageSpec.method_params.neighborhood_samples, ...
-                ['complex neighborhood text must fall back exactly like any ' ...
-                'other unparseable text.']);
-            testCase.verifyEqual(complexSpec.method_params.neighborhood_samples, 3, ...
-                ['''7-4i'' must fall back to the default 3, NOT be coerced to ' ...
-                'its real part 7.']);
-            testCase.verifyTrue(isreal(complexSpec.method_params.neighborhood_samples), ...
-                ['the stored neighborhood must be real. Before the fix ''7-4i'' ' ...
-                'survived round(), isfinite() and n < 1 and reached the spec.']);
-
-            complexArea = psyrat_scoring_spec_from_inputs( ...
-                'fractional_area_latency', localBuilderInputs('area_fraction','0.7+0.1i'));
-            garbageArea = psyrat_scoring_spec_from_inputs( ...
-                'fractional_area_latency', localBuilderInputs('area_fraction','abc'));
-            validArea   = psyrat_scoring_spec_from_inputs( ...
-                'fractional_area_latency', localBuilderInputs('area_fraction','0.7'));
-
-            testCase.assertEqual(validArea.method_params.area_fraction, 0.7, ...
-                'positive control: a valid area fraction must be carried through.');
-
-            testCase.verifyEqual(complexArea.method_params.area_fraction, ...
-                garbageArea.method_params.area_fraction, ...
-                'complex area-fraction text must fall back like any other.');
-            testCase.verifyEqual(complexArea.method_params.area_fraction, 0.5, ...
-                ['''0.7+0.1i'' must take the 0.5 default, NOT be coerced to ' ...
-                'its real part 0.7.']);
-            testCase.verifyTrue(isreal(complexArea.method_params.area_fraction), ...
-                'the stored area fraction must be real.');
+        function testScoringBuilderRefusesComplexLikeGarbage(testCase)
+            %The GUI-facing builder parses these two fields itself. It replaced an
+            %invalid entry by the default without a word until G230; now it stops,
+            %and complex text must be refused like any other. The real parts of the
+            %complex literals are valid values, so an implementation that coerced
+            %with real(n) would not raise the error.
+            builder = @(method,field,text) @() psyrat_scoring_spec_from_inputs( ...
+                method, localBuilderInputs(field,text));
+            for text = {'7-4i','abc','0','2.5','Inf'}
+                testCase.verifyError(builder('local_peak_amplitude','neighborhood',text{1}), ...
+                    'psyrat_scoring:localPeakParams', text{1});
+            end
+            for text = {'0.7+0.1i','abc','1.5','0','Inf'}
+                testCase.verifyError(builder('fractional_area_latency','area_fraction',text{1}), ...
+                    'psyrat_scoring:areaLatencyParams', text{1});
+            end
+            %controls: a valid entry is carried through, a blank one is the default
+            value = @(method,field,text) subsref(feval(builder(method,field,text)), ...
+                struct('type',{'.','.'},'subs',{'method_params',localParam(field)}));
+            testCase.verifyEqual(value('local_peak_amplitude','neighborhood','5'),5);
+            testCase.verifyEqual(value('local_peak_amplitude','neighborhood',''),3);
+            testCase.verifyEqual(value('fractional_area_latency','area_fraction','0.7'),0.7);
+            testCase.verifyEqual(value('fractional_area_latency','area_fraction',''),0.5);
+            testCase.verifyEqual(value('fractional_area_latency','area_fraction',' '),0.5);
         end
 
         function testScoringChannelSelectorRejectsComplexLikeLabels(testCase)
@@ -472,6 +443,12 @@ base = {'name','fixture','method',method, ...
     'channel_selector',{'Cz'},'polarity','positive'};
 end
 
+
+function name = localParam(field)
+%name of the stored parameter
+name = field;
+if strcmp(field,'neighborhood'), name = 'neighborhood_samples'; end
+end
 
 function in = localBuilderInputs(field,value)
 %Raw GUI-style string inputs for psyrat_scoring_spec_from_inputs. Everything

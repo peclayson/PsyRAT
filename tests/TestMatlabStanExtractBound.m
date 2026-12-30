@@ -51,6 +51,38 @@ classdef TestMatlabStanExtractBound < PsyRATTestBase
             testCase.verifyEqual(out.b, allb(ind), 'AbsTol', 0);
         end
 
+        function testTracePlotsShowOneChainPerLine(testCase)
+            %G196: the plots cut the PERMUTED draws into blocks, so every line
+            %mixed all chains. Four planted chains go through the real extract;
+            %each plotted line has to be one chain, in its own order. The label
+            %of a single group and event is plain text, which stopped the plot.
+            root = testCase.projectRoot();
+            addpath(genpath(fullfile(root, 'bundled_dependents', 'MatlabStan-2.15.1.0')));
+            seed = 12345; ns = 50; nc = 4;
+            planted = 10*(1:nc) + (1:ns)'/ns;       % sample x chain
+            store = struct('b', num2cell(planted, 1));
+            m = mcmc(seed);
+            m.append_helper('samples', store, 1);
+            draws = m.extract('names', 'b').b;
+            testCase.assertNotEqual(draws, planted(:), 'premise: extract permutes');
+            REL = struct('analysis', 'ic', 'groups', 'none', 'events', 'none', ...
+                'nchains', nc, 'niter', 2*ns, 'nsampling', ns, 'seed', seed, ...
+                'out', struct('mu', draws, 'sig_u', draws, 'sig_e', draws, 'labels', 'measure'));
+            before = findall(groot, 'Type', 'figure');
+            state = rng;
+            psyrat_checktraceplots(REL);
+            testCase.verifyEqual(rng, state, 'the random-number state is left alone');
+            fig = setdiff(findall(groot, 'Type', 'figure'), before);
+            testCase.addTeardown(@() close(fig));
+            ax = findall(fig, 'Type', 'axes');
+            testCase.assertNumElements(ax, 3);
+            for a = 1:3
+                l = flipud(findall(ax(a), 'Type', 'line'));
+                testCase.assertNumElements(l, nc);
+                testCase.verifyEqual(cell2mat({l.YData}')', planted, 'AbsTol', 0);
+            end
+        end
+
         function testNamedDiagnosticExtractTouchesOnlyThatField(testCase)
             %The production divergence counter (local_count_divergences in
             %psyrat_computevarcomp) must request 'pars','divergent__' rather

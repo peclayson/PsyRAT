@@ -65,6 +65,7 @@ classdef TestGammaTrtRecovery < PsyRATTestBase
 
             % ---- Fit ----
             rel = localRunTrtGamma(testCase, dataTbl, 'recov_gamma_trt');
+            psyrat_assume_converged(testCase, rel, 'gamma trt');
 
             % Provenance: the gamma test-retest path actually ran under CmdStan.
             testCase.verifyEqual(rel.analysis, 'trt');

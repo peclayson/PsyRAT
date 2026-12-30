@@ -1,12 +1,14 @@
-function lines = psyrat_provenance_lines(psyrat_data)
+function lines = psyrat_provenance_lines(psyrat_data,varargin)
 %Standard run-provenance lines for exported-table headers and the headless
 %report writer.
 %
 %lines = psyrat_provenance_lines(psyrat_data)
+%lines = psyrat_provenance_lines(psyrat_data,'label_current',tf)
 %
 %Returns a cell column of char rows recording the reproducibility-relevant
-%settings for a run: the estimation seed, the engine that produced it, whether
-%the priors were the PsyRAT defaults or customized, the convergence verdict,
+%settings for a run: the measurement (score column), the estimation seed, the engine that produced it, whether
+%the priors were the PsyRAT defaults, those of an earlier version, or
+%customized, the convergence verdict,
 %the CmdStan divergent-transition count, the engine-appropriate interval width the
 %summary was built at (when a summary records one), and (test-retest only)
 %which of the three coefficient estimands was selected. These are appended to
@@ -20,12 +22,26 @@ function lines = psyrat_provenance_lines(psyrat_data)
 %
 %Input
 % psyrat_data - toolbox data structure after estimation; reads psyrat_data.rel
-%   (.seed, .analysis, .engine, .family, .dispersion, .priors, .out.conv.converged,
-%   .out.conv.ndivergent) and, for the two-facet designs only,
+%   (.seed, .analysis, .diffrescor, .engine, .family, .dispersion, .priors, .out.conv.converged,
+%   .out.conv.data, .out.conv.ndivergent) and, for the two-facet designs only,
 %   psyrat_data.relsummary (.reltype, .gcoeff, .noccmode, .nocc). The
 %   relsummary read is the sole exception to the rel-only rule below: reltype
 %   is a view-time selection stored on the summary, so it exists nowhere on
-%   rel, and it is gated so no other design is affected.
+%   rel, and it is gated so no other design is affected. The measurement is
+%   read from psyrat_data.proc.measheader.
+%
+%Optional input (Gamma analyses 15/16 only; second review of 0ca2128,
+%finding 5)
+% 'label_current', tf - logical scalar. The caller's decision, taken IN THIS
+%   CALL'S EXPORT for THIS result (psyrat_data.rel), of
+%   psyrat_gamma_difftrt_qualification('label_current',L,rel) for the label
+%   it passes as psyrat_data.gamma_difftrt_label. Passing it is an assertion
+%   by the caller that the decision was taken for this result in this export;
+%   the lines then follow it and do not ask the resolver again (one hash per
+%   export, and the caller's own label lines and these lines cannot
+%   disagree). false withholds the label (Development-only wording); true
+%   prints it when its result key matches this result. Omitted, the label is
+%   asked about here, as before. Any other value is ignored (asked here).
 %
 %Output
 % lines - N-by-1 cell array of char strings.
@@ -50,9 +66,13 @@ function lines = psyrat_provenance_lines(psyrat_data)
 lines = cell(0,1);
 rel = local_rel(psyrat_data);
 
+% Measurement (score column). A run over several measures gives files that differ
+% in nothing else (G183).
+lines{end+1,1} = ['Measurement: ' local_measurement(psyrat_data)];
+
 % Estimation seed.
 if isfield(rel,'seed') && ~isempty(rel.seed)
-    lines{end+1,1} = sprintf('Seed: %g', rel.seed);
+    lines{end+1,1} = sprintf('Seed: %d', rel.seed);
 else
     lines{end+1,1} = 'Seed: not recorded';
 end
@@ -64,6 +84,7 @@ if isfield(rel,'analysis') && ~isempty(rel.analysis)
 else
     lines{end+1,1} = 'Analysis: not recorded';
 end
+lines = [lines; local_residual_covariance(rel)];
 
 % Estimation engine (cmdstan / hmc / fitlme). Defaults to cmdstan when the
 % field is absent, matching the runconfig writer's convention for legacy runs.
@@ -87,7 +108,27 @@ end
 bootlines = psyrat_bootstrap_lines(rel);
 lines = [lines; bootlines(:)];
 if isfield(rel,'engine') && strcmpi(rel.engine,'fitlme')
-    lines{end+1,1} = 'Interval method: approximate frequentist parametric bootstrap (REML)';
+    if strcmp(psyrat_interval_label(rel),'Confidence interval')
+        lines{end+1,1} = ['Interval methods: generalized pivotal for eligible 95% CE and CS absolute SEM ' ...
+            'on complete observed panels (1st and 96th percentiles); parametric bootstrap for other intervals.'];
+    else
+        lines{end+1,1} = 'Interval method: approximate frequentist parametric bootstrap (REML)';
+    end
+    if isfield(rel,'engine_meta') && isfield(rel.engine_meta,'coefficient_point_estimator') && ...
+            strcmp(rel.engine_meta.coefficient_point_estimator,'original_reml')
+        valid = true;
+        if isfield(rel.engine_meta,'fits')
+            valid = arrayfun(@(f) f.original.valid,rel.engine_meta.fits);
+        end
+        lines{end+1,1} = 'G/D point estimate: coefficient evaluated at original REML variance components';
+        if ~any(valid)
+            lines{end} = 'G/D point estimate: mean of accepted bootstrap coefficients (the original REML fit failed)';
+        elseif ~all(valid)
+            lines{end} = [lines{end} '; mean of accepted bootstrap coefficients where the original fit failed'];
+        end
+    else
+        lines{end+1,1} = 'G/D point estimate: mean of accepted bootstrap coefficients';
+    end
 end
 
 % Observation likelihood family. Gaussian is the historical default; a line is
@@ -106,6 +147,8 @@ if ~isempty(famstr) && ~strcmpi(famstr,'gaussian')
     lines{end+1,1} = sprintf('Likelihood family: %s', local_family_label(famstr));
 end
 
+lines = [lines; psyrat_gaussian9_notes(rel)];
+
 % Gamma dispersion-heterogeneity diagnostics. The marginal (estimand #2)
 % observation term rescales the per-cell residual by F = exp(0.5*s_v^2 - 2*cov_pv),
 % built from the person log-nu SD (s_v) and the person mean<->log-nu covariance.
@@ -115,6 +158,7 @@ end
 % roughly homogeneous), i.e. the population-nu plug-in would have been adequate.
 if ~isempty(famstr) && strcmpi(famstr,'gamma')
     lines = [lines; local_gamma_dispersion_lines(rel)];
+    lines = [lines; local_gamma_center_lines(rel)];
 end
 
 % RESTRICTED maturity disclosure for the gamma two-facet designs (analyses 14,
@@ -127,6 +171,108 @@ end
 % struct is absent (a legacy file), and the label must not depend on that.
 if ~isempty(famstr) && strcmpi(famstr,'gamma')
     lines = [lines; local_gamma_twofacet_restriction_lines(rel)];
+end
+
+% Gamma analysis 20 is not to be reported (G181). The words come from
+% psyrat_gamma20_notice, shared with the main window and the figure.
+notice = psyrat_gamma20_notice(rel);
+if ~isempty(notice)
+    lines{end+1,1} = notice;
+end
+
+%New 15/16 target has its own schema and no cut-posterior dependence stage.
+if strcmpi(famstr,'gamma') && isfield(rel,'analysis') && ...
+        any(strcmp(rel.analysis,{'ic_diff_dynrel_trt','ic_diff_dynrel_sserrvar_trt'})) && ...
+        isfield(rel,'gammascale') && isequal(rel.gammascale,2) && ...
+        isfield(rel,'out') && isfield(rel.out,'gamma_difftrt_target')
+    newlines = {};
+    try
+        psyrat_gamma_difftrt_target(rel); %coherent with the actual result
+        %Unit 9: the label printed here is the label of the SUMMARY the caller
+        %displays or exports (psyrat_data.gamma_difftrt_label, attached by the
+        %viewer's export and by psyrat_report), so that one export never holds
+        %two labels. Without it (any other caller, a legacy route) nothing
+        %more is claimed: the development-only wording, as before. Its own
+        %try: a failure keeps the carrier exactly as before.
+        %Unit 9b (external review u09, finding 2): a label is NEVER read from
+        %the saved result (the resolver never writes one there), and a label
+        %on psyrat_data is printed only when it was resolved for THIS result:
+        %its result_key equals the key of psyrat_data.rel
+        %(psyrat_gamma_difftrt_qualification 'result_key'). Otherwise, and on
+        %any failure, the development-only wording stands.
+        %Second review of 999267d, findings 4 and 7: the key tells results
+        %apart by their b draws only, so a label that shows a validated label
+        %is printed only while the result and the installed summary code it
+        %was resolved with still hold: the resolver's service 'label_current'
+        %(psyrat_gamma_difftrt_qualification; a label without a validated
+        %label passes it at no cost).
+        %Second review of 0ca2128, finding 5: the caller's decision, when it
+        %passes one ('label_current' option, header), replaces the question.
+        decided = [];
+        if numel(varargin) >= 2 && ischar(varargin{1}) && ...
+                strcmpi(varargin{1},'label_current') && ...
+                islogical(varargin{2}) && isscalar(varargin{2})
+            decided = varargin{2};
+        end
+        carrier = rel.out;
+        if isfield(carrier,'gamma_difftrt_label')
+            carrier = rmfield(carrier,'gamma_difftrt_label');
+        end
+        try
+            if isstruct(psyrat_data) && isfield(psyrat_data,'gamma_difftrt_label') && ...
+                    isstruct(psyrat_data.gamma_difftrt_label) && ...
+                    isscalar(psyrat_data.gamma_difftrt_label) && ...
+                    isfield(psyrat_data.gamma_difftrt_label,'result_key')
+                key = psyrat_gamma_difftrt_qualification('result_key',rel);
+                if isempty(decided)
+                    current = @() isequal(psyrat_gamma_difftrt_qualification( ...
+                        'label_current',psyrat_data.gamma_difftrt_label,rel),true);
+                else
+                    current = @() decided;
+                end
+                if ischar(key) && ~isempty(key) && ...
+                        strcmp(psyrat_data.gamma_difftrt_label.result_key,key) && ...
+                        current()
+                    carrier.gamma_difftrt_label = psyrat_data.gamma_difftrt_label;
+                end
+            end
+        catch
+            %keep the carrier without a label (fails closed)
+        end
+        newlines = psyrat_gamma_difftrt_lines(carrier, ...
+            strcmp(rel.analysis,'ic_diff_dynrel_sserrvar_trt'));
+    catch
+        %Best-effort provenance never relabels a malformed or foreign marker.
+        %The numerical summary refuses that marker with a precise error.
+    end
+    %An active summary may override the stored surface target. Only the
+    %summary caption names the evaluated surface; base provenance is timeless.
+    newlines(startsWith(newlines,'Surface:')) = [];
+    lines = [lines; newlines];
+    if ~isempty(newlines) && local_has(rel,{'priors','gamma','dynamic_trt_tail_scale'})
+        occ = local_occ_prior(rel);   %empty for a result fitted before ruling R1
+        if isempty(occ)
+            lines{end+1,1} = sprintf(['Log-scale SD prior: half-Student-t(3) core times ' ...
+                'exp(-(SD/c)^4), fixed c = %.17g (Gamma analyses 15/16 only).'], ...
+                rel.priors.gamma.dynamic_trt_tail_scale);
+        else
+            lines{end+1,1} = sprintf(['Log-scale SD prior: half-Student-t(3) core times ' ...
+                'exp(-(SD/c)^4) for every SD except the two occasion SDs, fixed c = %.17g ' ...
+                '(Gamma analyses 15/16 only).'],rel.priors.gamma.dynamic_trt_tail_scale);
+            lines{end+1,1} = sprintf(['Occasion SD prior (both events): %s core times ' ...
+                'exp(-(SD/c)^4) (Gamma analyses 15/16 only).'],occ.label);
+        end
+    end
+    if ~isempty(newlines)
+        evidence = psyrat_gamma_difftrt_output_evidence(rel);
+        if ~isempty(evidence)
+            lines = [lines; struct2cell(evidence)];
+        end
+        %Ruling R3: few-occasion notice, after the SD-prior lines when they are
+        %present and before the center lines.
+        lines = [lines; local_gamma_difftrt_fewocc_lines(rel)];
+        lines = [lines; local_gamma_difftrt_center_lines(rel)];
+    end
 end
 
 % Modular cut-copula disclosure (any gamma design storing REL.out.copula;
@@ -150,6 +296,13 @@ end
 % exact class of drift the B15 review caught on the estimand note.
 lines = [lines; local_nonconcurrent_dod_lines(rel)];
 
+% Gamma analysis 21 (participant-specific residual correlation under Gamma
+% margins): the frozen specification, what each stage did, whether the run
+% matched the evaluated configuration, the population spread statistic with
+% its calibrated decision, and the input fingerprint. Presence-keyed on
+% out.ssrho, so every other header is unchanged.
+lines = [lines; local_gamma_ssrho_lines(rel)];
+
 % One-facet trial main effect (sigma_i). Emitted ONLY when sigma_i is absent or
 % identically zero, mirroring the emit-only-when-notable convention used for the
 % family line above so existing output stays byte-identical in the normal case.
@@ -168,6 +321,9 @@ lines = [lines; local_sigtrl_lines(rel)];
 % two-facet table records which one produced the number.
 lines = [lines; local_coef_lines(psyrat_data)];
 
+% The coefficient holds at the mean or the median trial count (G237).
+lines = [lines; local_central_count_line(psyrat_data)];
+
 % Credible-interval width (G41). Every interval in a summary-derived table was
 % computed at relsummary.ciperc, but no header line recorded it, so a saved
 % table's intervals could not be interpreted on their own (and a
@@ -181,8 +337,7 @@ if isstruct(psyrat_data) && isfield(psyrat_data,'relsummary') && ...
         isnumeric(psyrat_data.relsummary.ciperc) && ...
         isscalar(psyrat_data.relsummary.ciperc) && ...
         ~isnan(psyrat_data.relsummary.ciperc)
-    lines{end+1,1} = sprintf('%s: %g%%',psyrat_interval_label(rel), ...
-        100 * psyrat_data.relsummary.ciperc);
+    lines{end+1,1} = psyrat_interval_level(rel,psyrat_data.relsummary.ciperc,true);
 end
 
 % Priors: default vs custom relative to the toolbox defaults.
@@ -190,17 +345,29 @@ lines{end+1,1} = local_priors_line(rel);
 
 %Shared diagnostic scope/quality is identical in saved notices and exports.
 lines=[lines;psyrat_diagnostic_lines(rel)];
+lines=[lines;local_convergence_extremes(rel)];
 
-% CmdStan divergent transitions (report-only; NaN/absent -> not assessed, e.g.
-% native engines that expose no divergence count).
-nd = [];
-if local_has(rel,{'out','conv','ndivergent'})
-    nd = rel.out.conv.ndivergent;
-end
-if isempty(nd) || (isnumeric(nd) && all(isnan(nd(:))))
-    lines{end+1,1} = 'Divergent transitions: not assessed';
+% A partial count is a lower bound and the total remains unassessed.
+[nd, known, conflict, saved] = psyrat_result_divergences(rel);
+partial = psyrat_partial_divergences(rel);
+if ~isempty(partial)
+    %Paired Gamma 17/18: this line names the strata and replaces the totals.
+    lines{end+1,1} = partial;
+    saved = NaN; conflict = false;
+elseif isnan(nd)
+    line = 'Divergent transitions: not assessed';
+    if known > 0
+        line = sprintf('%s (at least %.0f recorded)',line,known);
+    end
+    lines{end+1,1} = line;
 else
-    lines{end+1,1} = sprintf('Divergent transitions: %g', nd);
+    lines{end+1,1} = sprintf('Divergent transitions: %.0f',nd);
+end
+if isnan(nd) && saved > 0
+    lines{end+1,1} = sprintf('The saved count of %.0f divergent transitions could not be verified.',saved);
+end
+if conflict
+    lines{end+1,1} = 'The saved divergence total disagrees with the per-fit counts.';
 end
 
 % Constants excluded from the convergence gate (Q6b, 2026-09-11): emitted only
@@ -238,6 +405,102 @@ for k = 1:numel(path)
 end
 end
 
+function lines = local_gamma_difftrt_center_lines(rel)
+%Data-derived intercept prior centers stored with a Gamma 15/16 result (owner
+%ruling R2, 2026-11-16): the log of each event's sample mean and that plus
+%0.5*log(2/nu) at the reference dispersion, one line per fitted stratum, with
+%the seven significant digits CmdStan received. A result fitted before the
+%ruling used fixed centers and stores none; it gets one line naming the fixed
+%centers recorded in its priors. Provenance is best-effort: fields that cannot
+%be read print nothing and never raise.
+lines = cell(0,1);
+try
+    if ~isfield(rel.out,'mu_prior_center') || ~isfield(rel.out,'log_sigma_prior_center')
+        %Fitted before the ruling: fixed centers, as recorded in the priors.
+        if local_has(rel,{'priors','gamma','mu_center'}) && local_has(rel,{'priors','gamma','sigma_center'})
+            fixed = {rel.priors.gamma.mu_center,rel.priors.gamma.sigma_center};
+            if all(cellfun(@(v) isnumeric(v) && isreal(v) && isscalar(v) && isfinite(v),fixed))
+                lines{end+1,1} = sprintf(['Intercept prior centers (fixed; result fitted before ' ...
+                    'the data-derived centers of 2026-11-16): log mean %.6g, log residual SD %.6g, ' ...
+                    'both events.'],fixed{1},fixed{2});
+            end
+        end
+        return;
+    end
+    mu = rel.out.mu_prior_center; ls = rel.out.log_sigma_prior_center;
+    readable = @(v) isnumeric(v) && isreal(v) && ismatrix(v) && size(v,1) == 2 && ...
+        ~isempty(v) && all(isfinite(v(:)));
+    if ~readable(mu) || ~readable(ls) || size(mu,2) ~= size(ls,2), return; end
+    nstrata = size(mu,2);
+    for g = 1:nstrata
+        events = {'1','2'};
+        if isfield(rel.out,'elabels') && iscell(rel.out.elabels) && ...
+                size(rel.out.elabels,1) == 2 && size(rel.out.elabels,2) >= g
+            events = cellfun(@(x) char(string(x)),rel.out.elabels(:,g)','UniformOutput',false);
+        end
+        where = '';
+        if nstrata > 1
+            name = sprintf('%d',g);
+            if isfield(rel.out,'glabels') && iscell(rel.out.glabels) && numel(rel.out.glabels) >= g
+                name = char(string(rel.out.glabels{g}));
+            end
+            where = sprintf(', stratum %s',name);
+        end
+        lines{end+1,1} = sprintf(['Intercept prior centers (data-derived; Gamma analyses ' ...
+            '15/16 only)%s: log mean %.7g and %.7g, log residual SD %.7g and %.7g ' ...
+            '(events %s and %s).'],where,mu(1,g),mu(2,g),ls(1,g),ls(2,g),events{1},events{2}); %#ok<AGROW>
+    end
+catch
+    lines = cell(0,1);
+end
+end
+
+function lines = local_gamma_difftrt_fewocc_lines(rel)
+%Few-occasion notice for a Gamma 15/16 result (owner ruling R3, 2026-11-16): one
+%line when any fitted stratum has fewer than five occasion levels, a
+%precautionary disclosure threshold. The count is REL.out.nocc, written at fit
+%time: the number of distinct occasion levels each fitted stratum had, one entry
+%per stratum. It is not the D-study occasion count a summary projects to. The
+%count validation, the stratum naming and the text all live in
+%psyrat_gamma_difftrt_fewocc, which the viewer and the fit-time console notice
+%also use, so the surfaces cannot drift apart. For every input that printed the
+%notice before that function existed, this prints the same line byte for byte
+%(TestGammaDifftrtFewOccasionNotices compares with the committed file).
+%
+%Added 2026-11-19: when the count is missing or cannot be read, one disclosure
+%line says that the few-occasion check is unavailable, where this used to print
+%nothing. Silence would read as "five or more", which an unreadable count does
+%not show. That line is only ever printed where nothing was printed before, and
+%it does not begin with "Few occasions". Provenance is best-effort: this never
+%raises.
+lines = cell(0,1);
+try
+    F = psyrat_gamma_difftrt_fewocc(rel);
+    if ~isempty(F.header)
+        lines{end+1,1} = F.header;
+    elseif ~isempty(F.header_unavailable)
+        lines{end+1,1} = F.header_unavailable;
+    end
+catch
+    lines = cell(0,1);
+end
+end
+
+function occ = local_occ_prior(rel)
+%Occasion-SD prior core recorded with a Gamma 15/16 result, or [] when the
+%stored priors predate ruling R1 (2026-11-16) or cannot be read. Provenance is
+%best-effort and never errors.
+occ = [];
+if local_has(rel,{'priors','gamma','dynamic_trt_occ_sd_family'}) && ...
+        local_has(rel,{'priors','gamma','dynamic_trt_occ_sd_scale'})
+    try
+        occ = psyrat_gamma_difftrt_occ_prior(rel.priors.gamma);
+    catch
+        occ = [];
+    end
+end
+end
+
 function lines = local_coef_lines(psyrat_data)
 %Coefficient-estimand line for the two-facet (test-retest) designs.
 %
@@ -253,6 +516,94 @@ if ~isempty(lbl)
 end
 end
 
+function lines = local_central_count_line(psyrat_data)
+%Mean or median: which trial count the overall coefficient was evaluated at
+%(G237). The summary stores the count itself, next to the mean and the median, so
+%the choice is read by comparison. Analyses 6 and 25 average the participants' own
+%coefficients, and the designs without this summary store no count: no line.
+lines = {};
+rel = local_rel(psyrat_data);
+if ~local_has(psyrat_data,{'relsummary','group'}) || ~isstruct(psyrat_data.relsummary.group) || ...
+        (isfield(rel,'analysis') && any(strcmp(rel.analysis,{'ic_sserrvar','trt_sserrvar'})))
+    return;
+end
+ismean = []; ismedian = []; difference = '';
+for g = psyrat_data.relsummary.group(:)'
+    if isfield(g,'event') && isstruct(g.event)
+        for ev = g.event(:)'
+            used = [];
+            if local_has(ev,{'dep','meas'}), used = ev.dep.meas;
+            elseif local_has(ev,{'rel','meas'}), used = ev.rel.meas;
+            end
+            if isempty(used) || ~local_has(ev,{'trlinfo','mean'}) || ~local_has(ev,{'trlinfo','med'})
+                continue;
+            end
+            ismean(end+1) = isequal(used,ev.trlinfo.mean); %#ok<AGROW>
+            ismedian(end+1) = isequal(used,ev.trlinfo.med); %#ok<AGROW>
+        end
+    end
+    if local_has(g,{'diffscore','obsbasis','centmeas'})   %analysis 8
+        difference = g.diffscore.obsbasis.centmeas;
+    end
+end
+across = 'across participants';
+if isfield(rel,'analysis') && strcmp(rel.analysis,'trt_diff')
+    across = 'across participants (each participant''s mean count per occasion)';
+elseif isfield(rel,'analysis') && contains(rel.analysis,'trt')
+    across = [across ' and occasions'];
+end
+if isempty(ismean)
+    return;
+elseif all(ismean) && all(ismedian)
+    text = ['mean and median ' across ' are the same'];
+elseif all(ismean)
+    text = ['mean ' across];
+elseif all(ismedian)
+    text = ['median ' across];
+else
+    return;   %an older or damaged summary
+end
+if strcmp(difference,'median') && all(ismean)
+    text = [text ' for single events, median for the difference score'];
+end
+splits = 1;
+if isfield(rel,'splits'), splits = rel.splits; end
+labels = psyrat_unitlabels(splits);
+lines{1,1} = sprintf('%s count behind the overall coefficient: %s',labels.Unit,text);
+end
+
+function lines = local_convergence_extremes(rel)
+%Largest R-hat and smallest effective sample size over all fits (G194). Constants
+%have NaN for both and are left out, as in psyrat_checkconv. No line when a
+%parameter could not be assessed: psyrat_storeconv and its siblings then store a
+%row with an R-hat of Inf. A fitlme result holds a placeholder table instead.
+lines = {};
+if ~local_has(rel,{'out','conv','data'}) || ...
+        (isfield(rel,'engine') && strcmpi(rel.engine,'fitlme'))
+    return;
+end
+tables = rel.out.conv.data;
+if ~iscell(tables) || isempty(tables), return; end
+if ~all(cellfun(@iscell,tables(:))), tables = {tables}; end   %one fit
+ess = []; rhat = [];
+for k = 1:numel(tables)
+    tbl = tables{k};
+    for j = 2:size(tbl,1)
+        if size(tbl,2) < 3 || ~isnumeric(tbl{j,2}) || ~isscalar(tbl{j,2}) || ...
+                ~isnumeric(tbl{j,3}) || ~isscalar(tbl{j,3})
+            continue;
+        end
+        ess(end+1) = tbl{j,2}; rhat(end+1) = tbl{j,3}; %#ok<AGROW>
+    end
+end
+constant = isnan(ess) & isnan(rhat);
+ess = ess(~constant); rhat = rhat(~constant);
+if ~isempty(ess) && all(isfinite([ess rhat]))
+    lines{1,1} = sprintf('Largest R-hat: %.4f; smallest effective sample size: %.0f', ...
+        max(rhat),floor(min(ess)));
+end
+end
+
 function s = local_priors_line(rel)
 if isfield(rel,'engine') && strcmpi(rel.engine,'fitlme')
     s = 'Priors: not used (REML estimation); configured values are for Bayesian replay';
@@ -263,17 +614,110 @@ if ~isfield(rel,'priors') || isempty(rel.priors)
     return;
 end
 try
-    if local_priors_are_default(rel.priors)
+    %Every result stores the priors of all families, so both steps are needed.
+    %At most one of them names an earlier default: the first in a gamma result,
+    %the second in a Gaussian one.
+    [p,unknown] = local_drop_unknown_priors(rel.priors);
+    [p,fixed] = local_blank_fixed_centers(p,rel);
+    [p,earlier] = local_earlier_mean_prior(p,rel);
+    if fixed, earlier = 'prior center of the mean score fixed at 5.5'; end
+    custom = ~local_priors_are_default(p,rel);
+    if custom
+        s = 'Priors: custom (see run-config sidecar for full specification)';
+    elseif isempty(earlier)
         s = 'Priors: PsyRAT defaults';
     else
-        s = 'Priors: custom (see run-config sidecar for full specification)';
+        s = sprintf('Priors: PsyRAT defaults before version 0.1.2-beta (%s)',earlier);
+    end
+    if ~isempty(unknown) && custom
+        s = [s '; not known to PsyRAT and not used: ' strjoin(unknown,', ')];
+    elseif ~isempty(unknown)
+        s = sprintf('Priors: custom names not known to PsyRAT and not used (%s); all priors at %s', ...
+            strjoin(unknown,', '),extractAfter(s,'Priors: '));
     end
 catch
     s = 'Priors: recorded (see run-config sidecar for full specification)';
 end
 end
 
-function tf = local_priors_are_default(p)
+function [p,unknown] = local_drop_unknown_priors(p)
+%Take out the prior names that PsyRAT does not know and list them (G209). The fit
+%did not read them: a misspelled single.sigu was fitted with the default sig_u.
+%No name was ever removed from the defaults, so a known older name cannot appear
+%here. The models of gamma 15 and 16 read dynamic_trt_fixed_centers, which has no
+%default (their calibration passes it), so it stays.
+unknown = {};
+if ~isstruct(p) || ~isscalar(p), return; end
+d = psyrat_default_priors;
+d.gamma.dynamic_trt_fixed_centers = [];
+for fam = fieldnames(p)'
+    if ~isfield(d,fam{1})
+        unknown{end+1} = fam{1}; %#ok<AGROW>
+        p = rmfield(p,fam{1});
+    elseif isstruct(p.(fam{1})) && isscalar(p.(fam{1}))
+        names = setdiff(fieldnames(p.(fam{1})),fieldnames(d.(fam{1})),'stable')';
+        unknown = [unknown strcat(fam{1},'.',names)]; %#ok<AGROW>
+        p.(fam{1}) = rmfield(p.(fam{1}),names);
+    end
+end
+end
+
+function [p,earlier] = local_earlier_mean_prior(p,rel)
+%Version 0.1.2-beta changed the default prior for means: the SD of each event's
+%mean in a Gaussian difference score went from 5 (diff.b, diff_trt.b) or 10
+%(dod.b_cell) to 100, and analyses 5 and 24, whose mean had a flat prior, got
+%trt.mu. A result with the earlier value was fitted with the PsyRAT defaults of
+%its day, not with a custom set. Put today's value in its place, so that
+%local_priors_are_default compares the rest as before, and return the earlier
+%prior as text if the fitted analysis reads it. (For the other analyses nothing
+%changed.)
+earlier = '';
+d = psyrat_default_priors;
+changed = {'diff','b',5; 'diff_trt','b',5; 'dod','b_cell',10; 'trt','mu',[]};
+for k = 1:size(changed,1)
+    [fam,fld,old] = changed{k,:};
+    if isfield(p,fam)   %a family that was not stored yet had the earlier default
+        stored = [];
+        if isfield(p.(fam),fld), stored = p.(fam).(fld); end
+        if ~isequal(stored,old), continue; end   %today's default or a custom value
+        p.(fam).(fld) = d.(fam).(fld);
+    end
+    if ~strcmp(fam,local_mean_prior_family(rel))
+        continue;
+    elseif isempty(old)
+        earlier = 'mean of the scores: flat';
+    else
+        earlier = sprintf('mean of each event: normal with mean 0 and SD %d',old);
+    end
+end
+end
+
+function fam = local_mean_prior_family(rel)
+%The prior family that holds the changed prior for the mean in the fitted
+%program, or '' where that prior did not change (gamma, and single events except
+%in analyses 5 and 24). A single event or a pair shown from analysis 9 names the
+%fitted analysis in dod_virtual_source.
+fitted = '';
+if isfield(rel,'dod_virtual_source')
+    fitted = rel.dod_virtual_source;
+elseif isfield(rel,'analysis')
+    fitted = rel.analysis;
+end
+fam = '';
+if isfield(rel,'family') && strcmpi(rel.family,'gamma')
+    return;
+elseif strcmp(fitted,'ic_dodiff')
+    fam = 'dod';
+elseif any(strcmp(fitted,{'trt','trt_splits'}))
+    fam = 'trt';
+elseif contains(fitted,'diff') && contains(fitted,'trt') && ~contains(fitted,'dodiff')
+    fam = 'diff_trt';
+elseif contains(fitted,'diff')
+    fam = 'diff';   %one occasion, and analyses 28 and 29
+end
+end
+
+function tf = local_priors_are_default(p,rel)
 %A stored prior set counts as the defaults when every family it carries equals
 %the current default for that family. A family ABSENT from the stored set is at
 %its default by construction: before a family is exposed on
@@ -281,22 +725,104 @@ function tf = local_priors_are_default(p)
 %block later records (priors.dod, 2026-09-05), so a result saved before that
 %exposure must not print as custom when it is reopened. A family the defaults
 %do not know, or any field that differs, is custom. Field order is ignored, as
-%isequal ignores it, so a jsondecode'd replay compares the same way. A struct
-%with no families passes vacuously and prints as the defaults, which is also
+%isequal ignores it, so a jsondecode'd replay compares the same way. On legacy
+%designs, a struct with no families passes vacuously as defaults, which is also
 %what merging it over the defaults would fit; the engine never stores one
 %(REL.priors is the merged full set), so that case is documentary only.
+%Two defaults have changed since. local_earlier_mean_prior and
+%local_blank_fixed_centers put today's default in the place of the earlier one
+%before this comparison.
 d = psyrat_default_priors;
 tf = isstruct(p) && isscalar(p);
 if ~tf
     return;
 end
+%The tail regulator was introduced only for Gamma15/16. Its absence in a
+%legacy saved gamma-prior block must not relabel an otherwise default run.
+%For the new designs, however, its omission is not evidence of the fitted
+%prior: require explicit recording, even if the whole gamma block is absent.
+requires_tail = isfield(rel,'family') && strcmpi(strtrim(char(string(rel.family))),'gamma') && ...
+    isfield(rel,'analysis') && any(strcmp(rel.analysis, ...
+    {'ic_diff_dynrel_trt','ic_diff_dynrel_sserrvar_trt'}));
+%The same holds for the occasion-SD core fields of ruling R1 (2026-11-16): a
+%15/16 result that does not record them was fitted under the earlier core.
+newfields = {'dynamic_trt_tail_scale','dynamic_trt_occ_sd_family','dynamic_trt_occ_sd_scale'};
+if requires_tail && (~isfield(p,'gamma') || ~isstruct(p.gamma) || ...
+        ~isscalar(p.gamma) || ~all(isfield(p.gamma,newfields)))
+    tf = false;
+    return;
+end
+%Since ruling R2 (2026-11-16) the default intercept prior centers of 15/16 are
+%derived from the data and stored with the result. A 15/16 result without them
+%was fitted with fixed centers, which is not today's default.
+if requires_tail && ~(isfield(rel,'out') && isstruct(rel.out) && isscalar(rel.out) && ...
+        isfield(rel.out,'mu_prior_center') && isfield(rel.out,'log_sigma_prior_center'))
+    tf = false;
+    return;
+end
 fams = fieldnames(p);
 for i = 1:numel(fams)
-    if ~isfield(d,fams{i}) || ~isequal(p.(fams{i}), d.(fams{i}))
+    if ~isfield(d,fams{i})
+        tf = false;
+        return;
+    end
+    expected = d.(fams{i});
+    if ~requires_tail && strcmp(fams{i},'gamma') && ...
+            isstruct(p.gamma) && isscalar(p.gamma)
+        %Fields that only analyses 15/16 read, added after a legacy result was
+        %saved, are at their defaults by construction for every other design.
+        for k = 1:numel(newfields)
+            if ~isfield(p.gamma,newfields{k}), expected = rmfield(expected,newfields{k}); end
+        end
+    end
+    if ~isequal(p.(fams{i}),expected)
         tf = false;
         return;
     end
 end
+end
+
+function [p,earlier] = local_blank_fixed_centers(p,rel)
+%The prior centers of the Gamma family are empty by default since they are taken
+%from the scores. Earlier versions stored the fixed numbers log(5.5) and
+%log(5.5) + 0.5*log(2/18) with every result. Put such a result back to the
+%default. EARLIER is true when its model read the numbers, so that the line says
+%which default was fitted. Analyses 15, 16, 19 to 21, 28 and 29 and the other
+%families never read them.
+earlier = false;
+if ~isstruct(p) || ~isfield(p,'gamma') || ~isstruct(p.gamma) || ~isscalar(p.gamma) || ...
+        ~all(isfield(p.gamma,{'mu_center','sigma_center'})) || isfield(rel,'gamma_prior_centers'), return; end
+c = {p.gamma.mu_center,p.gamma.sigma_center};
+if ~all(cellfun(@(x) isnumeric(x) && isscalar(x),c)) || abs(c{1} - log(5.5)) > 1e-10 || ...
+        abs(c{2} - log(5.5) - 0.5*log(2/18)) > 1e-10, return; end
+p.gamma.mu_center = []; p.gamma.sigma_center = [];
+name = ''; if isfield(rel,'analysis'), name = char(string(rel.analysis)); end
+own = isempty(name) || ~isempty(regexp(name, ...
+    '^(ic_diff_dynrel_(sserrvar_)?trt|ic_diff_dynrel_sserrvar(_trt)?_(rescor|rho)|ic_dodiff_dynrel_sserrvar(_trt)?)$','once'));
+earlier = ~own && isfield(rel,'family') && strcmpi(strtrim(char(string(rel.family))),'gamma');
+end
+
+function lines = local_gamma_center_lines(rel)
+%One line with the prior centers of the mean score, for the Gamma designs that
+%record them, as scores and not as logs.
+lines = {};
+if ~isfield(rel,'gamma_prior_centers') || ~isstruct(rel.gamma_prior_centers) || ...
+        ~all(isfield(rel.gamma_prior_centers,{'fit','names','mu'})), return; end
+rows = rel.gamma_prior_centers;
+if local_has(rel,{'priors','gamma','mu_center'}) && ~isempty(rel.priors.gamma.mu_center)
+    lines{1,1} = sprintf('Prior center of the mean score, set for this run: %.4g.',exp(rows(1).mu(1)));
+    return;
+end
+parts = {};
+for k = 1:numel(rows)
+    fit = strrep(char(string(rows(k).fit)),'_;_',' ');
+    if strcmp(fit,'none'), fit = ''; end
+    for e = 1:numel(rows(k).mu)
+        name = ''; if numel(rows(k).mu) > 1, name = char(string(rows(k).names{e})); end
+        parts{end+1} = strtrim(sprintf('%s %s %.4g',fit,name,exp(rows(k).mu(e)))); %#ok<AGROW>
+    end
+end
+lines{1,1} = sprintf('Prior center of the mean score, taken from the scores: %s.',strjoin(regexprep(parts,' +',' '),'; '));
 end
 
 function lines = local_sigtrl_lines(rel)
@@ -463,7 +989,7 @@ if ~isempty(lsdodg)
     lines{end+1,1} = ['Gamma scale parameterization: LOCATION-SCALE (log ' ...
         'residual SD). Each cell''s residual is modeled directly as sigma_c ' ...
         'rather than through the dispersion nu, so Var(Y | mu, sigma) = ' ...
-        'sigma_c^2 exactly. This is a DIFFERENT ESTIMAND from the default ' ...
+        'sigma_c^2 exactly. This is a DIFFERENT ESTIMAND from the older ' ...
         'log-nu parameterization; results from the two are not comparable.'];
     %Per-cell, never pooled, for the same reason the two-event branch reports per
     %event: the cell contrasts are what the design exists to estimate, and the
@@ -483,6 +1009,7 @@ if ~isempty(lsdodg)
         'the homogeneous-residual plug-in)'], ...
         median(lsdodg.disp_factor(:,1)), median(lsdodg.disp_factor(:,2)), ...
         median(lsdodg.disp_factor(:,3)), median(lsdodg.disp_factor(:,4)));
+    lines = [lines; local_last_fit_line(rel)];
     %The scientific point for a DIFFERENCE-OF-DIFFERENCES design. The two-event
     %argument applies to every one of the six cell pairs, and the DoD contrast
     %combines all four cells, so there is no cell whose amplitude drops out.
@@ -495,10 +1022,10 @@ if ~isempty(lsdodg)
         'cell''s amplitude cancels out of it. Under this parameterization the ' ...
         'b_sigma contrasts are pure absolute residual-SD contrasts.'];
     lines{end+1,1} = ['Gamma difference-of-differences residual ' ...
-        '(non-concurrent): the residual covariance between cells is ' ...
-        'structurally zero, not merely assumed - correlating the person scale ' ...
+        '(non-concurrent): the error covariance between cells is set to zero ' ...
+        'because the events are treated as not measured together. Correlating the person scale ' ...
         'effects across cells correlates the residual VARIANCES, not the ' ...
-        'residuals - so the contrast residual is the weighted sum of the four ' ...
+        'residuals. The contrast residual is the weighted sum of the four ' ...
         'per-cell residual variances. A concurrent difference-of-differences ' ...
         'is rejected outright for this design, in either parameterization.'];
     %The increment-6 finding, restated where a user of this design will meet it.
@@ -531,7 +1058,7 @@ if ~isempty(lsdg)
     lines{end+1,1} = ['Gamma scale parameterization: LOCATION-SCALE (log ' ...
         'residual SD). Each event''s residual is modeled directly as sigma_e ' ...
         'rather than through the dispersion nu, so Var(Y | mu, sigma) = ' ...
-        'sigma_e^2 exactly. This is a DIFFERENT ESTIMAND from the default ' ...
+        'sigma_e^2 exactly. This is a DIFFERENT ESTIMAND from the older ' ...
         'log-nu parameterization; results from the two are not comparable.'];
     %Per-event, never pooled: the two events are the contrast this design exists
     %to estimate, so collapsing them to one median would hide exactly the
@@ -548,6 +1075,7 @@ if ~isempty(lsdg)
         'F = exp(2*s_sd^2) by event: median %.3f, %.3f (F = 1 is the ' ...
         'homogeneous-residual plug-in)'], ...
         median(lsdg.disp_factor(:,1)), median(lsdg.disp_factor(:,2)));
+    lines = [lines; local_last_fit_line(rel)];
     %The scientific point of this parameterization for a DIFFERENCE design, and it
     %is not the same as the subject-level one below. There the blended contrast is
     %a person contrast; here it is the EVENT contrast, which is the construct.
@@ -559,10 +1087,10 @@ if ~isempty(lsdg)
         'contrast. Under this parameterization b_sigma,2 - b_sigma,1 is a pure ' ...
         'absolute residual-SD contrast.'];
     lines{end+1,1} = ['Gamma difference residual (non-concurrent): the ' ...
-        'residual covariance between the two events is structurally zero, not ' ...
-        'merely assumed - correlating the person scale effects across events ' ...
-        'correlates the residual VARIANCES, not the residuals - so the ' ...
-        'difference residual is sigma^2_Delta = sigma^2_1 + sigma^2_2.'];
+        'error covariance between the two events is set to zero because the events ' ...
+        'are treated as not measured together. Correlating the person scale effects ' ...
+        'across events correlates the residual VARIANCES, not the residuals. ' ...
+        'The difference residual is sigma^2_Delta = sigma^2_1 + sigma^2_2.'];
     if local_has(rel,{'out','gamma_disp'}) && isstruct(rel.out.gamma_disp) ...
             && isfield(rel.out.gamma_disp,'is_diff_sserr') ...
             && isequal(rel.out.gamma_disp.is_diff_sserr,true)
@@ -609,7 +1137,7 @@ if ~isempty(lssg)
         'residual SD). Each participant''s CONDITIONAL (single-trial) ' ...
         'residual is modeled directly as sigma_p rather than through the ' ...
         'dispersion nu, so Var(Y | mu, sigma) = sigma_p^2 exactly. This is a ' ...
-        'DIFFERENT ESTIMAND from the default ' ...
+        'DIFFERENT ESTIMAND from the older ' ...
         'log-nu parameterization; results from the two are not comparable.'];
     lines{end+1,1} = sprintf(['Gamma dispersion (person log residual-SD SD, ' ...
         's_sd): median %.3f'], median(lssg.s_sd(:)));
@@ -620,6 +1148,7 @@ if ~isempty(lssg)
     lines{end+1,1} = sprintf(['Marginal residual correction factor ' ...
         'F = exp(2*s_sd^2): median %.3f (F = 1 is the homogeneous-residual ' ...
         'plug-in)'], median(lssg.disp_factor(:)));
+    lines = [lines; local_last_fit_line(rel)];
     %The counterpart of the log-nu subject-level caveat further down, and it says
     %the OPPOSITE thing. That one warns that the participant's own amplitude does
     %not cancel; here it does not enter at all. The residual sentence is split by
@@ -700,8 +1229,8 @@ if local_gamma_is_analysis(rel,'ic_diff_dynrel_sserrvar')
         'divided by each participant''s own per-event trial count.'];
     lines{end+1,1} = ['Gamma subject-level dynamic difference residual ' ...
         '(non-concurrent): the conditional residual covariance between the two ' ...
-        'events is taken as zero, justified by the events being measured on ' ...
-        'different physical trials - correlating the person scale effects ' ...
+        'events is set to zero because the events are treated as not measured ' ...
+        'together. Correlating the person scale effects ' ...
         'across events correlates the residual VARIANCES, not the residuals ' ...
         'themselves. The difference residual is therefore sigma^2_Delta,s(z) = ' ...
         'sigma^2_1,s(z) + sigma^2_2,s(z).'];
@@ -778,14 +1307,12 @@ if local_gamma_is_analysis(rel,'ic_diff_dynrel') ...
         'attributable to precision - unlike b_nu_dim, which blends amplitude ' ...
         'with precision. Report b_dim and b_sigma_dim together.'];
     lines{end+1,1} = ['Gamma dynamic difference residual (non-concurrent): ' ...
-        'the conditional residual covariance between the two events is ' ...
-        'structurally zero at every z - correlating the person scale effects ' ...
-        'across events correlates the residual VARIANCES, not the residuals - ' ...
+        'the error covariance between the two events is set to zero because the events ' ...
+        'are treated as not measured together. Correlating the person scale effects ' ...
+        'across events correlates the residual VARIANCES, not the residuals, ' ...
         'so the difference residual is sigma^2_Delta(z) = sigma^2_1(z) + ' ...
-        'sigma^2_2(z). The separate model-implied nonlinear interaction ' ...
-        'cross-covariance induced by the log link is omitted; it is a ' ...
-        'documented approximation, measured at 4e-06 to 6e-05 of the residual ' ...
-        'variance it sits beside.'];
+        'sigma^2_2(z). The covariance that the log link gives the person-by-trial ' ...
+        'part of the error belongs to this error covariance too.'];
     lines{end+1,1} = ['Gamma coefficient of variation (location-scale): CV is ' ...
         'DERIVED here, CV(Y | mu, sigma) = sigma(z)/mu(z), rather than being a ' ...
         'modeled constant as under log-nu (CV = sqrt(2/nu)). It therefore ' ...
@@ -840,6 +1367,7 @@ else
     end
     lines{end+1,1} = sprintf(['Marginal residual correction factor ' ...
         'F = exp(0.5*s_v^2 - 2*cov): median %.3f (F = 1 is the population-nu plug-in)'], F);
+    lines = [lines; local_last_fit_line(rel)];
 end
 %is_dynrel is set only by local_dynrel_gamma_disp below, i.e. the NON-difference
 %dynamic designs (analyses 11 and 14), which carry a single event. This line used
@@ -906,10 +1434,11 @@ elseif isfield(g,'is_diff_sserr') && g.is_diff_sserr
         '(S20). The difference residual then follows the design''s ' ...
         'residual-covariance treatment: zero cross-covariance when the events ' ...
         'are non-concurrent, the Monte-Carlo copula cross-covariance when they ' ...
-        'are concurrent. The pooled term''s cross-event half stays at zero by ' ...
-        'convention (S14); the direction of that omission follows the sign of ' ...
-        'the omitted cross-covariance (omitting a positive one lowers the ' ...
-        'difference coefficient, omitting a negative one raises it).'];
+        'are concurrent. The covariance between the events'' person-by-trial ' ...
+        'terms belongs to the error covariance too, so it is zero for ' ...
+        'non-concurrent events. For concurrent events this version leaves it ' ...
+        'out: omitting a positive one lowers the difference coefficient, ' ...
+        'omitting a negative one raises it.'];
 %STATIC designs, added 2026-08-04 (S16). These populate g, so the dispersion
 %numbers above were already printed for them, but neither is_dynrel nor
 %is_diff_sserr is set, so they fell out of this chain with NO mean-coupling
@@ -984,6 +1513,7 @@ if isfield(g,'is_diff_copula') && g.is_diff_copula
             'identified at low trial counts).'];
     end
     lines{end+1,1} = copula_line;
+    lines = [lines; local_pair_simulation_line(rel)];
     %S11 experimental-status label. The two copula parameterizations are NOT
     %interchangeable in how well they sample, and nothing else in an exported table
     %names which one produced the number, so key the label off the RESOLVED dispersion
@@ -998,12 +1528,54 @@ if isfield(g,'is_diff_copula') && g.is_diff_copula
 end
 end
 
+function lines = local_last_fit_line(rel)
+%One line that names the fit behind the dispersion values printed before it, when
+%the result has more than one (G218). The engine overwrites these values at each
+%fit, so the last one is stored. Static designs only: the dynamic ones pool all
+%strata.
+lines = {};
+if ~local_gamma_is_analysis(rel,{'trt','ic_sserrvar','ic_diff','ic_diff_sserrvar', ...
+        'ic_dodiff','trt_diff','trt_sserrvar'})
+    return;
+end
+names = {};
+if local_has(rel,{'out','glabels'}), names = rel.out.glabels;
+elseif local_has(rel,{'out','labels'}), names = rel.out.labels;
+end
+names = cellstr(string(names));
+if numel(names) > 1
+    lines{1,1} = sprintf(['The dispersion values above come from the last of %d separate fits ' ...
+        '(%s); the values of the others are not stored.'],numel(names),strrep(names{end},'_;_',' '));
+end
+end
+
+function lines = local_pair_simulation_line(rel)
+%What stands behind the intervals of the paired gamma difference scores, analyses
+%7, 8 and 10 (G188). Each posterior draw is converted by simulation, and that
+%error is part of the interval. The sizes are those of the four extractors
+%(psyrat_gamma_extract_diff_copula and its siblings); TestHeadlessReport compares
+%this text with their code.
+lines = {};
+occasions = ''; draws = 1000; pairs = '';
+if local_gamma_is_analysis(rel,'trt_diff')
+    occasions = ' by 8 occasions'; draws = 600;
+elseif local_gamma_is_analysis(rel,'ic_diff_sserrvar')
+    pairs = ', and with 1000 simulated pairs of scores for the residual covariance';
+elseif ~local_gamma_is_analysis(rel,'ic_diff')
+    return;
+end
+lines{1,1} = sprintf(['Simulation behind the intervals: each posterior draw was converted with ' ...
+    'one simulation of 150 simulated participants by 40 trials%s%s. Its error is part of the ' ...
+    'reported interval and usually widens it. PsyRAT converts at most %d posterior draws, ' ...
+    'whatever the number saved.'],occasions,pairs,draws);
+end
+
 function lines = local_modular_cut_lines(rel)
 %Disclosure lines for the MODULAR CUT-COPULA designs (today analyses 19/20,
 %family = 'gamma'; keyed on the stage output itself so future designs built on
 %the stage inherit the disclosure): what kind of posterior produced the
 %numbers, the location-scale estimand statement, and the stage-2 diagnostic
-%flag counts. Three lines when a stage output is present, empty otherwise, per
+%flag counts. Four lines when a stage output is present, empty otherwise, per
 %the emit-only-when-applicable convention every other branch in this file
 %follows (existing output stays byte-identical for every other run).
 %
@@ -1079,6 +1651,14 @@ for c = 1:numel(rel.out.copula)
     ncal = ncal + f.n_calibration;
 end
 if counted
+    limit = '';
+    if isfield(rel.out.copula{1},'settings') && isfield(rel.out.copula{1}.settings,'max_draws')
+        limit = sprintf(' (at most %d of each fit, whatever the number saved)', ...
+            rel.out.copula{1}.settings.max_draws);
+    end
+    fits = numel(rel.out.copula);
+    lines{end+1,1} = sprintf('Posterior draws used: %d in %d fit%s%s',ndraws,fits, ...
+        repmat('s',1,fits > 1),limit);
     if ~complete
         lines{end+1,1} = sprintf(['Copula stage-2 diagnostics: not fully '...
             'recorded by this stored result - %d invalid and %d '...
@@ -1098,6 +1678,27 @@ if counted
 end
 end
 
+function lines = local_gamma_ssrho_lines(rel)
+%Disclosure lines of a Gamma analysis 21 result (rel.out.ssrho). The words
+%come from psyrat_gamma_ssrho_lines, the writer the report and the viewer
+%also use. Empty for every other run. Best-effort, like every line of this
+%function: a stored record that cannot be read is named as such and never
+%raises, and it is never described by another design's wording.
+lines = cell(0,1);
+if ~local_has(rel,{'out','ssrho'})
+    return
+end
+try
+    lines = psyrat_gamma_ssrho_lines(rel);
+catch
+    lines = cell(0,1);
+end
+if isempty(lines)
+    lines = {['Gamma analysis 21: the stored stage record could not be read, so its ' ...
+        'specification, stages and evaluated-configuration status cannot be stated.']};
+end
+end
+
 function lines = local_nonconcurrent_dod_lines(rel)
 %Disclosure lines for the person-specific dynamic NONCONCURRENT
 %difference-of-differences designs (analyses 28/29, gamma location-scale OR
@@ -1109,7 +1710,7 @@ function lines = local_nonconcurrent_dod_lines(rel)
 %
 %Why this discloses at all: the estimand fixes all six pairwise
 %observation-level residual covariances to exactly zero - the four
-%constituents are TREATED as measured on distinct trials whether or not they
+%constituents are TREATED as not measured together whether or not they
 %were. A methods section written from output that omits this would present a
 %counterfactual sensitivity estimand as the reliability of concurrent
 %measurements.
@@ -1137,10 +1738,9 @@ if isempty(labels)
         %the same belt-and-braces arrangement.
         lines{end+1,1} = ['NONCONCURRENT COUNTERFACTUAL ESTIMAND '...
             '(disclosure labels missing from this stored result): the four '...
-            'difference-of-differences constituents are treated as if '...
-            'measured on distinct trials; all six pairwise conditional '...
-            'residual covariances are fixed to exactly zero by assumption. '...
-            'Must not be reported as concurrent reliability.'];
+            'difference-of-differences constituents are treated as not '...
+            'measured together, so all six error covariances between them '...
+            'are zero. Must not be reported as concurrent reliability.'];
     end
     return;
 end
@@ -1166,11 +1766,17 @@ if isfield(rel,'dod_map') && numel(rel.dod_map) == 4
         char(string(rel.dod_map{1})),char(string(rel.dod_map{2})),...
         char(string(rel.dod_map{3})),char(string(rel.dod_map{4})));
 end
+loglink = '';
+if strcmp(famnoun,'Gamma')
+    loglink = ', including the part that the log link adds';
+end
 lines{end+1,1} = ['NONCONCURRENT COUNTERFACTUAL ESTIMAND: the four '...
-    'difference-of-differences constituents are treated as if measured on '...
-    'distinct trials, so all six pairwise conditional residual covariances '...
-    'are fixed to exactly zero by assumption. Person- and facet-level '...
-    'covariances remain estimated (a different level of variation). These '...
+    'difference-of-differences constituents are treated as not measured '...
+    'together, so all six error covariances between them are zero' loglink ...
+    '. Person- and facet-level covariances remain estimated (a different '...
+    'level of variation). Those of trial effects pair the constituents'' '...
+    'trials in the order of the data rows, so sorting the rows differently '...
+    'can change them. These '...
     'results must not be reported as the reliability of physically '...
     'concurrent measurements without making this assumption explicit.'];
 %The scale-parameterization statement, family-specific wording: the gamma arm
@@ -1220,15 +1826,50 @@ function s = local_copula_dispersion_line(rel, g)
 %    and point the reader at this run's own diagnostics.
 %  - do not let the global-nu evidence read as a convergence guarantee: S11 says its
 %    live check "establishes tractability, not robustness" - one simulated dataset,
-%    one settings choice, and the two-facet run still produced divergent transitions.
+%    one settings choice, and the earlier two-facet program still had divergent
+%    transitions.
 %
 %An absent/empty rel.dispersion (a file saved before the field existed) yields the
 %"not recorded" line rather than an error, per the best-effort contract in the header.
 %A value other than 1 or 2 cannot reach here through the pipeline (psyrat_computevarcomp
 %rejects it at input), so it falls into the same not-recorded branch.
+%
+%Analysis 10 has had two programs. Since version 0.1.2-beta it is sampled in cell
+%coordinates (psyrat_gamma_trt_cellcoord), and the sentences about the funnel and about
+%divergent transitions in the two-facet check no longer describe it. The program stored
+%with the result decides which text applies, so an older saved result keeps its own.
+%Among the programs of analysis 10 only those hold the variable coordinate_log_density.
 d = [];
 if isfield(rel,'dispersion') && ~isempty(rel.dispersion) && isnumeric(rel.dispersion)
     d = rel.dispersion(1);
+end
+
+if local_programs_contain(rel,'trt_diff','coordinate_log_density') && (isequal(d,1) || isequal(d,2))
+    if d == 2
+        s = ['Gamma copula dispersion parameterization: GLOBAL fixed nu per event ' ...
+            '(dispersion = 2), the group-level default. There is no person log-nu ' ...
+            'parameter. '];
+    else
+        s = ['Gamma copula dispersion parameterization: PER-PERSON log-nu ' ...
+            '(dispersion = 1) - EXPERIMENTAL. A participant whose scores are nearly ' ...
+            'identical can keep the chains from converging. '];
+    end
+    s = [s 'The test-retest program samples cell totals instead of standardized ' ...
+        'effects (new in version 0.1.2-beta). '];
+    if d == 2
+        s = [s 'In checks on simulated data it returned no divergent transitions, ' ...
+            'where the earlier program did. These checks establish tractability, not robustness, and are ' ...
+            'not a convergence guarantee for this dataset. '];
+    else
+        s = [s 'In checks on simulated data without such a participant it returned ' ...
+            'no divergent transitions, where the earlier program did. That is not ' ...
+            'a convergence guarantee for this dataset. '];
+    end
+    s = [s 'With three occasions, G and D across occasions were too low on ' ...
+        'average in simulated data (manual, Section 15.4). '];
+    s = [s 'Judge this run on its own convergence verdict and divergent-transition ' ...
+        'count and on the per-parameter R-hat / ESS in the estimation diagnostics.'];
+    return
 end
 
 if isequal(d, 2)
@@ -1237,8 +1878,8 @@ if isequal(d, 2)
         'parameter, so the per-person funnel geometry is absent. This ' ...
         'parameterization reached max R-hat = 1.000 in the one in-repo check ' ...
         'performed (simulated known-truth data), but that is a single ' ...
-        'dataset at a single choice of sampler settings and the two-facet check ' ...
-        'still produced divergent transitions, so it establishes tractability, not ' ...
+        'dataset at a single choice of sampler settings and the earlier two-facet ' ...
+        'program still produced divergent transitions, so it establishes tractability, not ' ...
         'robustness, and is not a convergence guarantee for this dataset. Judge ' ...
         'this run on its own convergence verdict and divergent-transition count ' ...
         'and on the per-parameter R-hat / ESS in the estimation diagnostics.'];
@@ -1254,6 +1895,20 @@ elseif isequal(d, 1)
         'divergent-transition count and on the per-parameter R-hat / ESS in the ' ...
         'estimation diagnostics before interpreting these estimates; long warmup ' ...
         'and/or threaded compute may be needed.'];
+    if local_programs_contain(rel,{'ic_diff','ic_diff_sserrvar'},'gamma18_normal_score')
+        %Analyses 7 and 8 share this program. The fit with R-hat of about 2.5 used
+        %the earlier one, which took the slope of the copula term from gamma_cdf.
+        s = ['Gamma copula dispersion parameterization: PER-PERSON log-nu ' ...
+            '(dispersion = 1) - EXPERIMENTAL. An earlier program for this model used ' ...
+            'a wrong slope, and its fits could stall or fail to converge. This result ' ...
+            'comes from the corrected program (new in version 0.1.2-beta). In simulated ' ...
+            'data with 60 participants and 40 pairs of trials, all 240 of its fits passed ' ...
+            'the convergence check. Other sample sizes have been checked much less, so ' ...
+            'that is not a convergence guarantee for this dataset. Judge this run on its ' ...
+            'own convergence verdict and divergent-transition count and on the ' ...
+            'per-parameter R-hat / ESS in the estimation diagnostics before ' ...
+            'interpreting these estimates.'];
+    end
     if isfield(g,'is_diff_sserr') && g.is_diff_sserr
         s = [s ' Subject-level reliability requires per-person nu (global fixed ' ...
             'dispersion is a group-level estimand), so this design has no ' ...
@@ -1267,6 +1922,20 @@ else
         'divergent-transition count and on the per-parameter R-hat / ESS in the ' ...
         'estimation diagnostics.'];
 end
+end
+
+function tf = local_programs_contain(rel, analyses, name)
+%True when the result is one of these analyses and every stored Stan program contains
+%this name. rel.stan_in holds one cell column of program lines per fitted group.
+tf = false;
+if ~isfield(rel,'analysis') || ~any(strcmp(rel.analysis,analyses)) || ...
+        ~isfield(rel,'stan_in') || ~iscell(rel.stan_in) || isempty(rel.stan_in)
+    return
+end
+programs = rel.stan_in;
+if iscellstr(programs); programs = {programs}; end %#ok<ISCLSTR>
+tf = all(cellfun(@(p) iscellstr(p) && ...
+    any(contains(p,name)),programs)); %#ok<ISCLSTR>
 end
 
 function g = local_dynrel_gamma_disp(rel)
@@ -1705,4 +2374,54 @@ if size(gd.s_sd,2) ~= 1
 end
 g = struct('s_sd', gd.s_sd, 'rho_ps', gd.rho_ps, ...
     'disp_factor', gd.disp_factor);
+end
+
+function txt = local_measurement(psyrat_data)
+%The score column of the run. The loader writes '(not recorded)' for a result
+%without one.
+txt = 'not recorded';
+if isstruct(psyrat_data) && isfield(psyrat_data,'proc') && isstruct(psyrat_data.proc) && ...
+        isscalar(psyrat_data.proc) && isfield(psyrat_data.proc,'measheader')
+    m = psyrat_data.proc.measheader;
+    if iscell(m) && isscalar(m); m = m{1}; end
+    if (ischar(m) || (isstring(m) && isscalar(m) && ~ismissing(m))) && ...
+            ~any(strcmp(strtrim(char(m)),{'','(not recorded)'}))
+        txt = char(m);
+    end
+end
+end
+
+function lines = local_residual_covariance(rel)
+%Whether a Gaussian difference score (analyses 7, 8 and 10) was fitted with the
+%residual covariance between its events. The two settings are different models
+%under one analysis name (G183). 1 no, 2 yes. The coefficient of analysis 7 goes
+%by diffwpcov, the others by diffrescor. An old result of analysis 8 has neither;
+%there the draws of the covariance decide.
+lines = cell(0,1);
+if ~isfield(rel,'analysis') || ...
+        ~any(strcmpi(char(string(rel.analysis)),{'ic_diff','trt_diff','ic_diff_sserrvar'})) || ...
+        (isfield(rel,'family') && strcmpi(char(string(rel.family)),'gamma')) || ...
+        psyrat_gaussian9_origin(rel)
+    return
+end
+txt = 'not recorded';
+setting = [];
+if strcmpi(rel.analysis,'ic_diff') && isfield(rel,'diffwpcov')
+    setting = rel.diffwpcov;
+elseif isfield(rel,'diffrescor')
+    setting = rel.diffrescor;
+elseif strcmpi(rel.analysis,'ic_diff_sserrvar') && isfield(rel,'out') && ...
+        isfield(rel.out,'err_varcov') && ~isempty(rel.out.err_varcov)
+    draws = rel.out.err_varcov;
+    while iscell(draws); draws = draws{1}; end
+    if size(draws,2) == 2 && size(draws,3) == 2
+        setting = 1 + any(draws(:,2,1) ~= 0);
+    end
+end
+if isequal(setting,1)
+    txt = 'not estimated';
+elseif isequal(setting,2)
+    txt = 'estimated';
+end
+lines{1,1} = ['Residual covariance between events: ' txt];
 end

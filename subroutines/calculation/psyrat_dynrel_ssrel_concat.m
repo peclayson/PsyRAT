@@ -34,6 +34,7 @@ function T = psyrat_dynrel_ssrel_concat(summ)
 %     along with this program (gpl.txt). If not, see
 %     <http://www.gnu.org/licenses/>.
 
+psyrat_gamma29_check(summ);
 parts = cell(numel(summ.strata),1);
 keep = false(numel(summ.strata),1);
 for s = 1:numel(summ.strata)

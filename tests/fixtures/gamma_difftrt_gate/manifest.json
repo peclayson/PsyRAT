@@ -1,0 +1,94 @@
+{
+  "generator": "generate_gate_fixtures.R",
+  "r_version": "R version 4.4.2 (2024-10-31)",
+  "platform": "aarch64-apple-darwin20",
+  "posterior_version": "1.6.0",
+  "thresholds": {
+    "rhat_max": 1.01,
+    "ess_min": 400,
+    "rel_tol": 0.05,
+    "endpoint_ess_min": 1000,
+    "khat_max": 0.5
+  },
+  "widths": [0.9, 0.95, 0.99],
+  "quantile_definition": "Hyndman-Fan definition 5 (R type = 5), as MATLAB quantile()",
+  "special_columns": {
+    "pos_light": {
+      "class": "positive",
+      "seed": 2026111000,
+      "seeds_tried": 1,
+      "construction": "0.25 * Gamma(shape 20, rate 20), independent"
+    },
+    "pos_heavy_mean": {
+      "class": "positive",
+      "seed": 2026112038,
+      "seeds_tried": 39,
+      "construction": "0.002 * Pareto(minimum 1, shape 1.25), independent"
+    },
+    "pos_konly": {
+      "class": "positive",
+      "seed": 2026113000,
+      "seeds_tried": 1,
+      "construction": "0.15 + 0.0005 * Pareto(minimum 1, shape 1.25), independent"
+    },
+    "signed_cluster": {
+      "class": "signed",
+      "seed": 2026114000,
+      "seeds_tried": 1,
+      "construction": "0.10 + 0.02 * standard normal; the 12 smallest draws in iterations 301-312 of chain 1, the 12 largest in iterations 701-712 of chain 3"
+    },
+    "signed_ar1": {
+      "class": "signed",
+      "seed": 2026115000,
+      "seeds_tried": 1,
+      "construction": "1.2 + 0.05 * stationary AR(1) with coefficient 0.95"
+    },
+    "signed_zero": {
+      "class": "signed",
+      "seed": 2026116000,
+      "seeds_tried": 1,
+      "construction": "0.04 * standard normal, independent"
+    },
+    "signed_loglik": {
+      "class": "signed",
+      "seed": 2026117000,
+      "seeds_tried": 1,
+      "construction": "-1000 + 5 * standard normal, independent"
+    },
+    "signed_direct": {
+      "class": "signed",
+      "seed": 2026118000,
+      "seeds_tried": 1,
+      "construction": "0.05 + 0.02 * standard normal, independent"
+    },
+    "logsd_heavy": {
+      "class": "signed",
+      "seed": 2026119001,
+      "seeds_tried": 2,
+      "construction": "log(0.7 + 0.01 * Pareto(minimum 1, shape 1.25)), independent"
+    }
+  },
+  "derived_rows": ["exp:logsd_heavy", "exp:signed_ar1", "exp:signed_direct"],
+  "base_generator": {
+    "modulus": 2147483647,
+    "multiplier": 48271,
+    "streams": 64,
+    "uniforms_per_value": 12,
+    "seeds": {
+      "stratum1": {
+        "seed": 20261101,
+        "seeds_tried": 1
+      },
+      "stratum2": {
+        "seed": 20261201,
+        "seeds_tried": 1
+      }
+    }
+  },
+  "sha256": {
+    "special_draws.bin": "7f4b5309d488338158b179123c245634c28026fa2dfb97630552fb0cc6bec371",
+    "columns.csv": "3c62dbccf40be58b24a9faffbb29141d5213e063907eacc605ba62a3d7f327e6",
+    "expected.csv": "e9b08e4d3d94441e2bc92c4c3e3eb3091974c180181211ef32be2c7ebcd55799",
+    "base_check.csv": "66fcf48d885fa8eaa71e3986dfd117a9108ad24b82d5af8bec20102482cbba1c"
+  }
+}

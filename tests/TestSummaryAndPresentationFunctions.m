@@ -301,19 +301,17 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
             %the fixture as summarized, the pre-fix column printed 0.22/0.23
             %under BOTH selectors.
             %
-            %Built from the DoD fixture's difference mode, which emits a
-            %genuine ic_diff structure, so this runs the real summary path
-            %rather than a hand-assembled struct.
+            %Use the independent analysis-7 fixture to exercise the ordinary
+            %ic_diff calculation through its real summary path.
             residSD = 2; trlSD = 1.5; nObs = 4;
             colname = {'SEM_Dep', 'SEM_Gen'};
             expected = {'1.25 CI [1.25 1.25]', '1.00 CI [1.00 1.00]'};
 
-            pd0 = PsyRATTestDataFactory.makeDoDRelData();
-            vd = psyrat_dod_build_virtual_rel('psyrat_data', pd0, ...
-                'mode', 'diff', 'groupidx', 1, 'eventpair', [1 4]);
+            ordinary = G108DiffFixture.rc31Build();
+            testCase.assertFalse(psyrat_gaussian9_origin(ordinary.rel));
 
             for gc = 1:2
-                pd = localSingDiff(vd, gc);
+                pd = localSingDiff(ordinary, gc);
                 nd = numel(pd.relsummary.data.g(1).e(1).b_sigma.raw);
                 for e = 1:2
                     pd.relsummary.data.g(1).e(e).b_sigma.raw = ...
@@ -804,6 +802,21 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
             end
         end
 
+        function testSavedCutoffMeasureRetainsWidthAndUsesFittedEngine(testCase)
+            pd.rel.engine = 'fitlme';
+            for bound = {'Lower','Upper'}
+                old = [bound{1} ' Limit of 80% Credible Interval'];
+                pd.relsummary.meascutoff = old;
+                expected = [bound{1} ' Limit of 80% Bootstrap Interval'];
+                testCase.verifyEqual(psyrat_cutoff_measure_label(pd),expected);
+                pd.rel.engine = 'cmdstan';
+                testCase.verifyEqual(psyrat_cutoff_measure_label(pd),old);
+                pd.rel.engine = 'fitlme';
+            end
+            pd.relsummary.meascutoff = 'Point Estimate';
+            testCase.verifyEqual(psyrat_cutoff_measure_label(pd),'Point Estimate');
+        end
+
         function testIntervalPlotLabelsAndNumericControls(testCase)
             % The same draws must give the same curves, while the displayed
             % method and requested width reflect the estimation contract.
@@ -833,6 +846,45 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
                             close(fig);
                         end
                         testCase.verifyEqual(curves{1},curves{2});
+                    end
+                end
+            end
+        end
+
+        function testIntervalCurvesAtOneTrialMatchHandValues(testCase)
+            % G238: D at one trial from four hand-computed draws. With four
+            % draws (type 5 quantile, points at (i-.5)/4) the 95% limits are
+            % the minimum and maximum and the 50% limits are the mean of the
+            % two lowest and of the two highest.
+            bp = [.40 .50 .55 .60]; wp = [.90 1.00 1.10 .95];
+            ic = bp.^2 ./ (bp.^2 + wp.^2);          % sigma_i absent, so D = bp^2/(bp^2+wp^2)
+            uni = [.1744 .2105 .25 .2848]; err = [.5606 .6606 .6123 .5371];
+            trt = uni ./ (uni + err);               % reltype 1, one occasion
+            for design = 1:2
+                if design == 1, r = sort(ic); else, r = sort(trt); end
+                for width = [.50 .95]
+                    if width == .95
+                        lim = [r(1) r(4)];
+                    else
+                        lim = [mean(r(1:2)) mean(r(3:4))];
+                    end
+                    for limit = [1 3]
+                        if design == 1
+                            pd = PsyRATTestDataFactory.makeICSummaryData();
+                            fig = psyrat_depvtrialsplot('psyrat_data',pd,'trials',[1 6], ...
+                                'depcutoff',.8,'depline',limit,'CI',width);
+                        else
+                            pd = PsyRATTestDataFactory.makeTRTSummaryData();
+                            fig = psyrat_trt_relvtrialsplot('psyrat_data',pd,'trials',[1 6], ...
+                                'relcutoff',.8,'relline',limit,'CI',width);
+                        end
+                        lines = findall(fig,'Type','line');
+                        isCurve = arrayfun(@(h) numel(h.XData) == 6, lines);
+                        testCase.assertEqual(nnz(isCurve), 1, 'expected one 6-point curve');
+                        h = lines(isCurve);
+                        testCase.verifyEqual(h.YData(1), lim(limit/2 + .5), 'AbsTol', 1e-12, ...
+                            sprintf('design %d width %g limit %d', design, width, limit));
+                        close(fig);
                     end
                 end
             end
@@ -1155,6 +1207,17 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
         function testRelFiguresAndTraceplotValidation(testCase)
             testCase.verifyError(@() psyrat_relfigures('analysis', 'sing'), 'varargin:nofile');
             testCase.verifyError(@() psyrat_checktraceplots([]), 'REL:notfound');
+        end
+
+        function testRunFormulaExplainsSplitsRows(testCase)
+            % G232: the guide lists six splits rows, and Run Formula answered
+            % 'Unknown formula_id' for each.
+            cat = psyrat_formula_catalog('analysis', 'splits');
+            testCase.assertEqual(height(cat), 6);
+            for id = reshape(cellstr(cat.formula_id), 1, [])
+                testCase.verifyError(@() psyrat_formula_prompt('formula_id', id{1}), ...
+                    'psyrat:splitsNoCalculator', id{1});
+            end
         end
         
         function testCriterionFiguresSingAndTrt(testCase)
@@ -1592,6 +1655,43 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
             end
         end
 
+        function testFormulaGuideNamesTheScaleOfTheGamma21Spread(testCase)
+            %Gaussian 21/22 report the spread of the participants' residual
+            %correlations as the SD of the correlations themselves,
+            %SD(rho_e,s). Gamma 21 has its own two rows, a location and a
+            %spread, both on the Fisher z scale. The guide used to give the
+            %Gaussian symbol for both families, so a reader could take the
+            %Gamma 21 spread for an SD in correlation units.
+            catalog = psyrat_formula_catalog('analysis','dynrel');
+            row = catalog(strcmp(catalog.formula_id,'dyn_rescor'),:);
+            testCase.assertEqual(height(row), 1);
+            [usage, ~] = psyrat_formula_template('formula_id','dyn_rescor');
+            places = {'table entry', row.formula_ascii{1}; ...
+                'notes', row.notes{1}; 'Show Usage text', usage};
+
+            %the symbols and the scale the Gamma 21 component table really
+            %uses, read from the function that builds it
+            source = fileread(which('psyrat_gamma_ssrho_summary'));
+            symbols = {'mu_h(copula)', 'tau_h(copula)'};
+            for k = 1:numel(symbols)
+                testCase.assertTrue(contains(source, [ symbols{k} ]), ...
+                    'the Gamma 21 component table no longer uses this symbol');
+            end
+            testCase.assertTrue(contains(source, 'residual correlations (Fisher z)'));
+
+            for p = 1:size(places,1)
+                for k = 1:numel(symbols)
+                    testCase.verifyTrue(contains(places{p,2}, symbols{k}), sprintf( ...
+                        'the %s does not give the Gamma 21 symbol %s', places{p,1}, symbols{k}));
+                end
+                testCase.verifyTrue(contains(places{p,2}, 'Fisher z'), sprintf( ...
+                    'the %s does not name the scale of the Gamma 21 spread', places{p,1}));
+                %the Gaussian row keeps its own symbol
+                testCase.verifyTrue(contains(places{p,2}, 'SD(rho_e,s)'), sprintf( ...
+                    'the %s dropped the Gaussian symbol', places{p,1}));
+            end
+        end
+
         function testStartviewSingShowsCellEventLabelForSingleEvent(testCase)
             prefs = psyrat_defaults();
             data = PsyRATTestDataFactory.makeSingleEventViewData();
@@ -1605,6 +1705,22 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
             textControls = findall(guiFig(1), 'Type', 'uicontrol', 'Style', 'text');
             labels = string(get(textControls, 'String'));
             testCase.verifyTrue(any(contains(labels, "Cell/Event:  Reward")));
+        end
+
+        function testStartviewSingDisablesTheVarianceTableOfSubjectLevelDesigns(testCase)
+            % G227: the box was live and had no effect for these two designs.
+            data = PsyRATTestDataFactory.makeSingleEventViewData();
+            cases = {'ic','on'; 'ic_sserrvar','off'; 'ic_diff_sserrvar','off'};
+            for k = 1:size(cases,1)
+                data.rel.analysis = cases{k,1};
+                close all force;
+                psyrat_startview_sing('psyrat_prefs',psyrat_defaults(),'psyrat_data',data);
+                label = findall(groot,'Style','text','String','Table: Sources of Variance');
+                boxes = findall(groot,'Style','checkbox');
+                box = boxes(arrayfun(@(b) abs(b.Position(2)-label.Position(2)-20) < 1,boxes));
+                testCase.assertNumElements(box,1);
+                testCase.verifyEqual(char(box.Enable),cases{k,2},cases{k,1});
+            end
         end
 
         function testStartviewSingDoesNotShowCellEventLabelForDiffMode(testCase)
@@ -1799,6 +1915,32 @@ classdef TestSummaryAndPresentationFunctions < PsyRATTestBase
             testCase.verifyNotEmpty(msg);
             testCase.verifyTrue(contains(msg, 'fitlme'));
             testCase.verifyTrue(contains(msg, 'APPROXIMATE') && contains(msg, 'frequentist'));
+        end
+
+        function testEngineNoticeFitlmeNamesTheSourceOfThePointEstimates(testCase)
+            % G177. In a fitlme result G, D and ICC come from the original fit,
+            % and the SEM, the SDs and the cut-score coefficients are bootstrap
+            % means. Older results record no point estimator and get no sentence.
+            fits = @(valid) arrayfun(@(v) struct('original',struct('valid',v)),valid);
+            rel = @(meta) struct('engine','fitlme','engine_meta',meta);
+            meta = struct('coefficient_point_estimator','original_reml');
+            msg = psyrat_engine_notice(rel(meta));
+            testCase.verifySubstring(msg,'G, D, and ICC come from the original REML fit');
+            testCase.verifySubstring(msg, ...
+                'SEM, the SDs, and the cut-score coefficients are means of the bootstrap values');
+            %The words of the exported header where the original fit failed.
+            meta.fits = fits([true false]);
+            testCase.verifySubstring(psyrat_engine_notice(rel(meta)), ...
+                'mean of accepted bootstrap coefficients where the original fit failed');
+            meta.fits = fits([false false]);
+            msg = psyrat_engine_notice(rel(meta));
+            testCase.verifySubstring(msg, ...
+                'mean of accepted bootstrap coefficients (the original REML fit failed)');
+            testCase.verifyFalse(contains(msg,'come from the original REML fit'));
+            for old = {struct(),struct('coefficient_point_estimator','bootstrap_mean')}
+                testCase.verifyFalse(contains(psyrat_engine_notice(rel(old{1})),'original REML fit'));
+            end
+            testCase.verifyFalse(contains(psyrat_engine_notice(struct('engine','fitlme')),'original REML fit'));
         end
 
         function testEngineNoticeUnknownEngineStillFlags(testCase)

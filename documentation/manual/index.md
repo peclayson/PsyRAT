@@ -1,16 +1,20 @@
 # PsyRAT User Manual
 
-This manual documents PsyRAT 0.1.1-beta, the Psychophysiologist's Reliability
+This manual documents PsyRAT 0.1.2-beta, the Psychophysiologist's Reliability
 Analysis Toolbox: a MATLAB toolbox that uses generalizability theory to
 evaluate the psychometric reliability of event-related potential (ERP) scores,
 with Bayesian variance-component estimation via CmdStan.
 
-The version above is the only PsyRAT version number printed in this manual.
-Your installed version appears in the startup banner when you run
-`psyrat_start`. The header of every table the toolbox exports names the
-version that produced the results, which is your installed version for a fresh
-run but an earlier one for a results file made with an earlier release (a file
-with no version stamp shows "(not recorded)").
+The version above identifies the release this manual documents. Some
+screenshots were captured on an earlier release and may show its version
+number. Your installed version is the one in the startup banner when you run
+`psyrat_start`. The header of every table the toolbox exports has one line that
+names two versions, for example `PsyRAT v<number> (fit version) / PsyRAT
+v<number> (version that computed this summary)`. The first is the version that
+fit the model, which can be an earlier release for an older results file. The
+second is the version that computed the summary and the table, which is your
+installed version. A file with no version stamp reads `PsyRAT fit version not
+recorded` in place of the first part (the viewer shows "(not recorded)").
 
 ## How to read this manual
 
@@ -22,7 +26,11 @@ with no version stamp shows "(not recorded)").
   [Chapter 18, Troubleshooting](18_troubleshooting.md).
 - Migrating from the ERP Reliability Analysis (ERA) Toolbox?
   [Chapter 1](01_why-reliability.md) notes what changed, and Chapters 6 to 9
-  (Part III) are the new reference.
+  are the new reference.
+
+**Tutorial 2 is a workflow exercise.** Its historical fit had divergences.
+Use Chapter 11 to choose a score and read your own warnings. Its archived
+figures and numbers set no targets for a new fit or minimum trial count.
 
 ## Contents
 
@@ -43,7 +51,7 @@ with no version stamp shows "(not recorded)").
 
 ### Part IV. Tutorials and scripting
 10. [Tutorial 1: Single-session ERN reliability](10_tutorial-single-session.md)
-11. [Tutorial 2: Test-retest reliability](11_tutorial-test-retest.md)
+11. [Tutorial 2: Test-retest reliability](11_tutorial-test-retest.md) (workflow and historical example)
 12. [Tutorial 3: Difference-score reliability](12_tutorial-difference-scores.md)
 13. [Tutorial 4: Reliability from data splits](13_tutorial-splits.md)
 14. [Scripting with psyrat_run](14_scripting.md)
@@ -60,6 +68,8 @@ with no version stamp shows "(not recorded)").
 - [Appendix A. Glossary](appendix-a_glossary.md)
 - [Appendix B. References](appendix-b_references.md)
 - [Appendix C. Reprocessing saved gamma results](appendix-c_reprocessing.md)
+- [Appendix D. Command-line cookbook](appendix-d_command-line.md)
+- [Appendix E. Dependability with two fitted occasions](appendix-e_two-occasion-dependability.md)
 
 ## Conventions used in this manual
 
@@ -68,9 +78,9 @@ with no version stamp shows "(not recorded)").
 - Dialog and window titles are given exactly as the toolbox sets them, in
   plain text.
 - In running text, file names and MATLAB commands appear in `code font`.
-- The tutorial datasets ship with the toolbox in `test_data/`, and the
-  expected results printed in the tutorials were produced from those exact
-  files at the settings each tutorial states.
+- Find the tutorial datasets in `test_data/`. Tutorial 2 teaches a workflow.
+  Its archived estimates and cutoff counts are historical. Use the
+  diagnostics from your own run.
 - Reliability is the umbrella term. Dependability refers to the
   absolute-error coefficient and generalizability to the relative-error
   coefficient; the two are not interchangeable, and the manual always names

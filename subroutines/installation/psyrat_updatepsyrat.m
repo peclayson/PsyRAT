@@ -184,6 +184,16 @@ function psyrat_toolboxinstall(wrkdir,asseturl)
 %download URL the releases API reported; the archive holds one top-level
 %PsyRAT folder, which is what the movefile below expects
 
+%never install into a folder that exists: it may hold a version in use (G192)
+if isfolder(wrkdir) || isfile(wrkdir)
+    %relaunch first, dialog last (B20 creation order); modal per B21
+    psyrat_start;
+    errordlg({['This folder already exists: ' wrkdir]; ...
+        'How to fix: choose another location, or rename or delete that folder first.'}, ...
+        'Folder exists','modal');
+    return;
+end
+
 %get the current directory so it can be changed after installation
 startdir = cd;
 
@@ -191,11 +201,12 @@ startdir = cd;
 old_psyratdir = which('psyrat_start.m');
 old_psyratdir = fileparts(old_psyratdir);
 
-%download zip
-fileout = websave('psyrat_toolbox.zip',asseturl);
-
-%get the installation directory
-installdir = fileparts(fileout);
+%download and unpack in a new folder beside the destination. The current folder
+%may hold a PsyRAT folder, which would be mixed with the new one and moved (G192)
+installdir = tempname(fileparts(wrkdir));
+mkdir(installdir);
+remove_stage = onCleanup(@() rmdir(installdir,'s'));
+fileout = websave(fullfile(installdir,'psyrat_toolbox.zip'),asseturl);
 
 %unzip
 unzip(fileout,installdir);
@@ -203,8 +214,8 @@ unzip(fileout,installdir);
 %move the files to where they're supposed to go
 movefile(fullfile(installdir,'PsyRAT'),wrkdir)
 
-%delete the zip file after it's been unpacked
-delete(fileout);
+%remove the folder of the download
+clear remove_stage
 
 %temporarily turn off warnings that filepaths are being removed
 warning('off','MATLAB:rmpath:DirNotFound');

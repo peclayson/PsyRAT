@@ -63,8 +63,10 @@ function out = psyrat_gamma_copula_rescov(nu_1, nu_2, rho, tolerance, node_pairs
 % means, which makes the resulting covariance a MEAN-MATCHED DIAGNOSTIC quantity,
 % not a covariance integrated over every realized location-facet effect. It must
 % not be described as a fully facet-marginalized residual covariance. This
-% labeling requirement comes from the owner's reference bundle and is carried
-% through every output surface.
+% labeling requirement comes from the owner's reference bundle. The estimand
+% note of the dynamic viewer's export header and of psyrat_report states the
+% evaluation point (G139). The GROUP surface no longer uses a one-point value:
+% it averages over cells (PSYRAT_GAMMA_COPULA_RESCOV_POPAVG, G150).
 %
 % CONVERGENCE. The integrand is smooth but its tails are stretched by the
 % quantile transform, so a fixed node count cannot be trusted across the range of

@@ -26,8 +26,9 @@ function out = psyrat_rel_diffdynrel_trt(varargin)
 %
 %which are NOT z-dependent (the mean dimension slopes make the difference
 %universe-score variance conditional on the dimensions), so the surface varies
-%through the residual only. Residual covariance between the two events is not
-%modeled here (er_cov = 0; non-concurrent). psyrat_diffrel_trt's three reltypes
+%through the residual only. The residual covariance between the two events is 0
+%(non-concurrent) unless draws of the residual correlation are passed as
+%'rescor' (concurrent: analyses 18, 20 and 22). psyrat_diffrel_trt's three reltypes
 %give the equivalence (occasion fixed), stability (trial fixed), and
 %equivalence-and-stability (both random) difference coefficients.
 %
@@ -44,7 +45,9 @@ function out = psyrat_rel_diffdynrel_trt(varargin)
 %              even columns event 2, matching the case-15 Xdim design.
 % ndim       - number of dimensions: 1 or 2.
 % z1         - grid axis for dimension 1.
-% obs        - n' (trial count) per event for the surface (scalar).
+% obs        - n' (trials per occasion) for the surface: one count for both
+%              events, or a pair [n1 n2] with the count of each event. Only one
+%              count is accepted with rescor.
 % CI         - credible-interval width in (0,1].
 %
 %Optional Inputs
@@ -98,7 +101,7 @@ ciperc     = psyrat_req(varargin,'CI','Please input CI.');
 z2         = psyrat_opt(varargin,'z2',[]);
 nocc       = psyrat_opt(varargin,'nocc',1);
 reltype    = psyrat_opt(varargin,'reltype',3);
-%concurrent variant (analysis 18): estimated residual-correlation draws. When
+%concurrent variants (analyses 18, 20 and 22): estimated residual-correlation draws. When
 %supplied, the z-conditioned residual covariance rescor .* sigma_1(z) .* sigma_2(z)
 %is fed to psyrat_diffrel_trt as er_cov; empty (default) -> 0 (non-concurrent).
 rescor     = psyrat_opt(varargin,'rescor',[]);
@@ -110,8 +113,21 @@ end
 if ndim == 2 && isempty(z2)
     error('varargin:z2','WARNING: z2 is required when ndim = 2.\n');
 end
-if ~isscalar(obs) || obs < 1
-    error('varargin:obs','WARNING: obs (n'') must be a positive scalar.\n');
+%One count for both events, or a pair [n1 n2] (G214), as in psyrat_rel_diffdynrel.
+if ~isnumeric(obs) || ~any(numel(obs) == [1 2]) || ...
+        any(~isfinite(obs(:))) || any(obs(:) < 1)
+    error('varargin:obs',...
+        ['WARNING: obs (n'') must be a finite scalar of at least 1, or a '...
+        '2-element per-event vector [n1 n2] of such counts.\n']);
+end
+obs_ev = obs(:)';
+if isscalar(obs); obs_ev = [obs obs]; end
+if ~isempty(rescor) && ~isscalar(obs)
+    error('varargin:obsrescor',...
+        ['WARNING: a per-event obs ([%g %g]) cannot be combined with '...
+        'rescor.\nThe concurrent designs pair the two events trial by '...
+        'trial, so one n'' applies to both.\nHow to fix: pass a scalar '...
+        'obs.\n'],obs_ev(1),obs_ev(2));
 end
 if ~isscalar(nocc) || nocc < 1
     error('varargin:nocc','WARNING: nocc must be a positive scalar.\n');
@@ -150,6 +166,7 @@ blockargs = {'bp',id_varcov,'bpi',tid_varcov,'bpo',oid_varcov,...
 %counts at every point, so without this a single surface would emit hundreds of
 %identical blocks.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for a = 1:nz1
@@ -175,10 +192,10 @@ for a = 1:nz1
         end
 
         g = psyrat_diffrel_trt(blockargs{:},'er_var',er_var_z,...
-            'obs',[obs obs],'nocc',[nocc nocc],'reltype',reltype,...
+            'obs',obs_ev,'nocc',[nocc nocc],'reltype',reltype,...
             'est','gen','er_cov',er_cov_z,'CI',ciperc);
         d = psyrat_diffrel_trt(blockargs{:},'er_var',er_var_z,...
-            'obs',[obs obs],'nocc',[nocc nocc],'reltype',reltype,...
+            'obs',obs_ev,'nocc',[nocc nocc],'reltype',reltype,...
             'est','dep','er_cov',er_cov_z,'CI',ciperc);
 
         %single-observation difference ICC (one trial, one occasion) is exactly
@@ -198,7 +215,7 @@ for a = 1:nz1
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 out = struct();

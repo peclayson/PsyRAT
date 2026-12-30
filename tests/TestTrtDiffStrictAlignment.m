@@ -138,6 +138,24 @@ classdef TestTrtDiffStrictAlignment < PsyRATTestBase
                 'a zeroed trt_diff group must still produce output figures');
         end
 
+        function testEveryVisitHasToReachTheCutoff(testCase)
+            %G201 (owner ruling 2026-12-24, decision 3): a participant below
+            %the cutoff at any one visit is left out, as for ordinary
+            %test-retest scores. At threshold .75 the cutoff is 8. s01 has 5
+            %and 12 trials of event B (mean 8.5), s02 has 8 and 9, s03 5 and 6.
+            pd = localBuildREL(2, 24, 24, 24, 20);
+            pd.rel.data = localCounts([24 24; 24 24; 24 24], [5 12; 8 9; 5 6]);
+            out = localSummary(pd, 0.75);
+            g = out.relsummary.group(1);
+            testCase.assertEqual(g.event(2).trlcutoff, 8, 'fixture: the cutoff is 8');
+            testCase.verifyEqual(cellstr(string(g.event(2).eventgoodids)), {'s02'});
+            testCase.verifyEqual(sort(cellstr(string(g.event(2).eventbadids))), {'s01'; 's03'});
+            testCase.verifyEqual(cellstr(string(g.goodids)), {'s02'});
+            %the coefficient and the trial summary keep the average per visit
+            testCase.verifyEqual(g.event(2).trlinfo.mean, mean([8.5 8.5 5.5]), 'AbsTol', 1e-12);
+            testCase.verifyEqual(g.event(2).rel.meas, mean([8.5 8.5 5.5]), 'AbsTol', 1e-12);
+        end
+
         function testRetentionIsMonotoneInTheCutoff(testCase)
             %The G39 monotonicity property, held on this branch too: a lax
             %cutoff retains everyone, the staged cutoff retains the
@@ -192,6 +210,24 @@ v.plotrel = 1; v.plotrelline = 2;
 v.ploticc = 0; v.inctrltable = 0; v.overalltable = 1;
 v.ntrials = 20; v.showstddevt = 0; v.showstddevf = 0;
 v.plotssrel = 0; v.plotssicc = 0; v.tablessrel = 0;
+end
+
+function T = localCounts(nA, nB)
+%One row per trial. Rows of nA and nB: participants, columns: visits.
+ids = {}; meas = []; event = {}; time = {};
+for s = 1:size(nA,1)
+    for o = 1:size(nA,2)
+        for e = 1:2
+            n = (e == 1)*nA(s,o) + (e == 2)*nB(s,o);
+            ev = {'A','B'};
+            for t = 1:n %#ok<*AGROW>
+                ids{end+1,1} = sprintf('s%02d', s); event{end+1,1} = ev{e};
+                time{end+1,1} = sprintf('o%d', o); meas(end+1,1) = 0;
+            end
+        end
+    end
+end
+T = table(ids, meas, event, time, 'VariableNames', {'id','meas','event','time'});
 end
 
 function pd = localBuildREL(nOcc, nTrlA, nTrlBRich, nTrlBPoor, nRich)

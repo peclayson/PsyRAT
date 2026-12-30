@@ -133,6 +133,24 @@ classdef TestSubjDiffDynrelTrtNativeHmcRecovery < PsyRATTestBase
                     + res/(ntrl*nocc));
                 testCase.verifyEqual(out.G.pt(k), Gtr, 'AbsTol', 0.12);
             end
+
+            % per-participant table, matched to the simulated participants by id (G223)
+            summ = psyrat_dynrel_summary(rel, 'CI', .95);
+            tab = summ.strata(1).ssrel_table;
+            testCase.assertEqual(height(tab), nsub);
+            % per-participant truth from the simulated effects (own moderator value and scale effect)
+            genTrue = zeros(nsub,1);
+            for p = 1:nsub
+                s1 = exp(a(1) + bsig(1)*zsub(p) + delta(p,1));
+                s2 = exp(a(2) + bsig(2)*zsub(p) + delta(p,2));
+                res = s1^2 + s2^2;
+                genTrue(p) = uniTrue / (uniTrue + bpiTrue/ntrl + bpoTrue/nocc + res/(ntrl*nocc));
+            end
+            % participant identity (G223): each coefficient, matched by id, ranks with that participant's truth
+            rhoRank = psyrat_rank_corr_by_id(tab.id, tab.gen_pt, compose('S%02d', (1:nsub)'), genTrue);
+            fprintf('[native subj trt] rank correlation of gen_pt with truth (by id) = %.3f\n', rhoRank);
+            testCase.verifyGreaterThanOrEqual(rhoRank, 0.6, sprintf( ...
+                'Per-participant gen_pt does not rank with the participant''s own true value (rho = %.3f).', rhoRank));
         end
     end
 end

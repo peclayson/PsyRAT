@@ -66,6 +66,14 @@ classdef TestFileFunctions < PsyRATTestBase
             testCase.verifyError(@() psyrat_readtable('idcol', ','), 'varargin:nofile');
             testCase.verifyError(@() psyrat_readtable('file', 'dummy.unsupported'), 'ext:filetype');
             testCase.verifyError(@() psyrat_readtable('file'), 'varargin:incomplete');
+            testCase.verifyError(@() psyrat_readtable(), 'varargin:incomplete');
+
+            % A file name in capitals is the same file type.
+            capitals = [tempname '.CSV'];
+            testCase.addTeardown(@() delete(capitals));
+            writetable(table([1; 2], [3; 4], 'VariableNames', {'id', 'meas'}), capitals, ...
+                'FileType', 'text');
+            testCase.verifyEqual(height(psyrat_readtable('file', capitals)), 2);
         end
 
         function testLoadFileBasicDefaultColumns(testCase)
@@ -207,7 +215,7 @@ classdef TestFileFunctions < PsyRATTestBase
             testCase.verifyEqual(p.trt.sig_id, 10);
             testCase.verifyEqual(p.trt.sig_occ, 5);      % SCI-004 widened
             testCase.verifyEqual(p.trt.sig_trlxocc, 1);  % SCI-004 widened
-            testCase.verifyEqual(p.diff.b, 5);
+            testCase.verifyEqual(p.diff.b, 100);
             testCase.verifyEqual(p.diff.sd_id_sigma, 2.5);
 
             prefs = psyrat_defaults();
@@ -232,7 +240,99 @@ classdef TestFileFunctions < PsyRATTestBase
             testCase.verifyTrue(contains(err.message, 'Subject ID'));
             testCase.verifyTrue(contains(err.message, 'Measurement'));
         end
+
+        function testLoadFileMatchesLabelsIncludingLetterCase(testCase)
+            % G205. The check that a requested label exists ignored letter case,
+            % the filter after it did not, so 'Error' was accepted and all rows
+            % of 'error' were dropped without a message.
+            raw = localRetestTable();
+            file = localWriteCsv(raw);
+            call = @(varargin) psyrat_loadfile('file', file, 'groupcol', 'group', ...
+                'eventcol', 'event', 'timecol', 'visit', varargin{:});
+            cases = {
+                'whichevents', {'Error','correct'}, 'events:eventmismatch',    'Error'
+                'whichgroups', {'g1','G2'},         'groups:groupmismatch',    'G2'
+                'whichtimes',  {'t1','T2','t3'},    'times:occasionmismatch',  'T2'};
+            for k = 1:size(cases,1)
+                err = [];
+                try
+                    call(cases{k,1}, cases{k,2});
+                catch err %#ok<NASGU>
+                end
+                testCase.assertNotEmpty(err, [cases{k,1} ': the label was accepted']);
+                testCase.verifyEqual(err.identifier, cases{k,3});
+                testCase.verifySubstring(err.message, cases{k,4});
+                testCase.verifySubstring(err.message, 'letter case');
+            end
+            out = call('whichevents', {'error','correct'}, 'whichgroups', {'g1','g2'}, ...
+                'whichtimes', {'t1','t2','t3'});
+            testCase.verifyEqual(height(out), 12);
+        end
+
+        function testLoadFileRefusesALabelListWithoutItsColumn(testCase)
+            % G206. The list was ignored and every row was loaded.
+            file = localWriteCsv(localRetestTable());
+            lists = {'whichevents', {'error'}; 'whichgroups', {'g1'}; 'whichtimes', {'t1'}};
+            for k = 1:size(lists,1)
+                testCase.verifyError(@() psyrat_loadfile('file', file, lists{k,:}), ...
+                    'psyrat_loadfile:whichWithoutColumn', lists{k,1});
+            end
+        end
+
+        function testLoadFileCountsConditionsPerPersonOfEachGroup(testCase)
+            % G228. Ids may start again in every group. Person 1 of group B lacks
+            % an event that person 1 of group A has, which the count by id alone
+            % did not show.
+            raw = table({'1';'1';'2';'2';'1';'2';'2'}, (1:7)', ...
+                {'A';'A';'A';'A';'B';'B';'B'}, {'x';'y';'x';'y';'x';'x';'y'}, ...
+                'VariableNames', {'id','measurement','group','event'});
+            file = localWriteCsv(raw);
+            [shown, err] = localRefusal(file, 'groupcol', 'group', 'eventcol', 'event');
+            testCase.verifyEqual(err.identifier, 'meas:mismatchedevents');
+            testCase.verifySubstring(shown, 'group'); testCase.verifySubstring(shown, 'Number_of_Events');
+
+            % The reverse case: two complete groups seen at different visits. By id
+            % alone, person 1 has three visits and person 2, who is only in A, two.
+            raw = table({'1';'1';'2';'2';'1';'1'}, (1:6)', {'A';'A';'A';'A';'B';'B'}, ...
+                {'t1';'t2';'t1';'t2';'t2';'t3'}, 'VariableNames', {'id','measurement','group','visit'});
+            out = psyrat_loadfile('file', localWriteCsv(raw), 'groupcol', 'group', 'timecol', 'visit');
+            testCase.verifyEqual(height(out), 6);
+
+            % With an event and an occasion column the table that is printed counts
+            % the filled cells of both, and its heading says so.
+            raw = localRetestTable();
+            [shown, err] = localRefusal(localWriteCsv(raw(1:end-1,:)), 'groupcol', 'group', ...
+                'eventcol', 'event', 'timecol', 'visit');
+            testCase.verifyEqual(err.identifier, 'meas:mismatchedoccasions');
+            testCase.verifySubstring(shown, 'Event_by_Occasion_Cells');
+        end
+
+        function testLoadFileRefusesTwoColumnsThatDifferInLetterCaseOnly(testCase)
+            % G228. Both columns would be read for the one role.
+            raw = localRetestTable();
+            roles = {'id','idcol'; 'measurement','meascol'; 'group','groupcol'; ...
+                'event','eventcol'; 'visit','timecol'};
+            for k = 1:size(roles,1)
+                twice = raw; twice.(upper(roles{k,1})) = raw.(roles{k,1});
+                args = [roles(:,2)'; roles(:,1)'];
+                testCase.verifyError(@() psyrat_loadfile('file','made up', 'dataraw', twice, args{:}), ...
+                    'varargin:ambiguousheader', roles{k,1});
+            end
+        end
     end
+end
+
+function raw = localRetestTable()
+%Two participants, one in each group, with two events at three visits.
+raw = table(repelem({'s1';'s2'}, 6), (1:12)', repelem({'g1';'g2'}, 6), ...
+    repmat({'error';'correct'}, 6, 1), repmat(repelem({'t1';'t2';'t3'}, 2), 2, 1), ...
+    'VariableNames', {'id','measurement','group','event','visit'});
+end
+
+function [shown, err] = localRefusal(file, varargin) %#ok<INUSD>
+%The error of a refused load, and the table the loader prints before it.
+err = struct('identifier','no error'); %#ok<NASGU>
+shown = evalc('try; psyrat_loadfile(''file'', file, varargin{:}); catch err; end');
 end
 
 function file = localWriteCsv(tbl)

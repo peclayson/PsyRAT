@@ -308,7 +308,9 @@ if isdatetime(coldata)
     %day-first ('20-Jan-2024'), which sorts by day-of-month: 20-Jan-2024 and
     %15-Jun-2024 come back in the OPPOSITE order from the dates themselves
     %(measured). Occasion levels are built by unique(), so the default form
-    %would reorder the occasions of a test-retest design.
+    %would reorder the occasions of a test-retest design. One exception: in
+    %the hour that repeats when daylight saving time ends, labels sort by the
+    %local clock time.
     %
     %BE ACCURATE ABOUT THE STAKES. This protects LABELS, not coefficients.
     %PsyRAT treats occasion as a fully exchangeable random facet:
@@ -317,7 +319,12 @@ if isdatetime(coldata)
     %permuting occasion levels does not move a variance component. What a
     %wrong sort corrupts is which session a reader sees as "Occasion 1" in the
     %output tables and figures. Worth getting right; not a numerical bug.
-    out = cellstr(coldata(:),local_datetime_format(coldata));
+    out = local_times_to_cellstr(coldata(:),local_datetime_formats(coldata));
+
+elseif isduration(coldata)
+
+    %The column's own format first, so labels keep their spelling.
+    out = local_times_to_cellstr(coldata(:),{coldata.Format,'hh:mm:ss.SSS'});
 
 elseif ischar(coldata)
 
@@ -329,7 +336,7 @@ elseif ischar(coldata)
 
 else
 
-    %string, categorical, duration, and cell arrays holding string scalars.
+    %string, categorical, and cell arrays holding string scalars.
     try
         out = cellstr(coldata(:));
     catch ME
@@ -349,8 +356,8 @@ out = out(:);
 
 end
 
-function fmt = local_datetime_format(coldata)
-%Pick the shortest ISO 8601 form that does not merge distinct instants.
+function formats = local_datetime_formats(coldata)
+%The ISO 8601 forms to try, shortest first.
 %Date-only occasions read far better as '2024-01-20' than as
 %'2024-01-20 00:00:00', but dropping the time would collapse two sessions
 %recorded on the same day into one occasion, so the time is kept whenever any
@@ -358,9 +365,41 @@ function fmt = local_datetime_format(coldata)
 tod = timeofday(coldata(~ismissing(coldata)));
 
 if isempty(tod) || all(tod == 0)
-    fmt = 'uuuu-MM-dd';
+    formats = {'uuuu-MM-dd'};
+elseif isempty(coldata.TimeZone)
+    formats = {'uuuu-MM-dd HH:mm:ss','uuuu-MM-dd HH:mm:ss.SSS'};
 else
-    fmt = 'uuuu-MM-dd HH:mm:ss';
+    %the offset tells the two passes of a repeated clock hour apart
+    formats = {'uuuu-MM-dd HH:mm:ss','uuuu-MM-dd HH:mm:ssXXX', ...
+        'uuuu-MM-dd HH:mm:ss.SSSXXX'};
+end
+
+end
+
+function out = local_times_to_cellstr(coldata,formats)
+%Write dates or times in the first format that keeps different times apart.
+%
+%Whole seconds merge two times within one second into one level. The setup
+%screen, the loader and the engine must spell a level alike, so the choice
+%depends only on which times occur in the column.
+%
+%Times are rounded to the millisecond first. A time computed in a spreadsheet
+%carries rounding noise of about a microsecond, which must not split a session
+%in two, and MATLAB cuts fractions off when it writes a time: without the
+%rounding, 09:29:59.999999 would read 09:29:59 beside a typed 09:30:00.
+if isdatetime(coldata)
+    from = dateshift(coldata,'start','day');
+else
+    from = 0*coldata;
+end
+coldata = from + milliseconds(round(milliseconds(coldata - from)));
+ntimes = numel(unique(coldata));
+
+for ii = 1:numel(formats)
+    out = cellstr(coldata,formats{ii});
+    if numel(unique(out)) >= ntimes
+        return;
+    end
 end
 
 end

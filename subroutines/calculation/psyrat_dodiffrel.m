@@ -15,6 +15,9 @@ function dodiff = psyrat_dodiffrel(varargin)
 %Optional Inputs:
 % cvec - signed contrast vector (default [1 -1 -1 1]) corresponding to
 %  (ERP_1 - ERP_2) - (ERP_3 - ERP_4)
+% gaussian9 - true for summaries of stored static Gaussian DoD draws.
+%  The default evaluates the shared numerical kernel without fit provenance.
+%  The reporting callers select the originating family before using it.
 %
 %Output:
 % dodiff - structure with reliability and ICC summaries
@@ -83,6 +86,11 @@ if ~isscalar(ciperc) || isnan(ciperc) || ciperc <= 0 || ciperc >= 1
         'CI must be a scalar in the open interval (0,1).');
 end
 ciedge = (1-ciperc)/2;
+
+ind = find(strcmpi('gaussian9',varargin),1);
+gaussian9 = ~isempty(ind) && varargin{ind+1};
+withholdD = gaussian9 && strcmpi(est,'dep') && ...
+    ~psyrat_gaussian9_equal_counts(obs(cvec ~= 0));
 
 if ndims(bp) ~= 3 || size(bp,2) ~= 4 || size(bp,3) ~= 4
     error('varargin:bp',... %Error code and associated error
@@ -199,7 +207,7 @@ icc_gen_denom = u + er_unscaled;
 %pairwise harmonic-mean rescaling at :141-142 can push out of positive
 %semi-definiteness.
 %
-%NOTHING IS MODIFIED. The coefficient is the formula evaluated exactly.
+%The sampled admissibility record is independent of the reporting limit.
 adm = psyrat_admissibility([],'universe-score variance',u,'psyrat_dodiffrel',...
     'numerator');
 adm = psyrat_admissibility(adm,'between-trial contrast variance',bt_scaled,...
@@ -210,10 +218,14 @@ adm = psyrat_admissibility(adm,...
     'between-trial contrast variance at a single observation (ICC)',bt_unscaled,...
     'psyrat_dodiffrel','denominator');
 
-psyrat_admissibility_warn(adm);
+psyrat_admissibility_warn(adm,gaussian9);
 
 if strcmpi(est,'dep')
-    rel_draws = u ./ dep_denom;
+    if withholdD
+        rel_draws = NaN(size(u));
+    else
+        rel_draws = u ./ dep_denom;
+    end
     icc_draws = u ./ icc_dep_denom;
     est_type = 'dependability';
 else
@@ -249,15 +261,28 @@ dodiff.bt_scaled_var_pt = mean(bt_scaled);
 dodiff.bt_scaled_var_ll = qbt_scaled(1);
 dodiff.bt_scaled_var_ul = qbt_scaled(2);
 
-qer = quantile(er_unscaled,[ciedge 1-ciedge]);
-dodiff.er_contrast_var_pt = mean(er_unscaled);
-dodiff.er_contrast_var_ll = qer(1);
-dodiff.er_contrast_var_ul = qer(2);
+%These arithmetic residual variance means do not exist under the
+%Gaussian DoD posterior. A reviewed reporting interval is unavailable.
+dodiff.er_contrast_var_pt = NaN;
+dodiff.er_contrast_var_ll = NaN;
+dodiff.er_contrast_var_ul = NaN;
+dodiff.er_scaled_var_pt = NaN;
+dodiff.er_scaled_var_ll = NaN;
+dodiff.er_scaled_var_ul = NaN;
+if ~gaussian9
+    qer = quantile(er_unscaled,[ciedge 1-ciedge]);
+    dodiff.er_contrast_var_pt = mean(er_unscaled);
+    dodiff.er_contrast_var_ll = qer(1);
+    dodiff.er_contrast_var_ul = qer(2);
 
-qer_scaled = quantile(er_scaled,[ciedge 1-ciedge]);
-dodiff.er_scaled_var_pt = mean(er_scaled);
-dodiff.er_scaled_var_ll = qer_scaled(1);
-dodiff.er_scaled_var_ul = qer_scaled(2);
+    qer_scaled = quantile(er_scaled,[ciedge 1-ciedge]);
+    dodiff.er_scaled_var_pt = mean(er_scaled);
+    dodiff.er_scaled_var_ll = qer_scaled(1);
+    dodiff.er_scaled_var_ul = qer_scaled(2);
+end
+if gaussian9
+    dodiff.withheld_dependability = withholdD;
+end
 
 dodiff.rel_draws = rel_draws;
 dodiff.icc_draws = icc_draws;

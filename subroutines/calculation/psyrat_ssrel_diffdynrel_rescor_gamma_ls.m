@@ -48,9 +48,9 @@ function [gen,dep,diagnostic] = psyrat_ssrel_diffdynrel_rescor_gamma_ls(varargin
 %evaluated at each participant's expected means, making it a MEAN-MATCHED
 %DIAGNOSTIC quantity. It is NOT integrated over every realized location-facet
 %effect and must not be described as a fully facet-marginalized residual
-%covariance. That labeling requirement comes from the reference bundle and is
-%carried through every output surface; see
-%manual section 15.5 and the exported provenance header.
+%covariance. That labeling requirement comes from the reference bundle. The
+%estimand note of the dynamic viewer's export header and of psyrat_report
+%states the evaluation point (G139); no output string says "mean-matched".
 %
 %DRAW ALIGNMENT IS THE CALLER'S JOB. The copula correlation exists only for the
 %retained (thinned) stage-1 draws, so every array passed here must already be
@@ -196,6 +196,7 @@ diagRows = cell(nsub,1);
 %One warning per table rather than one per participant; see analysis 13.
 adm_ws = warning('off','psyrat:negerrvar');
 cleanupWs = onCleanup(@() warning(adm_ws));
+adm_all = [];
 
 for c = 1:nsub
 
@@ -286,7 +287,7 @@ for c = 1:nsub
     row = idtable(c,:);
     row.id2 = 1;
 
-    g = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
+    [g,adm] = psyrat_ssrel_diff('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
         'idtable',row,'CI',ciperc,'est','gen',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,...
         'wp_cov_ss',cc.cov_pi_e_obs,'wp_cov',0);
@@ -294,6 +295,7 @@ for c = 1:nsub
         'idtable',row,'CI',ciperc,'est','dep',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,...
         'wp_cov_ss',cc.cov_pi_e_obs,'wp_cov',0);
+    adm_all = [adm_all, adm]; %#ok<AGROW> either call records both error variances
 
     g.id2(:) = idtable.id2(c);
     d_.id2(:) = idtable.id2(c);
@@ -311,6 +313,9 @@ for c = 1:nsub
         'quad_unconverged_n','quad_unconverged_frac',...
         'res_cov_pt','res_cor_pt','rho_e_pt'});
 end
+
+clear cleanupWs
+psyrat_admissibility_warn(adm_all);
 
 gen = vertcat(genRows{:});
 dep = vertcat(depRows{:});

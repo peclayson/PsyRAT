@@ -1,19 +1,18 @@
 # 11. Tutorial 2: Test-retest reliability
 
-The same flanker task, run twice, two weeks apart. A score that is internally
-consistent within a session can still be unstable across sessions, and the two
-questions have different answers because they generalize over different things.
-Internal consistency asks whether a participant's average would be the same if
-you had recorded different trials on the same day. Test-retest reliability asks
-whether it would be the same if you had recorded the same participant on a
-different day. A measure intended to index a trait, or to serve as a baseline in
-a treatment study, needs the second answer, and a two-facet design is what
-supplies it.
+Can a score be consistent within one session and still change across days?
+In this simulated flanker task the same people complete the task twice.
+You will tell PsyRAT which rows belong to each session, choose the score
+you want to generalize, and read the diagnostics before interpreting a plot.
 
-This tutorial uses `test_data/manual_ern_testretest.csv`. It assumes you have
-worked through [Chapter 10](10_tutorial-single-session.md) and describes only
-what differs. The screen-by-screen reference lives in
-[Chapter 7](07_processing.md) and [Chapter 9](09_viewing-results.md).
+**Use this chapter to learn the workflow.** The archived fit in Section 11.10
+had divergent transitions. Its numbers are historical. Do not use them as
+targets, participant selection rules or minimum trial counts. Agreement between
+the GUI and a script has not been established for this tutorial.
+
+Use `test_data/manual_ern_testretest.csv`. For the common steps, see
+[Chapter 10](10_tutorial-single-session.md). [Chapter 7](07_processing.md)
+covers processing and [Chapter 9](09_viewing-results.md) explains the viewer.
 
 ## 11.1 The dataset
 
@@ -28,88 +27,35 @@ The columns are `id`, `time`, `event`, `meas`. The file is simulated, and the
 generator (`tests/helpers/psyrat_make_manual_testretest.m`) documents every
 component.
 
-## 11.2 What the true coefficients are
+## 11.2 Which observations should the score generalize to?
 
-The generating model is the fully crossed persons x trials x occasions
-decomposition, which is the design Rocha et al. (2026, Table 3) tabulates. A
-score is a grand mean plus seven independent effects: person, occasion, trial,
-person x trial, person x occasion, occasion x trial, and residual.
+Imagine repeating the measurement. Which parts of the design could change?
+A person can have a stable average and a particularly good day. Whether that
+day belongs in the score or in the error term depends on the question.
 
-**Table 11.1. The seven generating components, in microvolts.**
+| Question | Choose | What varies across repetitions |
+|---|---|---|
+| Would other trials on the same day give a similar score? | Equivalence (CE) | Trials |
+| Would the same trials on another day give a similar score? | Stability (CS) | Occasions |
+| Would the score generalize to new trials on another day? | Equivalence + Stability (CES) | Trials and occasions |
 
-| Component | Symbol | err | cor |
-|---|---|---|---|
-| Person | sigma_p | 3.2 | 2.8 |
-| Occasion | sigma_o | 0.6 | 0.6 |
-| Trial | sigma_i | 1.0 | 1.0 |
-| Person x trial | sigma_pi | 1.0 | 0.8 |
-| Person x occasion | sigma_po | 1.7 | 1.4 |
-| Occasion x trial | sigma_io | 0.5 | 0.5 |
-| Residual (p x i x o) | sigma_pio,e | 5.5 | 5.0 |
+The simulation crosses persons, trials and occasions. Its seven components
+are person, occasion, trial, the three pairwise interactions and a residual
+that includes their three-way interaction. For CE, a person's deviation on
+that day is part of the score. For CS it is a source of error. For CES only
+the person component remains in the numerator. See Rocha et al. (2026, Table 3).
 
-Three coefficients follow from those seven numbers, and they differ in which
-facet is held fixed. The worked values below square the standard deviations in
-Table 11.1 and take the error event at its 24 trials, with one occasion.
-
-**Coefficient of equivalence (CE).** Occasion is fixed, so person x occasion
-variance counts as universe-score variance rather than error. This is internal
-consistency at one session.
-
-    universe = sigma_p^2 + sigma_po^2 = 10.24 + 2.89 = 13.13
-    absolute error = (sigma_pi^2 + sigma_pio,e^2 + sigma_i^2 + sigma_io^2) / 24
-                   = (1.00 + 30.25 + 1.00 + 0.25) / 24 = 32.50 / 24 = 1.354
-    D_CE = 13.13 / (13.13 + 1.354) = .907
-
-**Coefficient of stability (CS).** Trials are fixed, so person x trial variance
-joins the universe score and occasion-related variance becomes error. This is
-test-retest reliability proper.
-
-    universe = sigma_p^2 + sigma_pi^2 / 24 = 10.24 + 0.042 = 10.282
-    absolute error = sigma_po^2 + sigma_o^2 + (sigma_pio,e^2 + sigma_io^2) / 24
-                   = 2.89 + 0.36 + 30.50 / 24 = 4.521
-    D_CS = 10.282 / (10.282 + 4.521) = .695
-
-**Coefficient of equivalence and stability (CES).** Both facets are random, so
-only person variance survives in the numerator. This is the reliability of a
-score meant to generalize across both trials and days.
-
-    universe = sigma_p^2 = 10.24
-    absolute error = sigma_o^2 + sigma_po^2
-                     + (sigma_pi^2 + sigma_i^2 + sigma_io^2 + sigma_pio,e^2) / 24
-                   = 0.36 + 2.89 + (1.00 + 1.00 + 0.25 + 30.25) / 24
-                   = 3.25 + 1.354 = 4.604
-    D_CES = 10.24 / (10.24 + 4.604) = .690
-
-**Table 11.2. True dependability and generalizability at the observed design
-(24 error trials, 40 correct trials, one occasion).**
-
-| Coefficient | err D | err G | cor D | cor G |
-|---|---|---|---|---|
-| Equivalence (CE) | .907 | .910 | .936 | .939 |
-| Stability (CS) | .695 | .712 | .727 | .752 |
-| Equivalence + Stability (CES) | .690 | .710 | .724 | .751 |
-
-Stability is far below equivalence for both events, and that ordering is the
-substantive finding. It is driven by two components: the occasion main effect
-(sigma_o = 0.6) and the person x occasion interaction (sigma_po = 1.7 for error
-trials and 1.4 for correct trials). Neither of them shrinks when you add trials,
-because they are not trial-level noise. A study that reports internal
-consistency and calls it reliability has reported the larger and less demanding
-of the two numbers.
-
-That has a hard consequence for thresholds. As the trial count grows without
-bound, the stability and CES dependability coefficients approach
-10.24 / (10.24 + 2.89 + 0.36) = .759 for error trials and
-7.84 / (7.84 + 1.96 + 0.36) = .772 for correct trials. They never reach .80 at
-any trial count. Collecting more trials cannot fix instability across days; only
-more occasions can, and that is a different design.
+**Try a design check before fitting.** Imagine doubling the number of trials
+on each of the same two days. Trial noise can average down. You still have
+only two observations of the occasion facet. Increasing the trial count
+alone cannot tell you how much scores will vary across new days.
 
 ## 11.3 What changes on the input screen
 
 Load `manual_ern_testretest.csv` through Process New Data as before. Auto-detect
 finds the occasion column this time, because the header is `time`.
 
-Checkpoint: the Specify Inputs screen should show these selections.
+Check the column assignments on Specify Inputs before you proceed.
 
 | Control | Value |
 |---|---|
@@ -125,7 +71,7 @@ Selecting a column there is the entire difference at the input stage. Leave Grou
 ID on `(none)`, since this file has no group column, and leave Select Events
 alone: both events are wanted.
 
-## 11.4 The iteration advisory, and honoring it
+## 11.4 Check the settings and read the diagnostics
 
 The next time you open the Preferences screen with an Occasion ID column
 assigned, PsyRAT checks the iteration settings and may raise a non-modal
@@ -133,56 +79,26 @@ dialog titled Recommended Iteration Increase:
 
 > Test-retest workflows usually require at least 10,000 iterations.
 > You currently selected fewer iterations, which may prevent convergence.
-> How to fix: open Preferences and increase warmup and/or sampling iterations.
+> How to fix: increase Warmup iterations and/or Sampling iterations on this screen.
 
-The dialog fires only when warmup plus sampling falls below 10,000. At the
-shipped defaults (5,000 plus 5,000) the total is exactly 10,000, so at those
-defaults you will not see it. You will see it only if you saved lower settings
-in Preferences earlier in this MATLAB session; the home screen restores the
-defaults each time it opens, and no run ever lowers them.
+The advisory concerns the sum of warmup and sampling iterations. A total
+of 10,000 does not trigger the advisory. A run can still have serious
+sampling problems even if the advisory never appears.
 
-Raise the iterations anyway. Seven variance components estimated from 30
-participants is a harder posterior than the one-facet model in Tutorial 1, and
-the default that suffices there is the floor here, not a comfortable margin.
-Click Preferences and set both iteration fields higher.
+In Preferences, check Number of Chains, Random seed, Warmup iterations
+and Sampling iterations. The example in [Appendix D](appendix-d_command-line.md)
+uses 10,000 warmup and 10,000 sampling iterations per chain. Record your
+actual settings. Click Save, then Analyze, and choose a new output path
+without spaces.
 
-| Control | Value |
-|---|---|
-| Warmup iterations: | `10000` |
-| Sampling iterations: | `10000` |
-
-Click Save. Number of Chains stays at 4 and Random seed stays at 12345. Those
-two settings plus these iteration counts are what the reference values in this
-chapter were produced at; record them, because a run at any other iteration count
-will not reproduce them exactly.
-
-This run takes noticeably longer than Tutorial 1. Twice the iterations on a
-seven-component crossed model is not a small change, and the honest advice is to
-start it and go do something else.
-
-Click Analyze, choose a whitespace-free output path, and wait.
-
-Checkpoint: the Command Window should print a warning that 909 divergent
-transitions were detected, then "Early-workflow Rhat/ESS check: passed" and
-"Final-inference readiness: unassessed (quantity-specific MCSE and uncertainty
-calibration required)", and then "Saving Processed Data...". The largest R-hat
-in the CmdStan summary should be 1.00.
-
-That divergence count is not zero, and it will not be zero for you either. A
-persons x trials x occasions model with two occasions leaves the occasion
-standard deviation almost unidentified (two occasion effects cannot pin down a
-spread), and the sampler reports divergent transitions in that region even at
-the tighter target acceptance this model already runs at. R-hat is 1.00, the
-person and residual components are recovered (Section 11.8), and the
-equivalence coefficients this tutorial reads first do not carry the occasion
-term; the stability coefficients do, and Section 11.7 shows what that costs.
-The count is reported here rather than hidden, and the same message will
-appear on your own two-session data. The tutorial proceeds because the
-equivalence results do not depend on the offending term and the stability
-results are read with that cost in view, but a run you intend to report should
-try the remedies in Section 18.3 of [Chapter 18](18_troubleshooting.md) first:
-more warmup, a higher Adapt delta (this model already runs at 0.98, so try
-0.99), and, where the design allows it, more occasions.
+Read the Command Window and preserve the diagnostic messages. Record the
+engine, any retries and the divergence counts for each event when available.
+Distinguish a count of zero from an unavailable diagnostic. Read the
+early-workflow R-hat and ESS check separately from final-inference readiness.
+A near-one R-hat cannot clear a divergence warning. If the sampler reports
+divergences or another diagnostic fails, pause interpretation. Keep the
+original results and follow [Chapter 18](18_troubleshooting.md). You can
+still learn where the viewer puts the controls without relying on the fit.
 
 Trace plots are not rendered for test-retest analyses. If you set View trace
 plots prior to saving Stan output to Yes, the Command Window prints "Viewing
@@ -191,243 +107,131 @@ That message is informational, not an error.
 
 ## 11.5 The test-retest viewer
 
-Before the setup screen appears, a notice titled Estimation diagnostics opens
-with the two check lines from the checkpoint above, the source of the
-diagnostics it read, and the divergence count. It blocks because of the
-divergences. Click OK to continue.
+Read any Estimation diagnostics notice before acknowledging it. Closing
+the notice leaves the diagnostic status unchanged.
 
-The View Results Setup screen for a two-facet run carries three controls the
-single-session viewer does not.
+Use the historical screenshot below to locate the controls. Read the
+settings and warnings on your own screen.
 
-![View Results Setup for a test-retest run. Type of Reliability Coefficient and Test-Retest Occasion Score are the two controls that define the estimand.](images/viewer_trt.png)
+![Historical Tutorial 2 viewer. Locate the coefficient and occasion controls here. Use the settings and warnings shown by your installed version.](images/viewer_trt.png)
 
-Type of Reliability Coefficient: which of the three coefficients to compute.
-The options are Equivalence, Stability, and Equivalence + Stability, and they
-correspond to CE, CS, and CES in Rocha et al. (2026, Table 3). The choice is not
-cosmetic: it changes which variance components sit in the numerator and which
-count as error, so the three answer three different scientific questions.
+1. In **Type of Reliability Coefficient**, choose **Equivalence** for
+   the first question in Section 11.2.
+2. In **G-Theory Coefficient**, choose **Dependability** for absolute
+   agreement. Generalizability describes relative standing.
+3. In **Test-Retest Occasion Score**, select **Single-occasion** to describe
+   a score used on one day. Select **Multi-occasion composite** and specify
+   the number of occasions only if you plan to average across that many
+   occasions. The coefficient and standard error of measurement (SEM) refer
+   to the chosen score. A projection adds no observations to the fit.
+4. Use **Reliability Cutoff** of .70 for the CE example. Select the trials
+   plot, trial cutoffs, overall summary and sources of variance. Click
+   **Generate Figures/Tables**.
 
-Choose Equivalence when you want internal consistency at a single session, which
-is what a one-session study reports and what makes a test-retest run comparable
-to Tutorial 1. Choose Stability when the question is whether a participant's
-score holds across days, which is what a trait interpretation requires and what a
-pre-post treatment design depends on. Choose Equivalence + Stability when the
-score has to generalize across both, which is the right choice for a measure
-proposed as an individual-difference index. Clayson, Carbine, et al. (2021)
-work through the coefficients of equivalence and stability and their
-algorithms in detail, Rocha et al. (2026, Table 3) add the coefficient of
-equivalence and stability, and that framing is the one this viewer
-implements.
+## 11.6 Read one event at a time
 
-Test-Retest Occasion Score: whether the reported coefficient describes a
-score from one occasion or a composite averaged over several. The options are
-Single-occasion (n'_o = 1) and Multi-occasion composite (n'_o = k). A box labeled
-"# Occasions in Composite (k):" sits below it and becomes relevant only for the
-second option.
+Find the panel labeled `err`. Follow the number of observations along the
+horizontal axis and read dependability on the vertical axis. Compare the
+trial-cutoff table with the overall summary. The first describes a threshold
+crossing. The second describes the score at the trial count used for the
+summary. They can answer different questions even on the same panel.
 
-The default is Single-occasion (n'_o = 1), and that is the toolbox's
-convention rather than something the design forces. PsyRAT reports, by default, the reliability
-of a score taken at ONE session while generalizing over the occasion facet,
-because that is the score most studies actually analyze: participants are
-recorded twice so that occasion variance can be estimated, and then the analysis
-uses one session's data. Choose Multi-occasion composite (n'_o = k) only when
-your analysis really does average across k occasions. The reported SEM follows
-the same n'_o as the coefficient,
-so the two always describe the same score.
+Repeat for `cor`. Check the trial counts actually available for each event.
+A crossing beyond those counts is an extrapolation. A cutoff of `-1` means
+the search did not find a crossing. Read the accompanying message and do
+not use that entry as a trial count. Check the inclusion and exclusion
+counts in your own results.
 
-G-Theory Coefficient: Dependability or Generalizability, as in Tutorial 1.
+To examine relative standing, change **G-Theory Coefficient** to
+**Generalizability** and generate the tables again. Save each selection
+separately. Record the event, coefficient, occasion score and settings with
+the output so that you can tell which question each table answers.
 
-| Control | Value |
-|---|---|
-| Reliability Cutoff: | `0.70` |
+## 11.7 Change the question while keeping the fit
 
-Everything else stays at its default: Type of Reliability Coefficient is
-Equivalence, G-Theory Coefficient is Dependability, and Test-Retest Occasion
-Score is Single-occasion (n'_o = 1). Section 11.7 changes the first of those.
+Return **G-Theory Coefficient** to **Dependability**. Keep the score at one
+occasion. Choose **Stability**, enter .50 for the cutoff and generate the
+tables. Repeat with **Equivalence + Stability**. Here .70 and .50 illustrate
+how the control works. Decide what level of reliability your study needs
+before looking at its results.
 
-Three of the output checkboxes on this screen (Plot: Subject-Level Reliability,
-Plot: Subject-Level ICC, Table: Subject-Level Reliability) apply only to runs
-that estimated subject-specific error variances. This run did not, so leaving
-them checked produces nothing and costs nothing.
+Compare CS with CES at the same trial count. Which additional source of
+variation enters the error term when you allow the trials to change too?
+Read the interval as well as the point estimate. A small shift in a curve
+near a threshold can move its first crossing by several trials. Keep the
+two-occasion prior-sensitivity warning with these results. See
+[Appendix E](appendix-e_two-occasion-dependability.md).
 
-Click Generate Figures/Tables.
+## 11.8 Inspect the components
 
-## 11.6 Reading the equivalence results
+Open **Sources of Variance**. The between-person standard deviation
+describes differences among participants. The within-person column shows
+the residual. Use **View All Standard Deviations** to locate all seven
+components by column name. Compare **Between Session** with **Person x
+Session**. The first describes a shift common to participants and the
+second describes how individual shifts differ. The component window shows
+point estimates. It cannot establish how precisely each component is known.
 
-![Dependability against the number of trials, one panel per event, for the test-retest design at the selected coefficient type.](images/fig_rel_vs_trials_trt.png)
+## 11.9 Record your analysis
 
-The dependability-versus-trials plot reads exactly as in Tutorial 1: number of
-observations on the x axis, dependability from 0 to 1 on the y axis, one panel
-per event, and the cutoff drawn as a dotted line. With no group column there is
-no legend and a single line per panel.
+Start with the score you intend to use. State the event, the number of
+observed occasions, the interval between them if known, the projected
+occasion count and the trial count used for the summary. Name CE, CS or
+CES and whether you chose D or G. Report the estimate and interval only
+when the diagnostics support interpretation. Describe exclusions, warnings
+and unresolved problems using the actual output. Keep the settings,
+software versions and saved result together. See the test-retest template in
+[Chapter 17](17_reporting.md).
 
-The trial-cutoff table is titled Results of Increasing the Number of Trials on
-Dependability, exactly as in Tutorial 1. Nothing on that window names the
-coefficient type, so if you generate the table three times at three settings you
-will end up with three windows that look alike. Save each one as you go: the
-exported file's header block records the coefficient type, the occasion estimand,
-and the seed. Overwriting the wrong one is easily done and not easily noticed.
+For a scripted example see [Appendix D](appendix-d_command-line.md).
+Continue to [Chapter 12](12_tutorial-difference-scores.md) for differences
+between conditions or [Chapter 13](13_tutorial-splits.md) for split means.
 
-| Label | Trial Cutoff | Dependability | True cutoff |
-|---|---|---|---|
-| err | 6 | .72 [.62, .82] | 6 |
-| cor | 8 | .73 [.63, .82] | 7 |
+## 11.10 Historical record of the September 2026 fit
 
-The true cutoffs come from inverting the CE dependability formula at .70:
-(.7 / .3) x 32.50 / 13.13 = 5.8 for error trials and (.7 / .3) x 26.89 / 9.80 =
-6.4 for correct trials, each rounded up. Both are far inside what participants
-supplied (24 and 40), so every participant is retained. Equivalence is easy to
-reach in these data, and that is the point of the comparison that follows.
+**Archive only.** This record explains the old figure and tables. The
+September 3 capture used MATLAB R2025b and CmdStan 2.38.0, four chains,
+10,000 warmup and 10,000 sampling iterations per chain, and seed 12345.
+The fit reported **909 divergent transitions** despite a maximum R-hat of
+**1.00**. The diagnostic warning limits interpretation of the whole fit.
+Do not compare your results against these numbers or plan a study from
+the counts below.
 
-The overall summary reports 30 participants included and 0 excluded, with
-equivalence dependability of .91 for error trials at 24 trials and .93 for
-correct trials at 40.
+![Historical Tutorial 2 plot from a fit with divergences. The dotted line marks the old display setting. The curves give no trial-count guidance.](images/fig_rel_vs_trials_trt.png)
 
-The Sources of Variance table has one fewer column than in Tutorial 1: Label,
-Between Std Dev, Within Std Dev, SEM (dependability), and ICC (dependability),
-with the occasion estimand named in a line above the table. For a two-facet
-design Between Std Dev is sigma_p and Within Std Dev is the three-way residual
-sigma_pio,e. The other five components are estimated and used, but they are not
-printed here.
+**Historical summaries from the flagged fit.** The CE summary included
+30 participants and excluded 0. The counts in the last column describe
+where the old mean curves first reached their display thresholds.
 
-| Label | Between Std Dev | Within Std Dev | SEM (dependability) | ICC (dependability) |
+| Historical D | Event | Mean trials | Overall D | Archived crossing |
 |---|---|---|---|---|
-| err | 3.47 | 5.42 | 1.20 | .30 |
-| cor | 2.61 | 5.05 | 0.83 | .25 |
+| CE at .70 | err | 24 | .91 | 6 |
+| CE at .70 | cor | 40 | .93 | 8 |
+| CS at .50 | err | 24 | .56 | 9 |
+| CS at .50 | cor | 40 | .51 | 29 |
+| CES at .50 | err | 24 | .55 | 11 |
+| CES at .50 | cor | 40 | .51 | 32 |
 
-To see the generalizability coefficients instead, set G-Theory Coefficient to
-Generalizability and click Generate Figures/Tables again. Equivalence
-generalizability comes back as .91 for error trials and .93 for correct trials.
-The two coefficients are close here because the terms dependability adds (the
-trial main effect and the occasion x trial interaction) are small in these
-data, which is exactly what Table 11.1 predicts.
+### Historical equivalence table from the flagged fit
 
-## 11.7 Stability, and a threshold that cannot be met
+D at the old crossing and its 95% interval describe a different trial count from
+the overall G column. Standard deviations and SEM are in microvolts.
 
-Set Reliability Cutoff to `0.50`, set Type of Reliability Coefficient to
-Stability, and click Generate Figures/Tables. Then do it again with
-Equivalence + Stability. The lower cutoff is deliberate, and here is why.
-Section 11.2 showed that stability and CES dependability top out at .759 for
-error trials and .772 for correct trials, so .80 is out of reach at any trial
-count. A .70 cutoff sits just under those ceilings: at the true values it takes
-27 to 29 error trials (more than the 24 supplied) and 25 or 26 correct trials.
-The estimates sit lower still, and the
-reason is the occasion component. With two occasions the occasion main effect is
-estimated from two values, its posterior is pulled toward the prior and lands
-well above the true 0.6, and both stability coefficients carry sigma_o^2 in their
-error term (Section 11.8 shows the recovered value). Leave the cutoff at .70 and
-PsyRAT finds no trial count, up to 1,000 beyond the largest one supplied, at
-which the estimate reaches .70: the Trial Cutoff column reports -1, a dialog
-titled Cutoff not calculable says the trial cutoffs could not be calculated,
-and n Included comes back as zero. Nothing is broken when that happens. It is the
-software telling you that, as estimated from two sessions, no amount of
-averaging will make these day-to-day scores that stable.
+| Event | Archived D at crossing | Overall G | Between | Within | SEM (D) | ICC (D) |
+|---|---|---|---|---|---|---|
+| err | .72 [.62, .82] | .91 | 3.47 | 5.42 | 1.20 | .30 |
+| cor | .73 [.63, .82] | .93 | 2.61 | 5.05 | 0.83 | .25 |
 
-At a .50 cutoff every cell clears the threshold well inside the observed data
-(5 trials for either coefficient and either event at the true values, and more
-than that in the estimate, for the same occasion-component reason), and the
-tables become readable.
+**Historical component estimates from the flagged fit** (standard
+deviations in microvolts). These are fitted values from the archive.
+They provide no evidence of recovery or convergence.
 
-| Coefficient | Event | Trial Cutoff | Dependability (overall, at 24 or 40 trials) | Truth (Table 11.2) |
-|---|---|---|---|---|
-| Stability | err | 9 | .56 | .695 |
-| Stability | cor | 29 | .51 | .727 |
-| Equivalence + Stability | err | 11 | .55 | .690 |
-| Equivalence + Stability | cor | 32 | .51 | .724 |
-
-The Trial Cutoff comes from the trial-cutoff table. The dependability is the
-Overall Reliability Summary value at the observed 24 error or 40 correct
-trials, not the coefficient the trial-cutoff table prints beside the cutoff.
-
-Read the three coefficients side by side. Equivalence sits near .91 and .93,
-stability near .56 and .51, and equivalence + stability near .55 and .51.
-Reporting only the first would overstate how
-reproducible these scores are across sessions by thirty-five points or more, and
-the overstatement is not a rounding matter. It is the difference between a measure
-you can use as a stable individual-difference index and one you cannot.
-
-Two occasions is also the minimum for this design, not a comfortable number. With
-two sessions the occasion main effect is estimated from a single contrast, and
-its credible interval will be correspondingly wide. Treat a stability coefficient
-from two occasions as an estimate with real uncertainty attached, and report the
-interval.
-
-## 11.8 Recovery of the seven components
-
-The Sources of Variance table shows two of the seven components. To see all
-seven, click the View All Standard Deviations button at the bottom right of that
-window. A second window opens, titled Point Estimates of All Standard Deviation
-Components, with the columns Label, Between Person, Between Session, Between
-Trial, Person x Session, Person x Trial, Session x Trial, and Within Person
-(Error).
-
-That window reports point estimates only, with no credible intervals, and its
-Save Table button exports them. Read them as posterior means: a component printed
-as 0.41 is the mean of its posterior, not a value the data pinned down to two
-decimals.
-
-**Table 11.3. Recovery of the seven generating components.** Estimates are the
-posterior means shown in Point Estimates of All Standard Deviation Components.
-
-| Component | Column | Truth (err) | Estimate (err) | Truth (cor) | Estimate (cor) |
-|---|---|---|---|---|---|
-| Person | Between Person | 3.2 | 3.47 | 2.8 | 2.61 |
-| Occasion | Between Session | 0.6 | 2.58 | 0.6 | 2.16 |
-| Trial | Between Trial | 1.0 | 1.25 | 1.0 | 1.12 |
-| Person x occasion | Person x Session | 1.7 | 1.70 | 1.4 | 1.56 |
-| Person x trial | Person x Trial | 1.0 | 1.73 | 0.8 | 0.75 |
-| Occasion x trial | Session x Trial | 0.5 | 0.28 | 0.5 | 0.22 |
-| Residual | Within Person (Error) | 5.5 | 5.42 | 5.0 | 5.05 |
-
-The column order on screen puts Person x Session before Person x Trial, which is
-not the order Table 11.1 uses. Match on the column heading, not the position.
-
-Expect the residual and the person component to land close to truth and the small
-components to land loosely. The occasion main effect is the extreme case: with
-two occasions there are two occasion effects, and estimating a standard deviation
-from two values is not something 30 participants can rescue. Its posterior will
-be pulled toward the prior. That is the correct behavior for a component the
-design barely identifies, and it is worth seeing once, because the same thing
-will happen in your own two-session data. The full posterior draws for all seven
-components are in the saved `.psyrat` file under `psyrat_data.rel.out`, if you
-want intervals rather than point estimates; see [Chapter 14](14_scripting.md).
-
-This is an illustration, not validation evidence. Thirty participants at two
-occasions cannot establish that an estimator is unbiased. PsyRAT's correctness
-claims rest on the validation suites described in
-`documentation/validation_and_testing.md`.
-
-## 11.9 Reporting this analysis
-
-The [Chapter 17](17_reporting.md) template, pre-filled for this tutorial.
-
-> Test-retest reliability was evaluated with generalizability theory as
-> implemented in PsyRAT, using a fully crossed persons x trials x occasions
-> design with Bayesian variance-component estimation in CmdStan. Models were
-> fitted with 4 chains, 10,000 warmup and 10,000 sampling iterations, and a
-> random seed of 12345 (maximum R-hat = 1.00; 909 divergent transitions).
-> Coefficients are reported for a single-occasion score (n'_o = 1),
-> generalizing over the occasion facet. For error trials at 24 trials, the
-> coefficient of equivalence (dependability) was .91, the coefficient of
-> stability was .56, and the coefficient of equivalence and stability was .55;
-> the corresponding values for correct trials at 40 trials were .93, .51, and
-> .51. The between-person standard deviation was 3.47 microvolts for error
-> trials and 2.61 microvolts for correct trials, with a person x occasion
-> standard deviation of 1.70 and 1.56, respectively. Applying a .70 threshold
-> to the coefficient of equivalence retained 30 of 30 participants. The
-> absolute standard error of measurement was 1.20 microvolts for error trials
-> and 0.83 microvolts for correct trials.
-
-Name the coefficient. "Test-retest reliability was .73" is ambiguous among
-three quantities, and the reader cannot recover which one you meant. In these
-data equivalence exceeds the other two by thirty-five points or more, so the
-ambiguity is not a small one. State whether it is equivalence, stability, or
-both, and state the n'_o the coefficient was evaluated at.
-
-## 11.10 Where to go next
-
-- The reliability of a difference between two conditions:
-  [Chapter 12](12_tutorial-difference-scores.md).
-- Data that arrive as split means: [Chapter 13](13_tutorial-splits.md).
-- Other two-facet and conditional designs:
-  [Chapter 15](15_advanced-designs.md).
+| Archived component | err | cor |
+|---|---|---|
+| Between Person | 3.47 | 2.61 |
+| Between Session | 2.58 | 2.16 |
+| Between Trial | 1.25 | 1.12 |
+| Person x Session | 1.70 | 1.56 |
+| Person x Trial | 1.73 | 0.75 |
+| Session x Trial | 0.28 | 0.22 |
+| Within Person (Error) | 5.42 | 5.05 |

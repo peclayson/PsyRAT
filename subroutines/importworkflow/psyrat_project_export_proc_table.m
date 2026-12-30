@@ -103,14 +103,22 @@ if isempty(rows)
         'No scoring results found for run_id %s', opts.run_id);
 end
 
-% Protect against hash drift.
+% Refuse scores that were made before a further file was imported. The hash
+% covers the size, time axis, and channel names of the first file and the file
+% hash of every later one. It does not cover the voltages of the first file.
 if any(~strcmp(rows.data_hash,project.canonical.single_trial.data_hash))
     error('psyrat_handoff:dataHashMismatch', ...
         'Scoring results were generated from different canonical data. Recompute scores before handoff.');
 end
 
 trials = project.canonical.trial_table(:,{'trial_uid','subject_id','event_id','occasion_id','group_id'});
-joined = outerjoin(rows,trials,'Keys','trial_uid','MergeKeys',true,'Type','left');
+[joined,ileft] = outerjoin(rows,trials,'Keys','trial_uid','MergeKeys',true,'Type','left');
+%outerjoin returns its rows sorted by the key, and trial_uid is a random
+%identifier. Restore the order of rows, which is the order in which the trials
+%were imported: the engine numbers each participant's trials by row, so the
+%order of the exported table is part of the data.
+[~,order] = sort(ileft);
+joined = joined(order,:);
 
 excluded_mask = joined.excluded_from_handoff | ~strcmp(joined.status,'ok');
 excluded_rows = joined(excluded_mask,:);
@@ -132,8 +140,18 @@ end
 if any(strlength(string(included.event_id)) > 0)
     proc_table.event = cellstr(string(included.event_id));
 end
-if any(strlength(string(included.occasion_id)) > 0)
+%An occasion column needs two different values. One value in every scored trial,
+%such as EEG.session in a study with one session, is no occasion facet: the column
+%is left out, and the message below says so. A blank counts as a value, and trials
+%whose scoring failed count too, so that a session that is not filled in or is lost
+%stops the export at the check below instead of passing for a one-session study.
+sessions = unique(string(joined.occasion_id));
+sessionnote = '';
+if numel(sessions) > 1
     proc_table.time = cellstr(string(included.occasion_id));
+elseif strlength(sessions) > 0
+    sessionnote = sprintf([' Every trial has the session value ''%s'', so the table ',...
+        'has no occasion (time) column.'], sessions);
 end
 
 if any(~isfinite(proc_table.meas)) || any(ismissing(proc_table.meas))
@@ -145,7 +163,7 @@ end
 preflight = struct('ok',true,'errors',[],'warnings',[]);
 if opts.validate_with_preflight
     preflight = psyrat_preflight_validate('datatable',proc_table, ...
-        'sserrvar',opts.sserrvar,'diffest',opts.diffest);
+        'sserrvar',opts.sserrvar,'diffest',opts.diffest,'checkGroupEventCells',false);
     if ~preflight.ok
         error(preflight.errors(1).id,'%s',preflight.errors(1).message);
     end
@@ -162,8 +180,8 @@ handoff_meta.n_excluded_trials = height(excluded_rows);
 handoff_meta.exclude_reasons = localCountReasons(excluded_rows.status_reason);
 handoff_meta.notification = sprintf([ ...
     'Handoff dataset prepared with %d included trials and %d excluded trials. ',...
-    'Excluded trials were removed from final dataset and logged.'], ...
-    handoff_meta.n_included_trials,handoff_meta.n_excluded_trials);
+    'Excluded trials were removed from final dataset and logged.%s'], ...
+    handoff_meta.n_included_trials,handoff_meta.n_excluded_trials,sessionnote);
 handoff_meta.preflight = preflight;
 
 project.ui_state.active_handoff_spec_id = opts.spec_id;

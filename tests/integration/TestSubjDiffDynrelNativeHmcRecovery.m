@@ -127,6 +127,11 @@ classdef TestSubjDiffDynrelNativeHmcRecovery < PsyRATTestBase
                 genTrue(p) = uniTrue / (uniTrue + relerr);
             end
             testCase.verifyEqual(mean(tab.gen_pt), mean(genTrue), 'AbsTol', 0.12);
+            % participant identity (G223): each coefficient, matched by id, ranks with that participant's truth
+            rhoRank = psyrat_rank_corr_by_id(tab.id, tab.gen_pt, compose('S%02d', (1:nsub)'), genTrue);
+            fprintf('[native subj diff dynrel] rank correlation of gen_pt with truth (by id) = %.3f\n', rhoRank);
+            testCase.verifyGreaterThanOrEqual(rhoRank, 0.6, sprintf( ...
+                'Per-participant gen_pt does not rank with the participant''s own true value (rho = %.3f).', rhoRank));
             testCase.verifyTrue(all(tab.gen_pt > 0 & tab.gen_pt < 1));
             testCase.verifyTrue(all(tab.dep_pt <= tab.gen_pt + 1e-9));
         end

@@ -108,10 +108,47 @@ classdef TestBootstrapValidity < PsyRATTestBase
             cfg=jsondecode(fileread(config));
             t.verifyEqual(cfg.estimation.bootstrap_reps,10);
             t.verifyEqual(cfg.estimation.bootstrap_requested_total,40);
+            t.verifyEqual(cfg.estimation.coefficient_point_estimator,'original_reml');
+            t.verifyTrue(any(contains(lines,'G/D point estimate: coefficient evaluated at original REML variance components')));
             t.verifyEqual(cfg.estimation.bootstrap_counts_scope,'all independent fits');
             t.verifyEqual([cfg.estimation.bootstrap_fits.bootstrap_ok],[9 10 10 10]);
             t.verifyEqual(cfg.estimation.bootstrap_fits(1).bootstrap_success_mask,rel.engine_meta.fits(1).bootstrap_success_mask);
             t.verifyWarning(@()psyrat_checktraceplots(rel),'PsyRAT:bootstrapTraceUnavailable');
+        end
+
+        function aFailedOriginalFitStillOpens(t)
+            % A fit whose original REML estimates fail the validity check is saved when the rerun
+            % is declined, and the viewer names it. That result has to open. G and D of the failed
+            % fit are then the means of its bootstrap draws; the other group keeps its original fit.
+            d=localData(); n=numel(d.id);
+            T=table(arrayfun(@(x)sprintf('S%02d',x),[d.id;d.id],'UniformOutput',false), ...
+                [d.meas;d.meas+.1],[repmat({'G1'},n,1);repmat({'G2'},n,1)], ...
+                'VariableNames',{'id','meas','group'});
+            c=localShadow(t,1,0); %#ok<NASGU>
+            rel=psyrat_computevarcomp('data',T,'engine',2,'bootstrap_reps',10,'chains',4, ...
+                'sampling',10,'warmup',10,'seed',1979,'verbose',1,'showgui',0);
+            fits=rel.engine_meta.fits;
+            t.assertEqual([fits(1).original.valid fits(2).original.valid],[false true]);
+            pd=struct('rel',rel,'proc',struct('interactive',false));
+            [pd,~]=psyrat_relsummary('psyrat_data',pd,'analysis','sing','depcutoff',.1, ...
+                'meascutoff',2,'depcentmeas',2,'interactive',false);
+            D=@(u,i,e) u.^2./(u.^2+(i.^2+e.^2)/8);   % eight trials per participant
+            draws=@(g) D(psyrat_draw_column(rel.out.sig_u,g), ...
+                psyrat_draw_column(rel.out.sig_trl,g),psyrat_draw_column(rel.out.sig_e,g));
+            p=fits(2).point;
+            t.assertGreaterThan(abs(D(p.sig_u,p.sig_trl,p.sig_e)-mean(draws(2))),1e-3, ...
+                'Premise: the two estimates differ.');
+            t.verifyEqual(pd.relsummary.group(1).event.dep.m,mean(draws(1)),'AbsTol',1e-12);
+            t.verifyEqual(pd.relsummary.group(2).event.dep.m,D(p.sig_u,p.sig_trl,p.sig_e),'AbsTol',1e-12);
+            lines=psyrat_provenance_lines(pd);
+            t.verifyTrue(any(contains(lines,'Original REML fit [G1] failed the validity check')));
+            t.verifyTrue(any(strcmp(lines,['G/D point estimate: coefficient evaluated at original REML ' ...
+                'variance components; mean of accepted bootstrap coefficients where the original fit failed'])));
+            % when no original fit passed, no coefficient comes from one
+            fits(2).original.valid=false; pd.rel.engine_meta.fits=fits;
+            lines=psyrat_provenance_lines(pd);
+            t.verifyEqual(reshape(lines(startsWith(lines,'G/D point estimate')),1,[]), ...
+                {'G/D point estimate: mean of accepted bootstrap coefficients (the original REML fit failed)'});
         end
 
         function crossedAndWeightedStrataReachSummaries(t)
@@ -150,6 +187,31 @@ classdef TestBootstrapValidity < PsyRATTestBase
                     tbl=psyrat_trt_reloverallt('psyrat_data',pd,'gui',0);
                     t.verifyFalse(isempty(tbl));
                 end
+                % the same routes with an original fit that failed in the first group
+                localConfigure(1,0);
+                failed=psyrat_computevarcomp('data',input,'engine',2,'bootstrap_reps',10, ...
+                    'chains',4,'sampling',10,'warmup',10,'seed',1979,'verbose',1,'showgui',0,args{:});
+                t.assertFalse(failed.engine_meta.fits(1).original.valid);
+                if weighted
+                    summary=psyrat_splits_summary(failed);
+                    pivotal='generalized_pivotal_01_96'; percentile='bootstrap_percentile';
+                    t.verifyEqual(summary.strata(1).design.absolute_sem_interval_methods, ...
+                        {percentile,percentile,percentile});
+                    t.verifyEqual(summary.strata(2).design.absolute_sem_interval_methods, ...
+                        {pivotal,pivotal,percentile});
+                else
+                    % Only the coefficient of the first group moves, to its bootstrap mean. The
+                    % same draws without the point policy give the bootstrap means of both.
+                    average=clean;
+                    average.engine_meta=rmfield(average.engine_meta,'coefficient_point_estimator');
+                    [average,table1]=localTrtCoefficients(average);
+                    [original,table2]=localTrtCoefficients(clean);
+                    [shown,table3]=localTrtCoefficients(failed);
+                    t.assertGreaterThan(abs(original(1,1)-average(1,1)),1e-4, ...
+                        'Premise: the two estimates differ.');
+                    t.verifyEqual(shown,[average(1,:);original(2,:)],'AbsTol',1e-12);
+                    t.verifyEqual(table3,[table1(1,:);table2(2,:)]);
+                end
                 clear c
             end
         end
@@ -160,6 +222,15 @@ function d=localData()
 rng(1979); id=repelem((1:10)',8); trl=repmat((1:8)',10,1);
 u=2*randn(10,1); v=randn(8,1);
 d=struct('id',id,'trl',trl,'meas',1+u(id)+v(trl)+randn(80,1));
+end
+function [values,tbl]=localTrtCoefficients(rel)
+%Point, lower and upper limit of each group's test-retest coefficient, and the table.
+pd=struct('rel',rel,'proc',struct('interactive',false));
+[pd,~]=psyrat_relsummary('psyrat_data',pd,'analysis','trt','relcutoff',.1, ...
+    'meascutoff',2,'relcentmeas',2,'gcoeff',1,'reltype',1,'interactive',false);
+values=cell2mat(arrayfun(@(g) [g.event.rel.m g.event.rel.ll g.event.rel.ul], ...
+    pd.relsummary.group(:),'UniformOutput',false));
+tbl=psyrat_trt_reloverallt('psyrat_data',pd,'gui',0);
 end
 function c=localShadow(~,w,f)
 c=psyrat_test_fitlme_injection(w,f);

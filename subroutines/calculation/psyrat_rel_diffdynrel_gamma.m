@@ -2,7 +2,8 @@ function out = psyrat_rel_diffdynrel_gamma(varargin)
 %Dynamic/conditional reliability of a two-event DIFFERENCE score for the
 %scaled-chi-square / Gamma(log link) family, as a function of the standardized
 %dimension predictor(s) (gamma analog of psyrat_rel_diffdynrel; analysis 12,
-%family = 'gamma', group-level, NON-concurrent).
+%family = 'gamma', group-level). For concurrent design 17, pass one fitted
+% latent copula correlation per draw as rho_e and two person mean SDs.
 %
 % out = psyrat_rel_diffdynrel_gamma('b',b,'b_nu',b_nu,'b_dim',b_dim,...
 %   'b_nu_dim',b_nu_dim,'sd_id',sd_id,'sd_trl',sd_trl,'cor_id',cor_id,...
@@ -35,9 +36,9 @@ function out = psyrat_rel_diffdynrel_gamma(varargin)
 %   G_Delta(z) = sigma^2_p,Delta(z) / (sigma^2_p,Delta(z) + relative error(z))
 %   D_Delta(z) = G_Delta(z) with the trial contrast variance added to the error
 %
-%exactly the Rocha Table 6 one-facet difference shape, z-conditioned. Residual
-%cross-covariance is 0 (non-concurrent), matching psyrat_gamma_crosscov and the
-%static case-7 gamma difference path.
+%For design 12, the residual cross-covariance is zero. For design 17,
+%the paired residual covariance includes the person-by-trial interaction
+%induced by the log link and the expected conditional copula covariance.
 %
 %ESTIMAND. The observation-variance term is MARGINALIZED over the person
 %population's dispersion heterogeneity (estimand #2), the same convention the rest
@@ -54,7 +55,8 @@ function out = psyrat_rel_diffdynrel_gamma(varargin)
 % b_dim    - event-crossed log-mean dimension slopes (draws x KDIM; KDIM = 2 for
 %            one dimension, 6 for two). Odd columns event 1, even columns event 2.
 % b_nu_dim - event-crossed log-nu dimension slopes (draws x KDIM), same layout.
-% sd_id    - person log-scale SDs (draws x 4): [mean_1, mean_2, lognu_1, lognu_2].
+% sd_id    - person log-scale SDs [mean_1, mean_2, lognu_1, lognu_2].
+%            Shared-shape design 17 uses only the two person mean SDs.
 % sd_trl   - per-event trial main-effect log-mean SDs (draws x 2).
 % cor_id   - person correlation matrix draws (draws x 4 x 4). Supplies the
 %            cross-event person-mean correlation cor_id(:,1,2) and the WITHIN-event
@@ -68,6 +70,8 @@ function out = psyrat_rel_diffdynrel_gamma(varargin)
 %
 %Optional Inputs
 % z2       - grid axis for dimension 2 (required if ndim = 2).
+% rho_e    - per-draw latent residual correlation for design 17. The person
+%            correlation matrix is 2 x 2 and obs counts complete pairs.
 %
 %Output (struct)
 % out.ndim, out.obs, out.ci
@@ -75,6 +79,7 @@ function out = psyrat_rel_diffdynrel_gamma(varargin)
 % out.G, out.D        - difference-score surfaces (ll/pt/ul); ndim=1 -> 1 x nz1;
 %                       ndim=2 -> nz1 x nz2 (rows index z1, columns index z2).
 % out.ICCg, out.ICCd  - relative/absolute single-observation difference ICC.
+% out.residual_covariance - pooled residual covariance surface for design 17.
 % out.sige_pt         - posterior-mean residual CONTRAST SD sqrt(sigma^2_pi,e,Delta)
 %                       at each grid point (for reporting the residual surface).
 %
@@ -117,6 +122,7 @@ ndim     = psyrat_req(varargin,'ndim','Please input ndim (1 or 2).');
 z1       = psyrat_req(varargin,'z1','Please input z1.');
 obs      = psyrat_req(varargin,'obs','Please input obs (n'').');
 ciperc   = psyrat_req(varargin,'CI','Please input CI.');
+rho = psyrat_opt(varargin,'rho_e',[]); % Design 17 common latent correlation
 z2       = psyrat_opt(varargin,'z2',[]);
 
 if ~any(ndim == [1 2])
@@ -154,7 +160,31 @@ if size(b_nu_dim,2) ~= expectedk
         'WARNING: b_nu_dim has %d columns but ndim=%d expects %d.\n',...
         size(b_nu_dim,2),ndim,expectedk);
 end
-if size(sd_id,2) ~= 4
+if ~isempty(rho) && (size(sd_id,2)~=2 || obs(1)~=obs(2) || any(obs~=fix(obs)))
+    error('psyrat:gamma17Projection','Shared-shape Gamma 17 requires two person mean SDs and equal paired trial counts.');
+end
+if ~isempty(rho)
+    obs=double(obs);
+    if any(obs>=flintmax); error('psyrat:gamma17Projection','Trial count exceeds integer precision.'); end
+    n=size(b,1);
+    if n<1 || ~isequal(size(b),[n 2],size(b_nu),size(sd_id),size(sd_trl)) || ...
+            ~isequal(size(b_dim),[n expectedk],size(b_nu_dim)) || ...
+            ~isequal(size(rho),[n 1],size(cor_i)) || ~isequal(size(cor_id),[n 2 2])
+        error('psyrat:gamma17Draws','Incomplete or misaligned Gamma 17 draw blocks.');
+    end
+    for item={b,b_nu,b_dim,b_nu_dim,sd_id,sd_trl,rho,cor_id,cor_i,z1,z2}
+        x=item{1};
+        if ~isnumeric(x) || ~isreal(x) || any(~isfinite(x(:)))
+            error('psyrat:gamma17Draws','Gamma 17 requires finite real draws and moderator values.');
+        end
+    end
+    if any(sd_id(:)<0) || any(sd_trl(:)<0) || any(abs(rho)>.95) || ...
+            any(abs(cor_i)>1) || any(abs(cor_id(:))>1) || ...
+            any(cor_id(:,1,1)~=1 | cor_id(:,2,2)~=1 | cor_id(:,1,2)~=cor_id(:,2,1))
+        error('psyrat:gamma17Draws','Invalid Gamma 17 SD or correlation.');
+    end
+end
+if isempty(rho) && size(sd_id,2) ~= 4
     error('varargin:sdid',...
         ['WARNING: sd_id must have 4 columns '...
         '[mean_1, mean_2, lognu_1, lognu_2]; got %d.\n'],size(sd_id,2));
@@ -170,15 +200,20 @@ bnud2 = b_nu_dim(:,2:2:end);
 %per-event person mean SDs, trial SDs, and person log-nu SDs (all log scale, all
 %z-independent).
 sp_a = sd_id(:,1); sp_b = sd_id(:,2);
-sv_a = sd_id(:,3); sv_b = sd_id(:,4);
+
 si_a = sd_trl(:,1); si_b = sd_trl(:,2);
 
 %WITHIN-event person mean<->log-nu covariances carry estimand #2 per event; the
 %CROSS-event person-mean correlation drives the difference numerator. Both are
 %log-scale, hence z-independent, so form them once. (Cross-event log-nu
 %correlations do not enter a cell's own residual - see psyrat_gamma_varcomps.)
-cov_pv_a = cor_id(:,1,3) .* sp_a .* sv_a;
-cov_pv_b = cor_id(:,2,4) .* sp_b .* sv_b;
+if isempty(rho)
+    sv_a = sd_id(:,3); sv_b = sd_id(:,4);
+    cov_pv_a = cor_id(:,1,3).*sp_a.*sv_a;
+    cov_pv_b = cor_id(:,2,4).*sp_b.*sv_b;
+else
+    sv_a = 0; sv_b = 0; cov_pv_a = 0; cov_pv_b = 0;
+end
 cor_p    = cor_id(:,1,2);
 cor_i    = cor_i(:);
 
@@ -189,6 +224,7 @@ gridops = psyrat_dynrel_grid();  %shared grid-shaping helpers (empty/squeeze)
 G = gridops.empty(nz1,nz2);  D = gridops.empty(nz1,nz2);
 ICCg = gridops.empty(nz1,nz2);  ICCd = gridops.empty(nz1,nz2);
 sige_pt = nan(nz1,nz2);
+pooled = gridops.empty(nz1,nz2);
 
 ndraws = size(b,1);
 id_varcov  = zeros(ndraws,2,2);
@@ -200,6 +236,7 @@ trl_varcov = zeros(ndraws,2,2);
 %counts at every point, so without this a single surface would emit hundreds of
 %identical blocks.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning=onCleanup(@()warning(adm_ws));
 adm_all = [];
 
 for a = 1:nz1
@@ -238,13 +275,45 @@ for a = 1:nz1
         %the identical encoding used by psyrat_gamma_extract_diff.
         er_var_z = [0.5*log(vc_a.sigma_pi_e2(:)), 0.5*log(vc_b.sigma_pi_e2(:))];
 
-        %residual cross-covariance is 0 (non-concurrent), matching
-        %psyrat_gamma_crosscov's cov_e_obs and the static case-7 gamma path.
+        %Only paired trials contribute residual covariance to the contrast.
+        wp = 0;
+        if ~isempty(rho)
+            wp = psyrat_gamma17_rescov([alpha_a alpha_b],[nu_a nu_b], ...
+                sd_id,sd_trl,cor_p,cor_i,rho);
+            blocks=[vc_a.sigma_p2 vc_b.sigma_p2 cc.cov_p_obs; ...
+                    vc_a.sigma_i2 vc_b.sigma_i2 cc.cov_i_obs; ...
+                    vc_a.sigma_pi_e2 vc_b.sigma_pi_e2 wp];
+            contrast=blocks(:,1)+blocks(:,2)-2*blocks(:,3);
+            %The variance of an effect with an SD below about 1e-8 rounds to
+            %zero, its covariance does not. Allow each variance the rounding
+            %error of the mean square that it is computed from.
+            slack=@(v)repmat(64*eps(v.mu_bar.^2+v.total_var),3,1);
+            %The ICC path adds each trial variance before subtracting its
+            %covariance. Bound every intermediate, including SD round trips.
+            bound=sum(reshape(blocks(:,1)+blocks(:,2)+2*abs(blocks(:,3)),n,3),2);
+            if ~isreal(blocks) || any(~isfinite(blocks(:))) || ...
+                    any(blocks(:,1)<0 | blocks(:,2)<0) || any(contrast<0) || ...
+                    any(~isfinite(contrast)) || any(~isfinite(bound) | bound>realmax*(1-1e-12)) || ...
+                    any(contrast(2*n+1:end)<=0) || ...
+                    any(abs(blocks(:,3))>sqrt(blocks(:,1)+slack(vc_a)).*sqrt(blocks(:,2)+slack(vc_b))*(1+1e-12))
+                error('psyrat:gamma17Draws','An observed component matrix is invalid.');
+            end
+            limits = quantile(wp,[(1-ciperc)/2 (1+ciperc)/2]);
+            % Half-t log SD priors do not give an integrable pooled covariance.
+            pooled.pt(a,c) = NaN;
+            pooled.ll(a,c) = limits(1); pooled.ul(a,c) = limits(2);
+        end
         g = psyrat_diffrel('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
-            'obs',obs,'CI',ciperc,'est','gen','wp_cov',0);
+            'obs',obs,'CI',ciperc,'est','gen','wp_cov',wp);
         d = psyrat_diffrel('bp',id_varcov,'bt',trl_varcov,'er_var',er_var_z,...
-            'obs',obs,'CI',ciperc,'est','dep','wp_cov',0);
+            'obs',obs,'CI',ciperc,'est','dep','wp_cov',wp);
 
+        if ~isempty(rho)
+            v=[g.ll g.pt g.ul d.ll d.pt d.ul g.icc_pt d.icc_pt];
+            if any(~isfinite(v) | v<0 | v>1)
+                error('psyrat:gamma17Draws','An invalid paired coefficient cannot be reported.');
+            end
+        end
         G.ll(a,c) = g.ll; G.pt(a,c) = g.pt; G.ul(a,c) = g.ul;
         D.ll(a,c) = d.ll; D.pt(a,c) = d.pt; D.ul(a,c) = d.ul;
         ICCg.ll(a,c) = g.icc_ll; ICCg.pt(a,c) = g.icc_pt; ICCg.ul(a,c) = g.icc_ul;
@@ -254,15 +323,20 @@ for a = 1:nz1
             adm_all = [adm_all, g.admissibility, d.admissibility]; %#ok<AGROW>
         end
 
-        %residual CONTRAST SD at this z (non-concurrent, so the cross term is 0)
-        sige_pt(a,c) = mean(sqrt(vc_a.sigma_pi_e2 + vc_b.sigma_pi_e2));
+        %Residual contrast SD at this moderator value.
+        if isempty(rho)
+            sige_pt(a,c) = mean(sqrt(vc_a.sigma_pi_e2 + vc_b.sigma_pi_e2));
+        else
+            sige_pt(a,c) = NaN; % No finite posterior mean for the raw contrast SD.
+        end
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 out = struct();
+if ~isempty(rho); out.residual_covariance = gridops.squeeze(pooled,ndim); end
 out.ndim = ndim; out.obs = obs; out.ci = ciperc;
 out.z1 = z1;
 if ndim == 2; out.z2 = z2; end

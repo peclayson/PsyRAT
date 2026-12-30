@@ -122,13 +122,7 @@ classdef TestGammaDynrelTrtLsRecovery < PsyRATTestBase
 
             % Convergence first: a coefficient recovered from a non-converged fit
             % says nothing.
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf(['\n[dynrel_trt LS recovery] max R-hat %.4f over %d params ' ...
-                '(converged = %d)\n'], maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Fit did not converge (max R-hat %.4f); recovery is not ' ...
-                'interpretable, so the run is skipped rather than failed.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'dynrel_trt LS');
 
             % ---- Recovered draws (single stratum). These are the LOCATION-SCALE
             % slots; reading pop_lognu/b_nu here would error, which is the point of
@@ -250,12 +244,8 @@ classdef TestGammaDynrelTrtLsRecovery < PsyRATTestBase
             relNu = localRunDynrelTrtGammaLogNu(testCase, dataTbl, ...
                 'recov_gamma_dynrel_trt_ls_pairB');
 
-            relLs = psyrat_checkconv(relLs);
-            relNu = psyrat_checkconv(relNu);
-            testCase.assumeEqual(relLs.out.conv.converged, 1, ...
-                'Location-scale fit did not converge; paired check skipped.');
-            testCase.assumeEqual(relNu.out.conv.converged, 1, ...
-                'Log-nu fit did not converge; paired check skipped.');
+            relLs = psyrat_assume_converged(testCase, relLs, 'dynrel_trt LS paired (ls)');
+            relNu = psyrat_assume_converged(testCase, relNu, 'dynrel_trt LS paired (lognu)');
 
             groLs = cell2mat(relLs.out.gro_sds{1});   % [s_p, s_sd]
             groNu = cell2mat(relNu.out.gro_sds{1});   % [s_p, s_v]

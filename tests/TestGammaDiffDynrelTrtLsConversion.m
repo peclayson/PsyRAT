@@ -1,7 +1,7 @@
 classdef TestGammaDiffDynrelTrtLsConversion < PsyRATTestBase
     %TESTGAMMADIFFDYNRELTRTLSCONVERSION The TWO-FACET half of the modular
     % cut-copula workflow's observed-scale conversion: the cross-covariance
-    % wrapper (psyrat_gamma_crosscov_trt_rescor) and the typical-person surface
+    % wrapper (psyrat_gamma_crosscov_trt_rescor) and the group surface
     % (psyrat_rel_diffdynrel_trt_gamma_ls) that analysis 20 reports.
     %
     % WHY THE FIXTURES MATTER MORE HERE THAN ANYWHERE ELSE IN THE TOOLBOX. The
@@ -244,8 +244,15 @@ classdef TestGammaDiffDynrelTrtLsConversion < PsyRATTestBase
             [args1, args2] = localMatchedOneAndTwoFacetArgs();
             rho = 0.35 * ones(localNDraws(), 1);
 
-            one = psyrat_rel_diffdynrel_gamma_ls(args1{:}, 'rho', rho);
-            two = psyrat_rel_diffdynrel_trt_gamma_ls(args2{:}, 'rho', rho);
+            %Run on the mean-matched diagnostic route (G150): the statement
+            %here is about which effects each residual slot holds, it is true
+            %for any copula covariance, and localContrastPieces rebuilds the
+            %one-point covariance. The default population-average route is
+            %pinned in TestGammaCopulaRescovPopavg.
+            one = psyrat_rel_diffdynrel_gamma_ls(args1{:}, 'rho', rho, ...
+                'rescov', 'meanmatched');
+            two = psyrat_rel_diffdynrel_trt_gamma_ls(args2{:}, 'rho', rho, ...
+                'rescov', 'meanmatched');
 
             testCase.verifyLessThan(two.sige_pt, one.sige_pt, ...
                 'Breaking person x trial out must SHRINK the residual contrast.');

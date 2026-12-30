@@ -65,6 +65,7 @@ model {
   occxid_raw ~ normal(0,1);
   trlxocc_raw ~ normal(0,1);
   posxid_raw ~ normal(0,1);
+  pop_int ~ normal(mean(meas),100);
   sig_id ~ cauchy(0,10);
   sig_occ ~ cauchy(0,5);
   sig_trl ~ cauchy(0,10);

@@ -6,9 +6,11 @@ classdef TestExternalBenchmark < PsyRATTestBase
     %
     % Unlike PsyRATAccuracyOracle (which re-implements the formulas and so
     % tests internal consistency), these tests compare against numbers from a
-    % separate analysis, so they validate correctness of the dependability,
-    % difference-score, and difference-of-differences math plus the trial
-    % cutoff logic.
+    % separate analysis, so they validate the difference-score and
+    % difference-of-differences math plus the trial cutoff logic. They do not
+    % tell dependability from generalizability: the 24 difference cells also pass
+    % with the trial variance left out, and in the single conditions the fixture
+    % adds that variance itself (PsyRATHeindorfFixture.singleConditionCount).
     %
     % Tolerances are empirically grounded:
     %   - Single conditions reproduce the published counts to within 1 trial

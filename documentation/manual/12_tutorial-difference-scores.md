@@ -29,8 +29,9 @@ one-facet coefficient, with each constituent's residual divided by its own trial
 count and the residual covariance divided by the harmonic mean of the two counts.
 
 The simulator built these data with a person-effect correlation of r = .75
-between every pair of events, which is a realistic value for correct-trial and
-error-trial ERN person effects. Take GroupA, `inc_err` minus `inc_cor`. The
+between every pair of events, which is an assumed high value. The components
+in Rocha et al. (2026) give .36, and with .36 the coefficient of .378 computed below would
+be about .60. Take GroupA, `inc_err` minus `inc_cor`. The
 person SDs are 2.0 and 1.7, so
 
     numerator = 2.0^2 + 1.7^2 - 2 x .75 x 2.0 x 1.7
@@ -127,8 +128,8 @@ Checkpoint: the Command Window should print "Early-workflow Rhat/ESS check:
 passed" and "Final-inference readiness: unassessed (quantity-specific MCSE and
 uncertainty calibration required)", then "Saving Processed Data...", with no
 divergent-transition warning before them. The largest R-hat in the CmdStan
-summary should be 1.00 (an exported table header records the divergence count,
-here 0).
+summary should be 1.00 (an exported table header records it and the divergence
+count, here 0).
 
 ## 12.3 The viewer
 
@@ -172,12 +173,12 @@ described at the end of this section.
 
 | Label | Trial Cutoff | Dependability |
 |---|---|---|
-| GroupA - inc_err | 22 | .70 [.55, .82] |
-| GroupA - inc_cor | 19 | .71 [.59, .81] |
-| GroupA - diff score | 114 | .70 [.39, .87] |
-| GroupB - inc_err | 32 | .71 [.53, .83] |
+| GroupA - inc_err | 23 | .71 [.56, .82] |
+| GroupA - inc_cor | 19 | .71 [.58, .81] |
+| GroupA - diff score | 113 | .70 [.39, .87] |
+| GroupB - inc_err | 32 | .70 [.53, .83] |
 | GroupB - inc_cor | 21 | .71 [.58, .82] |
-| GroupB - diff score | 97 | .70 [.40, .87] |
+| GroupB - diff score | 97 | .70 [.41, .87] |
 
 On screen, the Dependability cell of each `diff score` row also ends with
 "(projection beyond observed data)", which this table omits, because both
@@ -188,8 +189,9 @@ conditions at once, and not the pair of per-event cutoffs above it. That is a
 deliberate choice: a reader of this row wants to know how many trials the
 difference score needs, and two separately derived counts (each chosen so its own
 event clears the threshold) do not answer that question. Holding the two counts
-equal also rules out a negative error variance, which unequal counts can
-produce once the residual covariance is divided by their harmonic mean.
+equal also rules out a negative error variance, which unequal counts can produce
+because the covariance of the two events' trial effects is divided by the
+harmonic mean of the counts.
 
 From the truth values, GroupA's difference needs a common count of 75 trials in
 each condition to reach .70, and GroupB's needs 92. Solve
@@ -227,19 +229,25 @@ generating truth, which the toolbox does not print.
 | GroupA - inc_cor | .80 | 31.3 | .781 |
 | GroupA - diff score | .40 | --- | .475 |
 | GroupB - inc_err | .72 | 34.4 | .727 |
-| GroupB - inc_cor | .78 | 30.0 | .783 |
+| GroupB - inc_cor | .77 | 30.0 | .783 |
 | GroupB - diff score | .46 | --- | .447 |
 
 This is the table to read. The `diff score` row is the difference-score
-dependability evaluated at the mean trial counts the retained participants
-actually contributed in each condition, which is the score a study would carry
-forward. On screen that row prints n Included (the group-level count of
+dependability evaluated at the mean trial counts that the retained participants
+contributed in each condition. The variance components come from everyone in the fit. On screen that row prints n Included (the group-level count of
 participants retained in both events, the same number as the per-event rows
 above it) and n Excluded (the rest of the group's roster). Its five
 trial-count columns show dashes, because a difference score has no single
 trial count of its own. Put the three rows for a group side by side and the cost of the
 subtraction is visible in one line: two constituents between .72 and .80
 produce a difference below .47.
+
+With unequal trial counts, the trial-effect term in difference-score
+dependability can be negative. Dependability can then exceed generalizability
+or fall outside 0 to 1, and its posterior mean is not formally defined, although
+the average of the retained draws can look stable. Do not interpret a
+dependability value that exceeds generalizability or lies outside 0 to 1. Equal
+trial counts for the two events avoid the problem.
 
 The True D column is computed at the trial counts the TRUE .70 cutoffs retain:
 means of 26.724 and 32.000 in GroupA and 31.462 and 32.538 in GroupB, computed
@@ -261,7 +269,10 @@ To see the relative-error coefficient instead, set Difference-Score Coefficient
 to Generalizability and click Generate Figures/Tables again. Generalizability
 comes back as .41 for GroupA and .47 for GroupB. The two coefficients differ by
 the two trial-main-effect terms (sigma_i^2 / n, one per condition) that the
-absolute coefficient adds; with a trial main effect of 1.0 against
+absolute coefficient adds, less twice the covariance of the two trial effects
+divided by the harmonic mean of the two trial counts. The generator draws the
+two trial effects independently, so that covariance is 0 in the truth, though
+its estimate need not be. With a trial main effect of 1.0 against
 trial noise five or more times larger, the gap is real but small (truth: .483
 against .475 for GroupA). One caveat when reading the printed pair: switching
 the coefficient re-derives the trial cutoffs. In GroupB the generalizability
@@ -275,35 +286,34 @@ difference is the formula alone.
 The Sources of Variance window carries a second button for a difference-score
 run: View All Standard Deviations. Click it and a window titled All Standard
 Deviation Components opens, with the columns Label, Between-Person Std Dev, BP
-Covariance Std Dev, Between-Trial Std Dev, BT Covariance Std Dev, Error Std Dev,
-Error Covariance Std Dev, and ICC (n'=1).
+Covariance, Between-Trial Std Dev, BT Covariance, Error Std Dev,
+Error Covariance, and ICC (n'=1; dependability). The last heading names the
+coefficient you selected.
 
 The covariance columns are populated on the `diff score` rows and dashed out on
-the per-event rows; the standard-deviation columns are the reverse. The two
-between-person and between-trial covariance columns are reported on the
-standard-deviation scale, as the square root of the covariance, so they can be
-read against the standard deviations beside them. The Error Covariance Std Dev
-column, despite its name, prints the residual covariance itself, as a bare
-number with no interval.
+the per-event rows; the standard-deviation columns are the reverse. The
+covariances are in squared units of the scores, so compare them with the squares of
+the standard deviations beside them. A covariance can be negative. The Error
+Covariance column is a bare number with no interval.
 
 | Quantity | Truth | Estimate |
 |---|---|---|
-| GroupA BP Covariance Std Dev | 1.60 | 1.66 |
-| GroupB BP Covariance Std Dev | 1.67 | 1.68 |
-| GroupA Error Covariance Std Dev | 0.00 | 0.00 |
+| GroupA BP Covariance | 2.55 | 2.74 |
+| GroupB BP Covariance | 2.81 | 2.82 |
+| GroupA Error Covariance | 0.00 | 0.00 |
 | GroupA diff score ICC (n'=1) | .030 | .02 |
 | GroupB diff score ICC (n'=1) | .025 | .03 |
 
-The truth values for the covariance columns are the square roots of the
-generating covariances: sqrt(.75 x 2.0 x 1.7) = sqrt(2.55) = 1.60 for GroupA and
-sqrt(.75 x 2.2 x 1.7) = sqrt(2.805) = 1.67 for GroupB. The error covariance is
-exactly zero because it was not estimated.
+The truth values are the generating covariances: .75 x 2.0 x 1.7 = 2.55 for GroupA
+and .75 x 2.2 x 1.7 = 2.805 for GroupB. The error covariance is
+exactly zero because the two conditions were not measured together: PsyRAT sets
+it to zero and does not estimate it.
 
-The ICC column is labeled ICC (n'=1), and on the `diff score` rows it is a
+The ICC column is labeled ICC (n'=1; dependability), and on the `diff score` rows it is a
 DERIVED single-replication quantity: the same variance ratio as the coefficient,
 evaluated at one trial in each condition. Rocha et al. (2026, Table 6) tabulate
 no ICC for difference scores, so this is the toolbox's own convention rather than
-a formula from that table; the column heading, ICC (n'=1), marks it only as a
+a formula from that table; the column heading marks it only as a
 single-trial quantity. The truth values above
 were computed the same way: 1.79 / (1.79 + 31.25 + 26.00) = .030 for GroupA.
 Report it as a single-trial quantity if you report it at all.
@@ -353,9 +363,9 @@ The [Chapter 17](17_reporting.md) template, pre-filled.
 > mean trial counts of 28.6 error and 31.3 correct trials (GroupA) and 34.4 and
 > 30.0 (GroupB). The
 > constituent scores were considerably more dependable (.75 and .80 in GroupA;
-> .72 and .78 in GroupB), reflecting the between-person covariance between
-> conditions (covariance standard deviation 1.66 and 1.68 microvolts), which
-> the subtraction removes. A decision study indicated that 114 (GroupA) and 97
+> .72 and .77 in GroupB), reflecting the between-person covariance between
+> conditions (covariances of 2.74 and 2.82 squared microvolts), which
+> the subtraction removes. A decision study indicated that 113 (GroupA) and 97
 > (GroupB) trials per condition would be required for the difference score to reach a
 > dependability of .70; both counts extrapolate beyond the observed trial
 > counts and should be read as such.

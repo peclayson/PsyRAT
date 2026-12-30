@@ -2,9 +2,11 @@ classdef TestDiagnosticContract < PsyRATTestBase
     methods (Test)
         function independentSourceProofControls(t)
             root=fullfile(t.projectRoot(),'tests','fixtures','constant_source');
+            counts=struct('expression_cases',16,'zero_scope_cases',8,'alias_scope_cases',7,'parent_order_cases',5,'string_legal_cases',3);
             for group={'expression_cases','zero_scope_cases','alias_scope_cases','parent_order_cases','string_legal_cases'}
                 folder=fullfile(root,group{1});
                 manifest=jsondecode(fileread(fullfile(folder,'manifest.json')));
+                t.assertNumElements(manifest.fixtures,counts.(group{1}),group{1});
                 for k=1:numel(manifest.fixtures)
                     f=manifest.fixtures(k); if iscell(f); f=f{1}; end
                     src=fileread(fullfile(folder,f.file));
@@ -168,6 +170,7 @@ classdef TestDiagnosticContract < PsyRATTestBase
         function independentAliasFixtures(t)
             folder=fullfile(t.projectRoot(),'tests','fixtures','constant_aliases');
             manifest=jsondecode(fileread(fullfile(folder,'manifest.json')));
+            t.assertNumElements(manifest.fixtures,7,'constant_aliases');
             for k=1:numel(manifest.fixtures)
                 f=manifest.fixtures(k); if iscell(f); f=f{1}; end; data=struct();
                 if isfield(f,'data')&&isstruct(f.data); data=f.data; end

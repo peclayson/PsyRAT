@@ -278,6 +278,16 @@ classdef TestModularCutCopulaReliability < PsyRATTestBase
             testCase.verifyEqual(s.strata(1).copula_flags.n_draws, 6);
             testCase.verifyEqual(s.strata(1).copula_flags.n_invalid, 0);
 
+            %The population-average quadrature's count travels with the
+            %stratum too, so that a viewer reading a cached summary can still
+            %see it. This fixture settles, so the count is zero; it must be
+            %present and zero rather than absent, which would read the same
+            %way as "nothing to report" by accident.
+            testCase.verifyNotEmpty(s.strata(1).rescov_diag, ...
+                'the stratum must carry the quadrature count');
+            testCase.verifyEqual(s.strata(1).rescov_diag.n, 0);
+            testCase.verifyEqual(s.strata(1).rescov_diag.frac, 0);
+
             vc = s.strata(1).varcomp;
             row = strcmp(vc.symbol,'rho_e,12(copula)');
             testCase.verifyEqual(sum(row), 1, ...

@@ -333,13 +333,16 @@ classdef StanFit < handle
             command = 'print';
          end
          
+         program = [self.model.stan_home filesep 'bin' filesep command];
+         precision = ['--sig_figs=' num2str(p.Results.sig_figs)];
          if ischar(file)
-            command = [self.model.stan_home filesep 'bin' filesep command ' --sig_figs='...
-               num2str(p.Results.sig_figs) ' ' file];
+            command = [program ' ' precision ' ' file];
+            files = {file};
          elseif iscell(file)
-            command = [self.model.stan_home filesep 'bin' filesep command ' --sig_figs='...
-               num2str(p.Results.sig_figs) ' ' sprintf('%s ',file{:})];
+            command = [program ' ' precision ' ' sprintf('%s ',file{:})];
+            files = reshape(file,1,[]);
          end
+         command = mstan.cmdstan_child_command(command,[{program,precision} files]);
          p = processManager('command',command,...
                             'workingDir',self.model.working_dir,...
                             'wrap',100,...
@@ -368,19 +371,105 @@ classdef StanFit < handle
       function summary(self)
       end
       
-      function block(self)
-         % FIXME: is_running can return false before self.loaded
-         if ~isempty(self.processes)%is_running(self) % stan called
-            % FIXME, what if callback fails??
-            % PsyRAT local patch (base-MATLAB compatibility, B39) - see the
-            % full note at the sibling site in the chain-load callback above.
-            % This is the site on the main execution stack, and therefore the
-            % one that actually killed a base-MATLAB run.
-            while sum(self.loaded,'omitnan') ~= numel(self.loaded)
-               % pause() in some Matlab versions leaks memory
-               java.lang.Thread.sleep(0.05*1000);
+      function block(self,grace)
+         % Wait until the draws of every chain are loaded.
+         %
+         % PsyRAT local patch (G211, patch level 10). Upstream looked at
+         % self.loaded only. A chain that crashed is never loaded, so the wait
+         % had no end, and the draws that a chain had saved before it was ended
+         % by hand (exit code 143) were pooled with those of complete chains.
+         % Now any exit code other than 0 stops the other chains and raises an
+         % error. So does a chain that has ended but is not loaded GRACE seconds
+         % (default 300) after the last change, for instance because its draw
+         % file cannot be read. A chain that is still running is waited for
+         % without a limit.
+         if nargin < 2
+            grace = 300;
+         end
+         n = numel(self.processes);
+         before = [];
+         since = tic;
+         pass = 0;
+         while n > 0
+            % The callback that loads a draw file can run between any two of
+            % these statements, and it can take long. The clock is therefore
+            % read first, and an exit code after the flag of its chain.
+            waited = toc(since);
+            done = ~isnan(self.loaded(:)');
+            % sum with 'omitnan', not nansum: base-MATLAB compatibility (B39),
+            % see the note in the chain-load callback above.
+            alldone = sum(self.loaded,'omitnan') == numel(self.loaded);
+
+            % Asking a running process takes some milliseconds, so ask once a
+            % second, and once more when every chain is loaded.
+            if alldone || mod(pass,20) == 0
+               code = nan(1,n);           % NaN: running, or state not readable
+               for i = 1:n
+                  try
+                     code(i) = self.processes(i).exitValue;
+                  catch
+                  end
+               end
+               failed = find(~isnan(code) & code ~= 0,1);
+               unread = find(~isnan(code) & ~done,1);
+               state = [done ~isnan(code)];
+               if ~isempty(failed)
+                  self.stop_and_throw(failed,...
+                     sprintf('ended with exit code %d',code(failed)));
+               elseif alldone
+                  return;
+               elseif ~isequal(state,before)
+                  before = state;
+                  since = tic;
+               elseif waited > grace && ~isempty(unread)
+                  self.stop_and_throw(unread,sprintf(...
+                     ['ended without an error, but its draws were not loaded ' ...
+                     'within %g s (a MATLAB warning above may say why)'],grace));
+               end
+            end
+            pass = pass + 1;
+
+            % pause() in some Matlab versions leaks memory
+            java.lang.Thread.sleep(0.05*1000);
+         end
+      end
+
+      function stop_and_throw(self,i,what)
+         % PsyRAT local patch (G211): end the fit because of chain i.
+         switch self.processes(i).exitValue
+            case 137   % 128 + SIGKILL
+               what = [what ' (it was ended from outside, by a person or by an ' ...
+                  'operating system that is out of memory)'];
+            case 143   % 128 + SIGTERM
+               what = [what ' (it was ended from outside, by a person or by a ' ...
+                  'job scheduler)'];
+         end
+         % The chains stopped here report an exit too. Without a file name their
+         % callbacks do not read the partial draws.
+         self.output_file(:) = {''};
+         for k = 1:numel(self.processes)
+            if self.processes(k).running
+               self.processes(k).stop();   % this closes the output of the chain
             end
          end
+         % A timer reads the output of a chain once a second, later on a busy
+         % computer, and deletes itself after the last lines. Wait for that, at
+         % most ten seconds, so that CmdStan's own message comes first.
+         for k = 1:200
+            if ~isprop(self.processes(i),'pollTimer') || ...
+                  isempty(self.processes(i).pollTimer) || ...
+                  ~isvalid(self.processes(i).pollTimer)
+               break;
+            end
+            java.lang.Thread.sleep(0.05*1000);
+         end
+         lines = self.processes(i).stdout;
+         lines = lines(~cellfun(@(x) isempty(strtrim(x)),lines));
+         error('StanFit:chainFailed',['CmdStan chain %d of %d %s. The other ' ...
+            'chains were stopped, and nothing from this fit is saved. An error ' ...
+            'message of CmdStan, if there is one, is printed above. Last output ' ...
+            'of the chain:\n%s'],i,numel(self.processes),what,...
+            sprintf('  %s\n',lines{max(1,end-7):end}));
       end
 
       function bool = is_running(self)

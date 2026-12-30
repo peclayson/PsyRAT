@@ -114,6 +114,15 @@ fprintf('Passed: %d\n', nPassed);
 fprintf('Failed: %d\n', nFailed);
 fprintf('Incomplete: %d (assumption-filtered skips: %d, unexpected: %d)\n', ...
     nIncomplete, nAssumptionFiltered, nUnexpectedIncomplete);
+% Tests skipped because a recovery fit did not converge. The skip message carries the
+% prefix set in tests/helpers/psyrat_assume_converged.m. Listed by name; the verdict
+% above is unchanged (these are assumption skips, counted as expected incompletes).
+nonconverged = localNonconvergedNames(results);
+fprintf('Skipped for non-convergence ([PsyRAT:nonconverged]): %d (verdict unchanged)\n', ...
+    numel(nonconverged));
+for k = 1:numel(nonconverged)
+    fprintf('  %s\n', nonconverged{k});
+end
 fprintf('Run OK (no failures, no unexpected incompletes): %d\n', allPassed);
 fprintf('Coverage report: not generated (no external coverage toolbox required).\n');
 end
@@ -144,6 +153,45 @@ for k = 1:numel(results)
             break;
         end
     end
+end
+end
+
+function names = localNonconvergedNames(results)
+%LOCALNONCONVERGEDNAMES Names of tests skipped because their fit did not converge:
+%through psyrat_assume_converged, or in the one class that keeps its own assumptions
+%(TestGammaTwoFacetDynrelSserrLsRecovery, whose text says 'non-converged').
+names = {};
+prefix = '[PsyRAT:nonconverged]';
+for k = 1:numel(results)
+    if ~results(k).Incomplete
+        continue;
+    end
+    details = results(k).Details;
+    if ~isfield(details, 'DiagnosticRecord')
+        continue;
+    end
+    recs = details.DiagnosticRecord;
+    for r = 1:numel(recs)
+        if strcmp(recs(r).Event, 'AssumptionFailed') && ...
+                (contains(localRecordText(recs(r)), prefix) || ...
+                (startsWith(results(k).Name, 'TestGammaTwoFacetDynrelSserrLsRecovery') && ...
+                contains(localRecordText(recs(r)), 'non-converged')))
+            names{end+1,1} = results(k).Name; %#ok<AGROW>
+            break;
+        end
+    end
+end
+end
+
+function txt = localRecordText(rec)
+%LOCALRECORDTEXT Formatted text of one qualification record ('' if unavailable).
+txt = '';
+try
+    if isprop(rec, 'Report')
+        txt = char(strjoin(string(rec.Report), newline));
+    end
+catch
+    txt = '';
 end
 end
 

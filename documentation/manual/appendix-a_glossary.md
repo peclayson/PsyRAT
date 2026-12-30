@@ -8,9 +8,10 @@ output, the GUI labels, and [Chapter 4](04_gtheory.md).
 started from different initial values. Agreement between chains is what makes
 R-hat informative, so the toolbox requires at least 3 and uses 4 by default.
 
-**coefficient of equivalence.** The test-retest coefficient that generalizes
-over trials while holding the occasion fixed. Trial-related terms enter the
-error; the occasion main effect does not.
+**coefficient of equivalence.** The coefficient of a test-retest design that
+generalizes over trials while holding the occasion fixed. Trial-related terms
+enter the error; the occasion main effect does not. It describes consistency
+within one occasion and is not test-retest reliability.
 
 **coefficient of equivalence and stability (CES).** The test-retest coefficient
 that generalizes over both trials and occasions at once; only person variance
@@ -24,13 +25,17 @@ error.
 **credible interval.** The interval between two quantiles of the posterior
 distribution of a coefficient, at the width the viewer uses: 0.95, or the value
 entered in the Credible interval control on the viewers that offer one. Reported
-coefficients are posterior means with such an interval around them, except in
+coefficients are posterior means (medians for the participant G and D of gamma
+analysis 21, and values from the original fit for G, D, and the ICC of a native fitlme
+run that passed its check and was made with this release or later) with such an interval around them, except in
 the test-retest window Point Estimates of All Standard Deviation Components,
 which prints point estimates only. A credible interval is a statement about
 the posterior, not a frequentist confidence statement. A run on the native
 fitlme engine reports a parametric-bootstrap interval instead; the viewers,
 plot axes and export headers label it Bootstrap interval, and it is a
-frequentist statement, not a posterior one.
+frequentist statement, not a posterior one. For nonparallel splits over
+occasions the label is Confidence interval, because two SEM intervals can use
+another method ([Section 9.6](09_viewing-results.md#96-data-splits-results)).
 
 **cut score (criterion-referenced reliability).** A threshold on the measurement
 scale, entered as Criterion Cutoff, used to ask how reliably scores are
@@ -65,7 +70,8 @@ estimation, so a dimension value of 0 is the sample mean.
 
 **divergent transition.** A sampler iteration whose trajectory could not be
 followed accurately, reported by CmdStan and counted by the toolbox. Divergences
-never trigger a rerun and never change the convergence verdict, but a nonzero
+never trigger a rerun and never change the convergence verdict, except under the
+stricter rules of gamma analyses 15, 16 and 21 (Section 18.3), but a nonzero
 count flags possible bias in the posterior. More warmup, a higher Adapt delta,
 or stronger priors are the remedies.
 
@@ -83,7 +89,8 @@ popup.
 **effective sample size.** The number of independent draws a correlated chain is
 worth for a given parameter. The convergence check fails when any monitored
 parameter's effective sample size falls below ten times the number of chains.
-For CmdStan 2.33 or newer and for the native HMC engine, the effective sample
+Gamma analyses 15 and 16 also have to reach 400 (Section 15.6).
+For CmdStan 2.36 or newer and for the native HMC engine, the effective sample
 size checked is the smaller of the bulk and tail values; an older CmdStan
 reports only one, and the toolbox records its diagnostics as degraded.
 
@@ -102,16 +109,16 @@ an observed score and the universe score, and it includes the trial main effect
 divided by the projected number of trials (n'_i). Relative error concerns only
 the ordering of participants, so the trial main effect drops out. For a
 single-score design, absolute error is therefore at least as large as relative
-error, and dependability is at most generalizability (Section 4.7 notes the
+error, and dependability is at most generalizability (Section 4.4 notes the
 difference-score exception).
 
 **estimation engine.** The fitter that estimates the variance components:
 CmdStan (the reference path), native HMC (Hamiltonian Monte Carlo), or native
 fitlme (restricted maximum likelihood with a bootstrap). In the Estimation
-engine popup, Automatic (recommended) uses CmdStan whenever it is installed and
-falls back to a native engine only when it is not (a CmdStan older than the
-minimum version stops the run instead of falling back); CmdStan only, Native
-HMC, and Native fitlme each force one engine. The engine that ran is recorded
+engine popup, Automatic (recommended) uses CmdStan 2.40.0, which the GUI needs
+before it opens. Only a script can run without it; Automatic then falls back to a
+native engine (Section 14.5). CmdStan only, Native HMC, and Native fitlme each
+force one engine. The engine that ran is recorded
 in every export header and in the run-config sidecar.
 
 **event.** A condition, such as correct or error trials, taken from the column
@@ -151,29 +158,32 @@ the options in the Gamma scale parameterization popup.
 
 **maturity label.** The per-design status printed on every Chapter 16 card:
 Supported, Restricted, Experimental, Tractability checked (robustness not),
-Development-only, or Not implemented. Section 5.4 defines each one.
+Development-only, or Not implemented. Section 5.4 defines each one. For gamma
+analyses 15, 16, 21, and 29 the card describes the evidence instead.
 
 **MCSE (Monte Carlo standard error).** The standard error of a posterior
 summary that comes from using a finite number of draws. The toolbox stores the
 MCSE of each monitored parameter's mean beside its effective sample size. It
-does not set an MCSE tolerance for the reported coefficients, which is why
-every notice and header reports final-inference readiness as unassessed.
+sets no MCSE tolerance for the reported coefficients, except in gamma analyses 15
+and 16 (Section 15.6). Every notice and header reports final-inference readiness
+as unassessed.
 
 **modular cut posterior.** The result of fitting a model in two stages: the
 margins first, without a coupling term, and the coupling afterward,
 conditional on the retained margin draws, with nothing fed back. Under the
 gamma family, the concurrent subject-level dynamic difference designs
-(analyses 19 and 20 in [Chapter 16](16_analysis-reference.md)) are fitted this
-way. Their intervals are not full joint-posterior credible intervals, and the
-export header says so.
+(analyses 19, 20 and 21 in [Chapter 16](16_analysis-reference.md)) are fitted
+this way; analysis 21 adds a third stage. Their intervals are not full
+joint-posterior credible intervals, and the export header says so.
 
 **nonparallel splits.** Splits holding unequal numbers of items, declared as
 Nonparallel (unequal n_i). They are fitted with a weighted observed-design
 model that is identified only by the variation in n_i and report the observed
 design by default, with no projection over item counts. On a single occasion
 (analysis 23) generalizability is
-reported as a lower bound; on several occasions (analysis 24) it is reported
-under the conventional relative partition with no bound asserted.
+reported as a lower bound when all participants have the same number of splits
+or you enter one. Otherwise, and always on several occasions (analysis 24), it is
+reported under the conventional relative partition with no bound asserted.
 
 **occasion.** A level of the occasion facet, taken from the column assigned to
 Occasion ID. Its presence makes a design test-retest. Test-retest coefficients
@@ -191,8 +201,9 @@ coefficients.
 
 **posterior.** The distribution of a parameter given the data, the priors, and
 the model, represented in PsyRAT by the draws retained from every chain.
-Reported point estimates are the means of those draws, and credible intervals
-are pairs of their quantiles.
+Reported point estimates are the means of those draws (medians for the
+participant G and D of gamma analysis 21; for a native fitlme run see credible interval), and credible intervals are pairs of
+their quantiles.
 
 **prior.** The distribution assumed for a parameter before the data are seen.
 The Gaussian-family defaults are weakly informative on the ERP microvolt scale
@@ -206,7 +217,8 @@ forms in this toolbox, and output that names one of them means that one.
 **R-hat (potential scale reduction factor).** A convergence diagnostic
 comparing variation between chains with variation within them; values near 1
 indicate the chains describe the same distribution. The convergence check fails
-when any monitored parameter has R-hat of 1.1 or higher.
+when any monitored parameter has R-hat of 1.1 or higher (gamma analyses 15 and 16
+have a second limit of 1.01; Section 15.6).
 
 **run-config sidecar.** The `<name>_runconfig.json` file written beside every
 `.psyrat` result, recording the seed, sampler settings, column mapping, design
@@ -214,8 +226,8 @@ flags, priors, and versions; `psyrat_run('config', ...)` replays it against a
 data source.
 
 **seed.** The integer that initializes the sampler's random number generator,
-12345 by default. The same data, settings, and seed reproduce the same draws on
-the same platform and CmdStan version.
+12345 by default. Record it with the settings and software versions.
+A matching seed alone does not establish that two runs agreed.
 
 **SEM (standard error of measurement).** The square root of the error variance
 at the projected number of observations, reported on the measurement scale. The
@@ -227,7 +239,8 @@ it. `(none)` in a Specify Inputs popup means that no column is assigned to
 that role (no groups, no events, no occasion facet, or no dimension). In the
 trial-cutoff table, -1 in the Trial Cutoff column means no cutoff could be
 found at the threshold in the evaluated range, and the coefficient cells of
-that row read -1 as well. A cutoff beyond the observed trial counts is not a
+that row read -1 as well (a difference-score row repeats the coefficient of
+the overall table instead). A cutoff beyond the observed trial counts is not a
 sentinel: it stays numeric, and its coefficient carries the suffix "(projection
 beyond observed data)" (a summary saved by an earlier version may still show
 -1 there until its tables are generated again). `(none)` is not a column name,

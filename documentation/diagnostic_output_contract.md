@@ -21,7 +21,8 @@ model-backed constant dispositions and scope. Read it using
 `psyrat_checkconv` retains per-fit metadata in `out.conv.diagnostics`, plus
 excluded/invalid names, thresholds, assessment scope and final-readiness state.
 Saved results, runconfig sidecars, viewer notices and exported provenance carry
-that distinction. Scope-only viewer notices appear after setup without blocking.
+that distinction. The export header also prints the largest R-hat and the smallest effective
+sample size over all fits. Scope-only viewer notices appear after setup without blocking.
 Failed checks, positive divergences, saved exclusions and recorded degraded
 diagnostic formats require acknowledgment. Legacy exclusions are described as
 recorded exclusions, without retroactively claiming model-backed proof.

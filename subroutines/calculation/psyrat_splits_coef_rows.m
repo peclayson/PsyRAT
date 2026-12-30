@@ -9,9 +9,11 @@ function [data, cols, widths] = psyrat_splits_coef_rows(summ, L)
 %local_splits_tables), so the on-screen table, the GUI export, and the headless
 %export are identical by construction.
 %
-%Dependability D and generalizability G are each [ll pt ul]; G and the relative
-%SEM retain the case23 bound labels; case24 uses explicit conventional-relative
-%labels, reference counts, actual count ranges and a score-design explanation.
+%Dependability D and generalizability G are each [ll pt ul]. In case23, G and the
+%relative SEM carry the bound labels when all split counts are equal or a count
+%was entered, and conventional labels otherwise. Case24 uses explicit
+%conventional-relative labels, reference counts, actual count ranges and a
+%score-design explanation.
 %
 %Input
 % summ - the struct returned by psyrat_splits_summary (per-stratum .coef array).
@@ -19,7 +21,9 @@ function [data, cols, widths] = psyrat_splits_coef_rows(summ, L)
 %        names the per-person count column 'n splits'/'n trials').
 %
 %Output
-% data   - ncoef-by-12 case23 / ncoef-by-19 case24 rows (Stratum first).
+% data   - ncoef-by-12 case23 / ncoef-by-19 case24 rows (Stratum first), and
+%          three more columns for the absolute SEM limits of a native case24
+%          result that records the generalized pivotal interval.
 % cols   - corresponding column header strings.
 % widths - corresponding uitable column widths (GUI display only; the
 %          headless caller ignores it).
@@ -51,7 +55,8 @@ for s = 1:numel(summ.strata)
     ncoef = ncoef + numel(summ.strata(s).coef);
 end
 ismulti = strcmp(summ.analysis,'trt_splits');
-ncols = 12 + 7*ismulti;
+show_sem_intervals = ismulti && isfield(summ.strata(1).design,'absolute_sem_interval_methods');
+ncols = 12 + 7*ismulti + 3*show_sem_intervals;
 data = cell(ncoef, ncols);
 r = 0;
 for s = 1:numel(summ.strata)
@@ -68,7 +73,11 @@ for s = 1:numel(summ.strata)
             d = st.design;
             data(r,13:19) = {d.mode,d.score_rule,...
                 min(d.cell_split_counts),max(d.cell_split_counts),...
-                min(d.person_occasion_counts),max(d.person_occasion_counts),jsonencode(d)};
+                min(d.person_occasion_counts),max(d.person_occasion_counts),...
+                psyrat_splits_design_text(d)};
+            if show_sem_intervals
+                data(r,20:22) = {k.SEM_abs(1),k.SEM_abs(3),d.absolute_sem_interval_methods{c}};
+            end
         end
     end
 end
@@ -77,6 +86,11 @@ cols = {'Stratum','Coefficient',['n ' L.units],'n occasions',...
     'Generalizability (lower bound)','G low','G high',...
     'SEM (abs)','SEM (rel, upper bound)'};
 widths = {110 200 70 80 100 60 60 150 60 60 80 130};
+if ~ismulti && ~summ.strata(1).coef(1).gbias
+    cols{8} = 'Generalizability (conventional)';
+    cols{12} = 'SEM (rel, conventional)';
+    widths([8 12]) = {220 180};
+end
 if ismulti
     cols{3} = 'n splits (reference)';
     cols{4} = 'n occasions (reference)';
@@ -87,6 +101,10 @@ if ismulti
         'Observed splits per cell max','Available occasions per person min',...
         'Available occasions per person max','Design metadata'}];
     widths = [widths {190 380 200 200 260 260 240}];
+    if show_sem_intervals
+        cols = [cols {'Absolute SEM low','Absolute SEM high','Absolute SEM interval method'}];
+        widths = [widths {130 130 240}];
+    end
 end
 
 end

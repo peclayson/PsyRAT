@@ -21,7 +21,7 @@ function [rows,info] = psyrat_parse_stansummary_csv(csvpath, keepfun)
 %   Q4); a row whose ESS is nan on either side keeps nan, so a constant
 %   parameter (nan in both diagnostics) is still recognized as such downstream.
 %
-%Layouts. CmdStan 2.33 and later write
+%Layouts. CmdStan 2.36 and later write
 %   name,Mean,MCSE,StdDev,MAD,5%,50%,95%,ESS_bulk,ESS_tail,ESS_bulk/s,R_hat
 %and earlier versions
 %   name,Mean,MCSE,StdDev,5%,50%,95%,N_Eff,N_Eff/s,R_hat

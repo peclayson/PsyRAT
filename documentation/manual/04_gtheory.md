@@ -104,7 +104,7 @@ Selecting Table: Sources of Variance on the View Results Setup screen, then
 Generate Figures/Tables, produces a table of standard deviations, standard
 errors of measurement, and intraclass correlations, each with a point estimate
 and a 95% credible interval (that screen has no width control; a script can
-choose another width through `psyrat_report`, [Chapter 14](14_scripting.md)).
+choose another width through `psyrat_relsummary`, [Chapter 14](14_scripting.md)).
 The toolbox reports these components on the standard-deviation scale rather
 than the variance scale, because standard deviations are in microvolts and can
 be compared directly against the ERP scores themselves. Every formula in this
@@ -208,7 +208,7 @@ is never larger than generalizability, and the two are equal when
 $\sigma^2_i = 0$, which happens when trials do not differ systematically in
 their means. (For difference scores, where estimated trial-effect covariances
 enter the absolute error, the ordering can reverse in unusual configurations;
-Section 4.7 returns to this.)
+[Section 9.2](09_viewing-results.md#92-single-session-results) explains when.)
 
 A worked contrast makes the size of the gap concrete. The manual's tutorial
 dataset is simulated, so its generating values are known: for GroupA
@@ -274,8 +274,8 @@ make available, and it is why the dependability there is only .685.
 
 The toolbox evaluates Equation 7 at the trial count actually available rather
 than at a single trial. That count is the mean number of retained trials across
-participants who met the trial cutoff, or the median if the median was selected
-in the viewer preferences. The reported standard error is therefore the standard
+participants who met the trial cutoff (across all participants when nobody met
+it), or the median if the median was selected in the viewer preferences. The reported standard error is therefore the standard
 error of the scores in hand, and it moves with the G-Theory Coefficient setting
 in step with the coefficient printed beside it.
 
@@ -325,10 +325,8 @@ trial count that design requires.
 
 Choosing that cutoff is a judgment the software cannot make. Clayson and Miller
 (2017b, p. 62) recommend a threshold of at least .70 for exploratory ERP
-research and .80 in most contexts. The reasoning behind those two values is
-that .70 buys enough precision to decide whether a measure is worth developing
-further, while .80 is what group-difference research needs before
-unreliability begins attenuating the effects under test. The toolbox default
+research and .80 in most contexts. Their reasons are that .70 suffices for
+preliminary work and .80 for research on group differences. The toolbox default
 is .80. The exception runs upward, not downward: when a decision is made about
 an individual participant's score, as in clinical classification, .90 is a
 minimum and .95 is preferred. The illegitimate reason to lower the
@@ -355,7 +353,7 @@ stability keeps $\sigma^2_p$ alone in the numerator and treats both interactions
 as error, which makes it the most demanding of the three.
 
 By the toolbox's convention, every trial-level test-retest coefficient
-defaults to $n'_o = 1$ (the multi-occasion data-splits design is the
+defaults to $n'_o = 1$ (the multi-occasion design for nonparallel splits is the
 exception: it reports the observed design across the occasions each
 participant has, [Chapter 9](09_viewing-results.md)). The estimand is then the reliability of a score collected at one
 occasion and generalized over the occasion facet, which is the score a researcher
@@ -401,7 +399,8 @@ conditions minus whatever error they share. Covariance terms are divided by the
 harmonic mean of the two trial counts, written $\ddot{n}'_i$, the convention
 Rocha et al. (2026, Table 6) adopt; since $2/\ddot{n}'_i = 1/n'_{iX} +
 1/n'_{iY}$, this is exactly the scaling that makes the difference-score error
-variance vanish when the two conditions' components are identical.
+variance vanish when the two conditions have identical error effects (equal
+variances and a correlation of 1).
 
 The subtraction in the numerator is why difference scores are typically less
 dependable than their constituents. Whatever between-person variance the two
@@ -438,7 +437,10 @@ are recorded concurrently, as in an ipsilateral-versus-contralateral contrast.
 When they come from separate trials, as error and correct trials do, the
 residual covariance is set to zero (Rocha et al., 2026, p. 15); correlated
 measurement error, where it exists and is estimated, runs the other way and can
-inflate the coefficient. Second, a low difference-score coefficient does not by
+inflate the coefficient. The covariance of the trial effects, $\sigma_{XY(i)}$,
+is estimated for both kinds of events. It enters dependability but not
+generalizability, and it depends on the order of the rows in the file
+([Section 6.1](06_preparing-data.md)). Second, a low difference-score coefficient does not by
 itself indicate a flawed measure. When true between-person differences in the
 contrast are genuinely small, or when participants differ in each condition
 but show the same difference between conditions, the numerator is small or
@@ -531,13 +533,15 @@ rejection removes different numbers of epochs from different participants, and
 error trials are scarce. That is the condition under which the first two problems
 actually bite (Rocha et al., 2026, Section 7, pp. 15 to 16).
 
-A native MATLAB engine is used only when you force one on Specify Inputs
-(Native HMC or Native fitlme), or when a `psyrat_run` script on a machine
-without CmdStan falls back from Automatic
+A native MATLAB engine is used only when you force one, on Specify Inputs
+(Native HMC or Native fitlme) or with the `engine` option of `psyrat_run`, or
+when a `psyrat_run` script finds no CmdStan 2.40.0 and falls back from
+Automatic
 ([Chapter 5](05_choosing-an-analysis.md)). Native HMC is also a Bayesian fit. Native fitlme is not: it fits by restricted
 maximum likelihood and turns its estimates into intervals by a parametric
 bootstrap, and its output labels those intervals Bootstrap interval rather than
-credible interval.
+credible interval. Nonparallel splits over occasions are the exception
+([Section 9.6](09_viewing-results.md#96-data-splits-results)).
 
 ### Priors
 
@@ -547,7 +551,11 @@ recorded on a very different scale, such as standardized scores or a modality
 whose values are orders of magnitude larger or smaller, can make the same priors
 informative, which would let the prior rather than the data drive the estimates.
 Researchers analyzing scores on another scale should set the priors deliberately
-rather than accepting the defaults. [Chapter 15](15_advanced-designs.md) covers
+rather than accepting the defaults. In most Gaussian analyses, scores that
+average far from zero, such as reaction times, need one number subtracted first
+([Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)).
+The gamma family needs no such step, because its
+priors take their center from the scores. [Chapter 15](15_advanced-designs.md) covers
 the priors the toolbox exposes and how to override them.
 
 ### Sampling controls
@@ -560,14 +568,13 @@ delta and Max tree depth.
 | Control | What it does | Default |
 |---|---|---|
 | Number of Chains | independent sampling runs started from different points; agreement among them is the evidence of convergence | 4 |
-| Warmup iterations | iterations used to tune the sampler and discarded before estimation | 5000 |
-| Sampling iterations | iterations retained per chain to form the posterior | 5000 |
-| Random seed | fixes the random number stream so a rerun reproduces the same draws | 12345 |
+| Warmup iterations | iterations used to tune the sampler and discarded before estimation | 5000 (gamma analyses 15 and 16: 1000) |
+| Sampling iterations | iterations retained per chain to form the posterior | 5000 (gamma analyses 15 and 16: 2000) |
+| Random seed | initializes the random number stream | 12345 |
 
-The seed is the reproducibility control. Holding the seed, the settings, and the
-input file fixed reproduces a run's draws exactly on the same machine and CmdStan
-version, with within-chain parallelization off ([Chapter 7](07_processing.md)),
-which is what makes an archived analysis checkable. Warmup and sampling
+Archive the seed with the data, settings, platform, CmdStan build and
+threading mode ([Chapter 7](07_processing.md)). A seed alone cannot
+establish agreement between runs. Warmup and sampling
 iterations are the controls to raise when a model does not converge.
 
 ### Convergence
@@ -585,10 +592,12 @@ the estimates, not a sufficient one, and every notice and export header says
 that final-inference readiness is unassessed.
 
 When a fit fails either rule, the toolbox offers to rerun with the warmup and
-sampling iterations doubled. Accepting is usually the right response, because
-non-convergence most often reflects too short a run rather than a
+sampling iterations doubled. Accepting the rerun is usually the right response,
+because non-convergence most often reflects too short a run rather than a
 misspecified model. The estimates from a non-converged fit should not be
-reported.
+reported. Gamma analyses 15, 16, and 21 have stricter rules of their own;
+analysis 21 retries once by itself and shows no rerun dialog
+([Chapter 18](18_troubleshooting.md), Section 18.3).
 
 Divergent transitions are counted separately and reported, but they do not
 trigger a rerun. A nonzero count is a warning that the variance components may be
@@ -599,8 +608,8 @@ higher Adapt delta, or stronger priors. [Chapter 18](18_troubleshooting.md) cove
 
 The intervals PsyRAT prints from a CmdStan or native HMC fit are credible
 intervals, and the distinction from confidence intervals is not cosmetic. (A
-native fitlme result prints parametric-bootstrap intervals instead, labeled as
-such.) A 95% credible interval is a statement
+native fitlme result prints frequentist intervals instead, labeled as such.)
+A 95% credible interval is a statement
 about the parameter given the data, the prior, and the model: the posterior
 probability that the dependability coefficient lies between the reported bounds
 is 0.95, up to the Monte Carlo error of a finite sample of draws. A 95%
@@ -615,7 +624,9 @@ Two details of construction belong in a methods section. The toolbox forms each
 interval from the empirical quantiles of the posterior draws, taking equal tails,
 so a 95% interval runs from the 2.5th to the 97.5th percentile. The point
 estimate beside it is the posterior mean of the same draws, not the median or the
-mode.
+mode, with two exceptions. For gamma analysis 21, the participant values are
+posterior medians. For a native fitlme result, G, D and the ICC come from the
+original fit when the result stores one, and the interval comes from a bootstrap.
 
 *Where this is derived: Rocha et al. (2026), Section 7 (pp. 15 to 16). The
 convergence rules and the priors are the toolbox's own settings.*
@@ -635,7 +646,8 @@ For readers who want a broader treatment of generalizability theory outside
 psychophysiology, including its relations to classical test theory and structural
 equation modeling, Vispoel et al. (2018) is the standard reference. Rocha et al.
 (2026) is the source of record for the formulas the toolbox evaluates and is the
-preferred citation for a PsyRAT analysis.
+preferred citation for a PsyRAT analysis, together with the release you ran
+(Section 17.4).
 
 [Chapter 5](05_choosing-an-analysis.md) maps these designs onto the analyses the
 toolbox offers. [Chapter 17](17_reporting.md) covers what to report.

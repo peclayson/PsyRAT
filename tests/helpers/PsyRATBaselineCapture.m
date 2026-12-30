@@ -49,14 +49,47 @@ classdef PsyRATBaselineCapture
         end
 
         function report = compare(root, scenarioName, baselineFile)
-            % Re-run the scenario and compare numeric draw fields of REL.out
-            % to the saved baseline. Returns per-field maximum absolute
-            % difference and an overall bit-identical flag.
+            % Re-run the scenario and compare REL.out to the saved baseline
+            % with compareResults (see there for what is and is not compared).
             loaded = load(baselineFile, 'relout');
             fresh = PsyRATBaselineCapture.runScenario(root, scenarioName);
-            report = struct('scenario', scenarioName, 'fields', struct(), ...
-                'maxAbsDiff', 0, 'bitIdentical', true);
-            report = PsyRATBaselineCapture.diffStruct(loaded.relout, fresh, '', report);
+            report = PsyRATBaselineCapture.compareResults(loaded.relout, fresh);
+            report.scenario = scenarioName;
+        end
+
+        function report = compareResults(a, b)
+            % Compare two REL.out structures (G221). Visits the fields of BOTH
+            % sides, goes into structs, struct arrays and cells, and decides
+            % each leaf by class, size and isequaln. Numeric leaves give a
+            % largest absolute difference (Inf when a NaN or Inf differs).
+            %   .bitIdentical   false on any difference, and when no numeric
+            %                   field was compared at all
+            %   .ncompared      number of numeric draw fields compared (a cell
+            %                   of draws counts once, under its field name)
+            %   .fields         largest absolute difference per field
+            %   .differences    first 20 differences as text; .ndifferences
+            %                   counts them all
+            %   .convIdentical  the convergence table (REL.out.conv), compared
+            %                   apart because it holds program hashes that
+            %                   change with any edit of the Stan text although
+            %                   the draws do not; it does not affect bitIdentical
+            report = struct('fields', struct(), 'maxAbsDiff', 0, ...
+                'bitIdentical', true, 'ncompared', 0, 'ndifferences', 0, ...
+                'differences', {{}}, 'convIdentical', true);
+            conva = []; convb = [];
+            if isstruct(a) && isscalar(a) && isfield(a, 'conv')
+                conva = a.conv; a = rmfield(a, 'conv');
+            end
+            if isstruct(b) && isscalar(b) && isfield(b, 'conv')
+                convb = b.conv; b = rmfield(b, 'conv');
+            end
+            report.convIdentical = isequaln(conva, convb);
+            report = PsyRATBaselineCapture.diffValue(a, b, '', '', report);
+            report.ncompared = numel(fieldnames(report.fields));
+            if report.ncompared == 0
+                report = PsyRATBaselineCapture.noteDifference(report, ...
+                    'no numeric field was compared');
+            end
         end
 
         function relout = runScenario(root, scenarioName)
@@ -84,36 +117,72 @@ classdef PsyRATBaselineCapture
     end
 
     methods (Static, Access = private)
-        function report = diffStruct(a, b, prefix, report)
-            % Recursively compare numeric leaves of two structs.
-            fn = fieldnames(a);
-            for i = 1:numel(fn)
-                key = fn{i};
-                label = key;
-                if ~isempty(prefix)
-                    label = [prefix '.' key];
-                end
-                if ~isfield(b, key)
-                    report.fields.(matlab.lang.makeValidName(label)) = NaN;
-                    report.bitIdentical = false;
-                    continue;
-                end
-                av = a.(key);
-                bv = b.(key);
-                if isstruct(av) && isstruct(bv) && isscalar(av) && isscalar(bv)
-                    report = PsyRATBaselineCapture.diffStruct(av, bv, label, report);
-                elseif isnumeric(av) && isnumeric(bv) && isequal(size(av), size(bv))
-                    d = max(abs(double(av(:)) - double(bv(:))), [], 'omitnan');
-                    if isempty(d)
-                        d = 0;
+        function report = noteDifference(report, msg)
+            report.bitIdentical = false;
+            report.ndifferences = report.ndifferences + 1;
+            if numel(report.differences) < 20
+                report.differences{end+1} = msg;
+            end
+        end
+
+        function report = diffValue(av, bv, label, where, report)
+            % label names the field (cells do not extend it); where adds the
+            % cell and struct-array positions for the messages.
+            w = where;
+            if isempty(w), w = '(top level)'; end
+            if ~strcmp(class(av), class(bv)) || ~isequal(size(av), size(bv))
+                report = PsyRATBaselineCapture.noteDifference(report, ...
+                    [w ': class or size differs']);
+                return;
+            end
+            if isstruct(av)
+                names = union(fieldnames(av), fieldnames(bv), 'stable');
+                for k = 1:numel(av)
+                    ewhere = where;
+                    if numel(av) > 1, ewhere = sprintf('%s(%d)', where, k); end
+                    for i = 1:numel(names)
+                        key = names{i};
+                        sub = key; subwhere = key;
+                        if ~isempty(label), sub = [label '.' key]; end
+                        if ~isempty(ewhere), subwhere = [ewhere '.' key]; end
+                        if ~isfield(av, key) || ~isfield(bv, key)
+                            report = PsyRATBaselineCapture.noteDifference(report, ...
+                                [subwhere ': field on one side only']);
+                        else
+                            report = PsyRATBaselineCapture.diffValue( ...
+                                av(k).(key), bv(k).(key), sub, subwhere, report);
+                        end
                     end
-                    report.fields.(matlab.lang.makeValidName(label)) = d;
-                    report.maxAbsDiff = max(report.maxAbsDiff, d);
-                    if d ~= 0
-                        report.bitIdentical = false;
+                end
+            elseif iscell(av)
+                for k = 1:numel(av)
+                    report = PsyRATBaselineCapture.diffValue(av{k}, bv{k}, ...
+                        label, sprintf('%s{%d}', where, k), report);
+                end
+            elseif isnumeric(av) || islogical(av)
+                if isempty(av), return; end
+                d = 0;
+                if ~isequaln(av, bv)
+                    fa = isfinite(av(:)); fb = isfinite(bv(:));
+                    both = fa & fb;
+                    if any(both)
+                        d = max(abs(double(av(both)) - double(bv(both))));
+                    end
+                    if ~isequal(fa, fb) || ~isequaln(av(~fa), bv(~fb))
+                        d = Inf;          % a NaN or Inf on one side only, or Inf vs -Inf
                     end
                 end
-                % Non-numeric / non-struct fields (labels, etc.) are ignored.
+                key = matlab.lang.makeValidName(label);
+                old = 0;
+                if isfield(report.fields, key), old = report.fields.(key); end
+                report.fields.(key) = max(old, d);
+                report.maxAbsDiff = max(report.maxAbsDiff, d);
+                if d > 0
+                    report = PsyRATBaselineCapture.noteDifference(report, ...
+                        sprintf('%s: largest difference %g', w, d));
+                end
+            elseif ~isequaln(av, bv)
+                report = PsyRATBaselineCapture.noteDifference(report, [w ': value differs']);
             end
         end
     end

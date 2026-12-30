@@ -295,7 +295,10 @@ classdef TestMatlabStanPatchLevel < PsyRATTestBase
             % The whole reason the guard exists. which('mcmc.m') resolves to the
             % in-repo bundle on a checkout, so an unguarded rmolddeps would
             % delete PsyRAT's own vendored source and every local patch with it.
-            target = fullfile(testCase.projectRoot(), 'bundled_dependents');
+            % G238: a stand-in project, so a fault in the guard deletes a
+            % temporary folder and never the checkout.
+            root = testCase.makeStandInProject();
+            target = fullfile(root, 'bundled_dependents');
             testCase.assertEqual(exist(target, 'dir'), 7);
 
             [removed, reason] = psyrat_safe_rmdepdir(target, 'MatlabStan');
@@ -304,15 +307,17 @@ classdef TestMatlabStanPatchLevel < PsyRATTestBase
             testCase.verifyNotEmpty(reason);
             testCase.verifyEqual(exist(target, 'dir'), 7, ...
                 'The guard was supposed to refuse, but the directory is gone.');
+            testCase.verifyTrue(isfile(fullfile(target, 'MatlabStan', 'keep.txt')));
         end
 
         function testRefusesTheToolboxRootItself(testCase)
-            root = testCase.projectRoot();
+            root = testCase.makeStandInProject();
 
             [removed, ~] = psyrat_safe_rmdepdir(root, 'MatlabStan');
 
             testCase.verifyFalse(removed);
             testCase.verifyEqual(exist(root, 'dir'), 7);
+            testCase.verifyTrue(isfile(fullfile(root, 'psyrat_start.m')));
         end
 
         function testRefusesEmptyTarget(testCase)
@@ -373,6 +378,28 @@ classdef TestMatlabStanPatchLevel < PsyRATTestBase
             d = tempname;
             mkdir(d);
             testCase.addTeardown(@() localForceRemove(d));
+        end
+
+        function root = makeStandInProject(testCase)
+            % A throwaway "toolbox" with its own psyrat_start.m, first on the
+            % path, so psyrat_safe_rmdepdir resolves its root to this folder
+            % and never to the checkout. The path is asserted BEFORE any call
+            % to the deleting function; the base class restores the path.
+            root = testCase.makeTempDir();
+            mkdir(fullfile(root, 'bundled_dependents', 'MatlabStan'));
+            fid = fopen(fullfile(root, 'bundled_dependents', 'MatlabStan', 'keep.txt'), 'w');
+            fprintf(fid, 'x\n');
+            fclose(fid);
+            fid = fopen(fullfile(root, 'psyrat_start.m'), 'w');
+            fprintf(fid, 'function psyrat_start\nend\n');
+            fclose(fid);
+            addpath(root, '-begin');
+            % the current folder comes before the path, and it can be the checkout
+            testCase.applyFixture(matlab.unittest.fixtures.CurrentFolderFixture(root));
+            found = char(java.io.File(fileparts(which('psyrat_start'))).getCanonicalPath());
+            mine = char(java.io.File(root).getCanonicalPath());
+            testCase.assertEqual(found, mine, ...
+                'the stand-in project is not first on the path; refusing to call the deleting function');
         end
 
         function d = makeStampedDir(testCase, upstreamVersion, patchLevel)

@@ -1174,5 +1174,103 @@ classdef PsyRATTestDataFactory
             psyrat_data.proc = struct('savename', 'gamma_dynrel_subj_nondiff_trt_fixture.psyrat');
             psyrat_data.ver = 'test';
         end
+
+        function psyrat_data = makeTRTSSErrRelDataWithIndBs()
+            %The subject-level test-retest fixture (trt_sserrvar, engine case
+            %25) plus the one field the engine stores and the base fixture
+            %leaves out: REL.out.ind_bs, the per-participant intercept draws.
+            %
+            %Why a separate builder: the base fixture is used by many test
+            %classes, so it is left exactly as it is. This builder adds the
+            %field in the engine's layout (psyrat_computevarcomp case 25 stores
+            %ind_bs as {num2cell(draws x participants)}, one cell column per
+            %stratum), which is what lets a test send this result down the
+            %one-facet 'sing_sserr' branch of psyrat_relsummary. That branch
+            %reads ind_bs, so without it the call would stop on a missing
+            %field before reaching the question the test asks (G135, pair A).
+            psyrat_data = PsyRATTestDataFactory.makeTRTSSErrRelData();
+
+            %one row per draw, one column per participant, matching the
+            %draw count and participant order the base fixture already uses
+            ndraw = size(psyrat_data.rel.out.mu, 1);
+            nsub = height(psyrat_data.rel.out.id_matches{1});
+            indBs = zeros(ndraw, nsub);
+            for d = 1:ndraw
+                %participants sit at different locations around the
+                %population intercept; a small drift keeps draws distinct
+                indBs(d, :) = psyrat_data.rel.out.mu(d) + (-1:(nsub - 2)) * 0.5 + (d - 1) * 0.005;
+            end
+            psyrat_data.rel.out.ind_bs(:, 1) = {num2cell(indBs)};
+        end
+
+        function psyrat_data = makeICDiffSSErrRelDataWithEventScores()
+            %The subject-level difference-score fixture (ic_diff_sserrvar,
+            %engine case 8) plus the fields the engine stores and the base
+            %fixture leaves out: REL.out.b (event means), sd_id and sd_trl
+            %(per-event person and trial SDs) and rescor (the residual
+            %correlation).
+            %
+            %Why a separate builder: the base fixture is used by many test
+            %classes, so it is left exactly as it is. The engine helper behind
+            %case 8 stores every one of these fields as {num2cell(draws x
+            %2)} (rescor as draws x 1), one cell column per group, and this
+            %builder copies that layout. The non-subject-level 'sing_diff'
+            %branch of psyrat_relsummary reads b, sd_id and sd_trl first, so
+            %without them a call on that branch stops on a missing field
+            %before reaching the question the test asks (G135, pair B).
+            psyrat_data = PsyRATTestDataFactory.makeICDiffSSErrRelData();
+
+            %draw count from a field the base fixture already stores
+            ndraw = size(psyrat_data.rel.out.b_sigma{1}, 1);
+            b = zeros(ndraw, 2); sdId = zeros(ndraw, 2);
+            sdTrl = zeros(ndraw, 2); rescor = zeros(ndraw, 1);
+            for d = 1:ndraw
+                drift = (d - 1) * 0.01;
+                %the two event means differ, so a difference score is not 0
+                b(d, :) = [1.00 + drift, 1.40 + drift];
+                %person and trial SDs: the square roots of the diagonal of
+                %the base fixture's id_varcov and trl_varcov, so the fields
+                %agree with one another the way a fitted model's would
+                sdId(d, :) = sqrt([0.60 + drift, 0.54 + drift]);
+                sdTrl(d, :) = sqrt([0.30 + drift, 0.28 + drift]);
+                rescor(d) = 0.15;
+            end
+            psyrat_data.rel.out.b(:, 1) = {num2cell(b)};
+            psyrat_data.rel.out.sd_id(:, 1) = {num2cell(sdId)};
+            psyrat_data.rel.out.sd_trl(:, 1) = {num2cell(sdTrl)};
+            psyrat_data.rel.out.rescor(:, 1) = {num2cell(rescor)};
+        end
+
+        function psyrat_data = makeSplitsTRTRelDataWithDraws()
+            %The nonparallel test-retest splits fixture (trt_splits, engine
+            %case 24) in the engine's draw layout, plus the one component the
+            %base fixture leaves out: REL.out.mu, the population intercept.
+            %
+            %Why a separate builder: the base fixture (makeSplitsTRTSummaryData)
+            %is used by other test classes and stores each component as one
+            %scalar, which is all the headless report needs. Engine case 24
+            %stores mu and the eight SD components as draws x strata numeric
+            %arrays (psyrat_append_draws), one column per stratum. The 'trt'
+            %branch of psyrat_relsummary reads mu first, so without it a call
+            %on that branch stops on a missing field before reaching the
+            %question the test asks (G135, pair C).
+            psyrat_data = PsyRATTestDataFactory.makeSplitsTRTSummaryData();
+            ndraw = 8;
+            drift = (0:ndraw - 1)' * 0.005;   % keeps the draws distinct
+            comps = {'sig_id', 'sig_occ', 'sig_trl', 'sig_trlxid', ...
+                'sig_occxid', 'sig_trlxocc', 'sig_posxid', 'sig_err'};
+            for c = 1:numel(comps)
+                %each stored scalar becomes one stratum column of draws
+                %centered on that scalar
+                psyrat_data.rel.out.(comps{c}) = psyrat_data.rel.out.(comps{c}) + drift;
+            end
+            psyrat_data.rel.out.mu = 5.0 + drift;
+
+            %participant ids as text: the loader converts numeric label
+            %columns to cellstr before the engine is reached
+            %(psyrat_normalize_label_columns), so a stored result carries
+            %text ids, and the summary compares them with text id lists
+            psyrat_data.rel.data.id = cellstr(string(psyrat_data.rel.data.id));
+        end
     end
 end

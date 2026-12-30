@@ -65,17 +65,24 @@ if isfield(EP,'timeNames') && ~isempty(EP.timeNames)
     time_ms = double(EP.timeNames(:).');
 else
     time_ms = localTimeFromFs(nSamp,EP);
+    out.warnings{end+1} = ['This EP Toolkit file has no time axis (timeNames). PsyRAT assumed that ',...
+        'the epochs start at 0 ms. Check the scoring windows.'];
 end
 
 fs_hz = localFs(EP,time_ms);
 channel_labels = localChannelLabels(EP,nChan);
 
-isSingleTrial = false;
+% The type that the file states decides (G189). Without it, more than one
+% waveform is read as single trials, with a warning.
 if isfield(EP,'dataType') && ~isempty(EP.dataType)
-    isSingleTrial = strcmpi(char(string(EP.dataType)),'single_trial');
-end
-if ~isSingleTrial
+    isSingleTrial = strcmpi(strtrim(char(string(EP.dataType))),'single_trial');
+else
     isSingleTrial = (nWave*nSub) > 1;
+    if isSingleTrial
+        out.warnings{end+1} = sprintf(['This EP Toolkit file does not state its data type (dataType). ',...
+            'PsyRAT reads its %d waveforms as single trials. Do not score them if they are averages.'], ...
+            nWave*nSub);
+    end
 end
 
 if isSingleTrial

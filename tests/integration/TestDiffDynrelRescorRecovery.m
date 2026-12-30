@@ -68,6 +68,7 @@ classdef TestDiffDynrelRescorRecovery < PsyRATTestBase
 
             rel = localRun(testCase, T, 'diffdynrescor1f', false);
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel_rescor');
+            psyrat_assume_converged(testCase, rel, 'diff dynrel rescor 1f');
 
             idvc = cell2mat(rel.out.id_varcov{1});
             bsg  = cell2mat(rel.out.b_sigma{1});
@@ -142,6 +143,7 @@ classdef TestDiffDynrelRescorRecovery < PsyRATTestBase
 
             rel = localRun(testCase, T, 'diffdynrescor2f', true);
             testCase.assertEqual(rel.analysis, 'ic_diff_dynrel_trt_rescor');
+            psyrat_assume_converged(testCase, rel, 'diff dynrel rescor 2f');
 
             idvc = cell2mat(rel.out.id_varcov{1});
             bsg  = cell2mat(rel.out.b_sigma{1});

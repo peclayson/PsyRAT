@@ -28,7 +28,15 @@ classdef TestDocumentationIntegrity < PsyRATTestBase
     %   * no PDF lives under documentation/manual/ except the one generated
     %     manual PDF the release gate exempts;
     %   * every value the tutorial chapters print is still the value
-    %     ev_chapter_map.md says was substituted into that chapter.
+    %     ev_chapter_map.md says was substituted into that chapter;
+    %   * a recovery test that runs only on request is not listed as coverage;
+    %   * the newest change log section states the one CmdStan version that
+    %     PsyRAT accepts;
+    %   * the sections on the Gaussian difference of differences say what
+    %     PsyRAT withholds there;
+    %   * the stricter fit check of gamma analyses 15 and 16 is described with
+    %     the program's own numbers, and the general rules name the exception;
+    %   * no passage says that an older CmdStan stops an automatic run.
 
     properties (Access = private)
         ManualDir
@@ -218,16 +226,20 @@ classdef TestDocumentationIntegrity < PsyRATTestBase
             % becomes what it catches).
             root = testCase.projectRoot();
             attrfile = fullfile(root, '.gitattributes');
-            % The manifest export-ignores ITSELF (its first entry), so a
-            % staged export has no .gitattributes to derive the forbidden
-            % set from: skip there rather than fail. release/verify_export.sh
-            % check 8 covers the staged tree; on a development checkout the
-            % file is present and this check runs in full.
-            testCase.assumeTrue(isfile(attrfile), sprintf( ...
-                ['%s is absent: this is a staged export (the manifest ', ...
-                'export-ignores itself), so the forbidden set cannot be ', ...
-                'derived here; release/verify_export.sh check 8 covers ', ...
-                'the exported tree.'], attrfile));
+            % The manifest export-ignores ITSELF (its first entry), so the
+            % release package holds a copy of its entries, without the
+            % comments. A development checkout reads the manifest itself and
+            % requires the copy to be equal, so the copy cannot go stale.
+            entrycopy = fullfile(root, 'tests', 'fixtures', ...
+                'development_checkout', 'export_ignored_paths.txt');
+            testCase.assertTrue(isfile(entrycopy), ['missing ' entrycopy]);
+            if isfile(attrfile)
+                testCase.verifyEqual(localManifestEntries(entrycopy), ...
+                    localManifestEntries(attrfile), ...
+                    'export_ignored_paths.txt differs from .gitattributes');
+            else
+                attrfile = entrycopy;
+            end
 
             % Keep only entries that name a concrete FILE. Directory entries
             % ('release', 'artifacts') and dotfiles ('.claude') would reduce
@@ -374,10 +386,237 @@ classdef TestDocumentationIntegrity < PsyRATTestBase
                 'ev_chapter_map.md parsed to too few rows; check its format');
         end
 
+        function testGammaCoverageListOmitsHeldRecovery(testCase)
+            % The only recovery test of gamma analysis 29 runs on request, so
+            % a green feature suite says nothing about that analysis. As long
+            % as that is so, the list of gamma analyses with a recovery test
+            % must leave 29 out, and the three lists of gaps must name it.
+            root = testCase.projectRoot();
+            heldtest = fullfile(root, 'tests', 'integration', ...
+                'TestGammaDodDynrelTrtLsRecovery.m');
+            testCase.assertTrue(isfile(heldtest), ...
+                'the recovery test of gamma analysis 29 is missing');
+            testCase.assumeNotEmpty(regexp(fileread(heldtest), ...
+                'assume\w*\(\s*getenv\(\s*''PSYRAT_G29_MATCHED_RECOVERY_RUN''', 'once'), ...
+                'The recovery test of gamma analysis 29 no longer waits for a request.');
+            flat = @(varargin) regexprep(fileread(fullfile(root, varargin{:})), '\s+', ' ');
+            matrix = flat('documentation', 'model_availability_matrix.md');
+
+            % One sentence of the matrix lists the covered analyses. It must
+            % keep the words "each have at least one", contain no period and
+            % name 29 nowhere. 28 is one of the covered analyses, which shows
+            % that the numbers are read at all.
+            covered = regexp(matrix, '[^.]*each have at least one[^.]*', 'match');
+            testCase.assertNumElements(covered, 1, ...
+                'expected one sentence that lists the gamma analyses with a recovery test');
+            listed = localAnalysisNumbers(covered{1});
+            testCase.assertTrue(ismember(28, listed), ...
+                'the list of gamma analyses with a recovery test was misread');
+            testCase.verifyFalse(ismember(29, listed), ...
+                'the matrix counts the recovery test of gamma analysis 29, which runs only on request');
+
+            % name, text, first words of the list of gaps, first words after it
+            gaps = {'the matrix', matrix, ...
+                    'The exceptions, recorded rather than closed', 'each have at least one'; ...
+                'manual chapter 5', flat('documentation', 'manual', '05_choosing-an-analysis.md'), ...
+                    'Supported does not mean that every cell', 'Restricted means one specific thing'; ...
+                'the change log', flat('CHANGELOG.md'), ...
+                    'Validation coverage behind the Supported label', 'The dispersion parameterization'};
+            for k = 1:size(gaps, 1)
+                list = extractBetween(gaps{k,2}, gaps{k,3}, gaps{k,4});
+                testCase.assertNumElements(list, 1, sprintf( ...
+                    'the list of gaps in %s was not found; update this test', gaps{k,1}));
+                testCase.verifyTrue(contains(list{1}, 'gamma analysis 29', 'IgnoreCase', true), sprintf( ...
+                    'the list of gaps in %s does not name gamma analysis 29', gaps{k,1}));
+                testCase.verifyTrue(contains(list{1}, 'only when asked'), sprintf( ...
+                    ['the list of gaps in %s does not say that the recovery test ' ...
+                    'of gamma analysis 29 runs only when asked'], gaps{k,1}));
+            end
+        end
+
+        function testChangelogStatesTheCmdStanRequirement(testCase)
+            % PsyRAT accepts one CmdStan version, and without it the home
+            % screen does not open. The release notes are a copy of the newest
+            % change log section, so that section must say so. The version is
+            % read from the program: a new pin turns this test red until the
+            % text follows.
+            version = psyrat_dependentsversions();
+            txt = fileread(fullfile(testCase.projectRoot(), 'CHANGELOG.md'));
+            sections = regexp(txt, '(?m)^## (?=\d)', 'split');
+            testCase.assertGreaterThan(numel(sections), 2, ...
+                'the change log has no version sections; update this test');
+            newest = regexprep(sections{2}, '\s+', ' ');
+            testCase.verifyTrue(contains(newest, ...
+                sprintf('accepts CmdStan %s only', version.cmdstan)), ...
+                'the newest change log section does not state the CmdStan requirement');
+            testCase.verifyFalse(contains(newest, 'preferring the newest CmdStan version'), ...
+                'the newest change log section still says that the newest CmdStan is preferred');
+        end
+
+        function testGammaScaleTextMatchesTheTwoForms(testCase)
+            % The two gamma scale options assume different noise. Under log-nu
+            % the conditional variance follows the square of the mean; under
+            % location-scale, the default, each participant has one conditional
+            % SD per event. Section 15.4 used to give the first rule for the
+            % whole family, and several texts said that the choice changes
+            % nothing in analysis 5.
+            root = testCase.projectRoot();
+            flat = @(varargin) regexprep(fileread(fullfile(root, varargin{:})), '[\s>]+', ' ');
+            ch15 = flat('documentation', 'manual', '15_advanced-designs.md');
+            testCase.verifyTrue(contains(ch15, ...
+                'With log-nu, the conditional variance scales with the square of the mean.'));
+            testCase.verifyTrue(contains(ch15, ...
+                'each participant has one conditional SD per event'));
+            testCase.verifyFalse(contains(ch15, ...
+                'with a log link, so that the conditional variance scales'));
+            testCase.verifyTrue(contains(ch15, ...
+                'fit log-nu as well and report both results'));
+            testCase.verifyTrue(contains(ch15, ...
+                'limited to the noisier event: D of the difference score was not too high'));
+            testCase.verifyTrue(contains(flat('documentation', 'manual', ...
+                '07_processing.md'), 'fit Log-nu as well and report both results'));
+            testCase.verifyFalse(contains(ch15, ...
+                'coefficients the parameterization does not change'));
+            matrix = flat('documentation', 'model_availability_matrix.md');
+            testCase.verifyFalse(contains(matrix, 'coefficients are parameterization-invariant'));
+            testCase.verifyFalse(contains(matrix, 'coefficients are unchanged by the parameterization'));
+        end
+
+        function testGaussianDodLimitsAreStated(testCase)
+            % For Gaussian data PsyRAT withholds dependability of the static
+            % difference of differences (analysis 9) at unequal trial counts,
+            % and the heatmaps and the residual variances at any counts. Each
+            % section that describes these outputs must say so in one
+            % paragraph. The first check ties the test to the program.
+            notes = fileread(fullfile(testCase.projectRoot(), 'subroutines', ...
+                'calculation', 'psyrat_gaussian9_notes.m'));
+            limits = {'withheld when effective trial counts differ', ...
+                'component heatmaps are withheld'};
+            for k = 1:numel(limits)
+                testCase.assertTrue(contains(notes, limits{k}), sprintf( ...
+                    'psyrat_gaussian9_notes no longer says "%s"; update this test', limits{k}));
+            end
+            % chapter, first heading, heading after it, words of the paragraph
+            cases = { ...
+                '05_choosing-an-analysis.md', '## 5.4', '## 5.5', {'withheld','unequal'}; ...
+                '09_viewing-results.md', '## 9.4', '## 9.5', {'withheld','unequal','heatmaps'}; ...
+                '15_advanced-designs.md', '## 15.3', '## 15.4', {'withheld','unequal','heatmaps'}; ...
+                '16_analysis-reference.md', '### Analysis 9:', '## 16.5', {'withheld','unequal'}};
+            for k = 1:size(cases, 1)
+                paragraphs = localParagraphs(testCase.ManualDir, cases{k,1:3});
+                hit = contains(paragraphs, 'Gaussian');
+                for w = cases{k,4}
+                    hit = hit & contains(paragraphs, w{1}, 'IgnoreCase', true);
+                end
+                testCase.verifyTrue(any(hit), sprintf( ...
+                    ['%s, %s: no paragraph gives the limits of the Gaussian ' ...
+                    'difference of differences'], cases{k,1}, cases{k,2}));
+            end
+        end
+
+        function testGamma1516FitCheckIsDescribed(testCase)
+            % Fits of gamma analyses 15 and 16 start at other iteration counts
+            % than all other designs and have to pass a stricter check. Section
+            % 15.6 gives the rules, with the numbers of the policy that the
+            % program applies.
+            P = psyrat_gamma_difftrt_policy();
+            gate = P.gate;
+            thousands = @(n) regexprep(sprintf('%d', n), '(\d)(\d{3})$', '$1,$2');
+            percent = @(x) sprintf('%g%%', 100*x);
+            check = strjoin(localParagraphs(testCase.ManualDir, '15_advanced-designs.md', ...
+                '#### Run length and fit check of analyses 15 and 16', '#'), ' ');
+            needles = { ...
+                [thousands(P.sampler.num_warmup) ' warmup'], ...
+                [thousands(P.sampler.num_samples) ' sampling'], ...
+                sprintf('acceptance rate is %.2f', P.sampler.adapt_delta), ...
+                sprintf('maximum tree depth %d', P.sampler.max_treedepth), ...
+                sprintf('E-BFMI below %.1f', gate.ebfmi_min), ...
+                sprintf('R-hat below %.2f', gate.rhat_max), ...
+                sprintf('at least %d', gate.ess_bulk_min), ...
+                regexprep(sprintf('at most %.3f', gate.bounded.mcse_abs_max), ' 0\.', ' .'), ...
+                [percent(gate.positive.mcse_rel_mean_max) ' of the average'], ...
+                [percent(gate.positive.mcse_rel_sd_max) ' of the posterior SD'], ...
+                [thousands(gate.positive.ess_endpoint_min) ' effective draws']};
+            for k = 1:numel(needles)
+                testCase.verifyTrue(contains(check, needles{k}), sprintf( ...
+                    'Section 15.6 does not give this rule for analyses 15 and 16: %s', needles{k}));
+            end
+            testCase.assertEqual([P.refit.max_doublings gate.ess_tail_min], ...
+                [2 gate.ess_bulk_min], 'the policy has changed; update Section 15.6 and this test');
+            testCase.verifyTrue(contains(check, 'at most twice'), ...
+                'Section 15.6 does not say how often analyses 15 and 16 are fitted again');
+
+            % A general rule must not be read as the rule for these two.
+            general = { ...
+                '04_gtheory.md', '### Convergence', '#'; ...
+                '07_processing.md', '## 7.4', '## 7.5'; ...
+                '07_processing.md', '### Convergence, and the rerun offer', '#'; ...
+                '09_viewing-results.md', '### Two notices', '#'; ...
+                '14_scripting.md', '## 14.3', '## 14.4'; ...
+                '18_troubleshooting.md', '## 18.3', '## 18.4'};
+            for k = 1:size(general, 1)
+                paragraphs = localParagraphs(testCase.ManualDir, general{k,:});
+                named = ~cellfun('isempty', regexp(paragraphs, ...
+                    'analyses 15(,? and|,) 16', 'once'));
+                testCase.verifyTrue(any(named & contains(paragraphs, 'stricter')), sprintf( ...
+                    '%s, %s: the exception for gamma analyses 15 and 16 is missing', general{k,1:2}));
+            end
+
+            % The tables of defaults give both counts.
+            root = testCase.projectRoot();
+            counts = {num2str(P.sampler.num_warmup), num2str(P.sampler.num_samples)};
+            tables = { ...
+                fullfile('manual', '04_gtheory.md'), ...
+                    '^\| Warmup iterations \|.*5000', '^\| Sampling iterations \|.*5000'; ...
+                fullfile('manual', '14_scripting.md'), ...
+                    '^\| `warmup` \|.*5000', '^\| `sampling` \|.*5000'; ...
+                fullfile('reference', '01_running-an-analysis.md'), ...
+                    '^\| `warmup` \| 5000', '^\| `sampling` \| 5000'};
+            for k = 1:size(tables, 1)
+                lines = regexp(fileread(fullfile(root, 'documentation', tables{k,1})), ...
+                    '\r?\n', 'split');
+                for c = 1:2
+                    row = lines(~cellfun('isempty', regexp(lines, tables{k,c+1}, 'once')));
+                    testCase.assertNumElements(row, 1, sprintf( ...
+                        '%s: expected one row %s', tables{k,1}, tables{k,c+1}));
+                    plain = strrep(row{1}, ',', '');
+                    testCase.verifyTrue(contains(plain, '15 and 16') && contains(plain, counts{c}), ...
+                        sprintf('%s: the row does not give the default of analyses 15 and 16: %s', ...
+                        tables{k,1}, row{1}));
+                end
+            end
+        end
+
+        function testOlderCmdStanIsDescribedAsAbsent(testCase)
+            % A CmdStan of another version counts as absent, so an automatic
+            % scripted run falls back to a native engine
+            % (TestV240Pin/anOlderReleaseAloneCountsAsAbsent). Three passages
+            % used to say that such a run stops.
+            version = psyrat_dependentsversions();
+            for f = {'07_processing.md', '14_scripting.md', 'appendix-a_glossary.md'}
+                txt = regexprep(fileread(fullfile(testCase.ManualDir, f{1})), '\s+', ' ');
+                wrong = regexp(txt, '(older than|below) the (supported )?minimum', 'match');
+                testCase.verifyEmpty(wrong, sprintf( ...
+                    '%s still describes a minimum CmdStan version', f{1}));
+            end
+            choosing = strjoin(localParagraphs(testCase.ManualDir, '14_scripting.md', ...
+                '## 14.5', '## 14.6'), ' ');
+            testCase.verifyTrue(contains(choosing, version.cmdstan), ...
+                'Section 14.5 does not name the CmdStan version that PsyRAT accepts');
+            testCase.verifyTrue(contains(choosing, 'another version counts as absent'), ...
+                'Section 14.5 does not say what happens when only another version is present');
+        end
+
     end
 end
 
 % ---- local helpers ----------------------------------------------------------
+
+function entries = localManifestEntries(file)
+%Lines of an export manifest, without comments and empty lines.
+entries = strtrim(regexp(fileread(file), '\r?\n', 'split'));
+entries = entries(~cellfun(@isempty, entries) & ~startsWith(entries, '#'));
+end
 
 function tf = localIsExportIgnored(fullpath, root, ignored)
 %True when fullpath is covered by one of the .gitattributes export-ignore
@@ -394,6 +633,27 @@ for k = 1:numel(ignored)
             ['^' regexptranslate('wildcard', e) '$'], 'once'))
         tf = true; return
     end
+end
+end
+
+function numbers = localAnalysisNumbers(sentence)
+%Analysis numbers named in a sentence. "5 to 14" and "1-4" are ranges.
+numbers = [];
+for tok = regexp(sentence, '(\d+)(?: to |-)(\d+)|(\d+)', 'tokens')
+    ends = str2double(tok{1}(~cellfun(@isempty, tok{1})));
+    numbers = [numbers, ends(1):ends(end)]; %#ok<AGROW>
+end
+end
+
+function paragraphs = localParagraphs(folder, file, first, after)
+%Paragraphs of a chapter from the heading FIRST to the heading AFTER, each on
+% one line. An empty result means that the heading FIRST is missing.
+txt = strrep(fileread(fullfile(folder, file)), sprintf('\r\n'), newline);
+section = extractBetween(txt, [newline first], [newline after]);
+paragraphs = {};
+if ~isempty(section)
+    parts = regexp(section{1}, '\n\s*\n', 'split');
+    paragraphs = strtrim(regexprep(parts, '\s+', ' '));
 end
 end
 

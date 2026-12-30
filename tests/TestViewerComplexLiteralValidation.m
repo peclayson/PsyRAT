@@ -222,8 +222,11 @@ function [sawDialog, nOutputs] = localRunDod(testCase, labelprefix, text)
 close('all', 'force');
 cleanup = onCleanup(@() close('all', 'force')); %#ok<NASGU>
 
-psyrat_startview_dodiff('psyrat_prefs', psyrat_defaults, ...
-    'psyrat_data', localStamp(PsyRATTestDataFactory.makeDoDRelData()));
+pd = localStamp(PsyRATTestDataFactory.makeDoDRelData());
+if startsWith(labelprefix,'Heatmap')
+    pd.rel.family = 'gamma';
+end
+psyrat_startview_dodiff('psyrat_prefs', psyrat_defaults, 'psyrat_data', pd);
 
 fig = localViewerFigure(testCase, 'DoD Reliability Setup');
 if ~isempty(text)

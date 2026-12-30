@@ -1,50 +1,31 @@
 classdef TestInstallerBundledCopyNames < PsyRATTestBase
-    %Sweep follow-up F4 (ruled 2026-09-16): the installer's two bundled-copy
-    %helpers built the destination folder from the NAME output of fileparts,
-    %which splits a dotted version at its last dot, so the copied dependents
-    %lost their final version component (MatlabProcessManager-0.5.1 became
-    %MatlabProcessManager-0.5, corroborated live in ~/Documents/MATLAB/
-    %PsyRATDependents; MatlabStan-2.15.1.0 would become MatlabStan-2.15.1; a
-    %future two-component pin such as 0.6 would become MatlabProcessManager-0).
-    %Every lookup that decides a verdict is by content (the one name-based
-    %lookup, psyrat_findmatlabstandir, matches a 10-character prefix that both
-    %spellings share), so the defect was a wrong label, not a wrong verdict,
-    %and the fix keeps the extension: [n e].
-    %
-    %The helpers are local functions of psyrat_installdependents.m and their
-    %copy arm only runs on the legacy-upgrade path (a saved path that predates
-    %the vendored MatlabProcessManager), so they cannot be executed here; this
-    %class pins the SOURCE of both helpers and demonstrates the naming rule on
-    %the pinned version strings.
+    % The installed providers resolve directly from the two dotted bundle
+    % folders. Guided setup must preserve other dependency folders.
 
     methods (Test)
 
         function testBothCopyHelpersKeepTheDottedVersion(testCase)
-            src = fileread(fullfile(testCase.projectRoot(), ...
-                'subroutines', 'installation', 'psyrat_installdependents.m'));
-            helpers = {'psyrat_copybundledmatlabstan', 'psyrat_copybundledmpm'};
-            for k = 1:numel(helpers)
-                %anchor on the DEFINITION line (the helpers are also called by
-                %name earlier in the file, and a call-site segment would hold
-                %none of the strings below and pass the forbid check vacuously)
-                idef = regexp(src, ['\nfunction [^\n]*' helpers{k} '\(wrkdir\)'], 'once');
-                testCase.assertNotEmpty(idef, sprintf( ...
-                    '%s must still be defined under this name', helpers{k}));
-                seg = src(idef + 1:end);
-                nextf = strfind(seg, [newline 'function ']);
-                if ~isempty(nextf)
-                    seg = seg(1:nextf(1));
-                end
-                testCase.assertEqual(numel(strfind(seg, 'copyfile(bundledsrc,')), 1, sprintf( ...
-                    '%s segment must be the helper body (positive control)', helpers{k}));
-                testCase.verifyEqual(numel(strfind(seg, '[~,foldername] = fileparts(bundledsrc);')), 0, ...
-                    sprintf(['%s must not drop the last version component: the NAME ' ...
-                    'output of fileparts splits a dotted folder name at its last dot'], helpers{k}));
-                testCase.verifyEqual(numel(strfind(seg, '[~,n,e] = fileparts(bundledsrc);')), 1, ...
-                    sprintf('%s must take the name AND extension of the bundled folder', helpers{k}));
-                testCase.verifyEqual(numel(strfind(seg, 'foldername = [n e];')), 1, ...
-                    sprintf('%s must rebuild the destination name from both parts', helpers{k}));
-            end
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            root = fixture.makeRoot(fullfile(fixture.Work,'ready'),'ready');
+            setenv('STAN_HOME',root);
+            alternatives = fullfile(fixture.Work,'providers');
+            mkdir(alternatives);
+            fixture.write(fullfile(alternatives,'StanModel.m'),sprintf('function StanModel\nend\n'));
+            fixture.write(fullfile(alternatives,'processManager.m'),sprintf('function processManager\nend\n'));
+            addpath(alternatives,'-begin');
+            rehash;
+            testCase.assertEqual(which('StanModel.m'),fullfile(alternatives,'StanModel.m'));
+            testCase.assertEqual(which('processManager.m'),fullfile(alternatives,'processManager.m'));
+            [active,~] = psyrat_cmdstan_bundle_active();
+            testCase.assertFalse(active);
+
+            psyrat_installdependents();
+            testCase.verifyEqual(which('StanModel.m'),fullfile(fixture.StanBundle,'StanModel.m'));
+            testCase.verifyEqual(which('processManager.m'),fullfile(fixture.MpmBundle,'processManager.m'));
+            [active,detail] = psyrat_cmdstan_bundle_active();
+            testCase.verifyTrue(active,detail);
+            testCase.verifyEqual(strtrim(fileread(fixture.EventLog)),'psyrat_start', ...
+                'an already ready installation relaunches once without any install or choice dialog');
         end
 
         function testTheNamingRuleReconstructsThePinnedFolders(testCase)
@@ -74,14 +55,33 @@ classdef TestInstallerBundledCopyNames < PsyRATTestBase
         end
 
         function testTheRmolddepsCommentNoLongerClaimsIdenticalNames(testCase)
-            %The comment above rmolddeps' targets said the installed copies
-            %"carry identical folder names"; with the truncation that was false
-            %for MatlabProcessManager. After the fix the copies do carry the
-            %bundled names, and the comment says so in those words.
-            src = fileread(fullfile(testCase.projectRoot(), ...
-                'subroutines', 'installation', 'psyrat_installdependents.m'));
-            testCase.verifyEqual(numel(strfind(src, 'also carry the bundled folder names')), 1, ...
-                'the rmolddeps comment must describe the copied names as the bundled names');
+            fixture = PsyRATCmdStanDiscoveryFixture(testCase);
+            parent = fullfile(fixture.UserHome,'PsyRATDependents');
+            names = {'MatlabStan-2.15.1.0','MatlabStan-2.15.1', ...
+                'MatlabProcessManager-0.5.1','MatlabProcessManager-0.5'};
+            for k = 1:numel(names)
+                fixture.write(fullfile(parent,names{k},'keep.txt'),names{k});
+            end
+            invalid = fixture.makeRoot(fullfile(fixture.Work,'invalid'),'spoof');
+            ready = fixture.makeRoot(fullfile(fixture.Work,'ready'),'ready');
+            fields = struct('cmdstan',0,'matlabstan',0,'matlabprocessmanager',0);
+            setenv('STAN_HOME',invalid);
+            [~,~,~,~,selector,state] = psyrat_locate_ready_cmdstan();
+            testCase.assertEqual({selector,state},{'STAN_HOME','invalidpin'});
+            psyrat_installdependents('depvercheck',fields);
+            testCase.verifyEqual(strtrim(fileread(fixture.EventLog)),'errordlg');
+            testCase.verifyEqual(getenv('STAN_HOME'),invalid);
+
+            setenv('STAN_HOME',ready);
+            psyrat_installdependents('depvercheck',fields);
+            testCase.verifyEqual(strsplit(strtrim(fileread(fixture.EventLog)),newline), ...
+                {'errordlg','psyrat_start'});
+            testCase.verifyEqual(getenv('STAN_HOME'),ready);
+            entries = dir(parent);
+            testCase.verifyEqual(sort(setdiff({entries.name},{'.','..'})),sort(names));
+            for k = 1:numel(names)
+                testCase.verifyEqual(fileread(fullfile(parent,names{k},'keep.txt')),names{k});
+            end
         end
 
     end

@@ -33,13 +33,15 @@ function T = psyrat_dynrel_varcomp_concat(summ)
 %     along with this program (gpl.txt). If not, see
 %     <http://www.gnu.org/licenses/>.
 
+gamma29 = psyrat_gamma29_check(summ);
 parts = cell(numel(summ.strata),1);
 for s = 1:numel(summ.strata)
     st = summ.strata(s);
     vc = st.varcomp;
     h = height(vc);
     vc.stratum = repmat(string(st.label),h,1);
-    %The gamma difference variant carries PER-EVENT n' (st.obs_ev) and its surface
+    %The gamma difference variant (and since G148 the Gaussian non-concurrent
+    %one, when a pair is resolved) carries PER-EVENT n' (st.obs_ev) and its surface
     %is computed at those exact counts; the scalar st.obs is only their mean and
     %would stamp a count neither event has (the reference ERP design is 49 error
     %vs 341 correct trials). Emit the two exact counts as their own NUMERIC
@@ -53,6 +55,16 @@ for s = 1:numel(summ.strata)
         vc.n_trials_cell4 = repmat(st.obs_ev(4),h,1);
         lead = {'stratum','n_trials_cell1','n_trials_cell2',...
             'n_trials_cell3','n_trials_cell4'};
+        if gamma29
+            for q = 1:4
+                name = sprintf('n_occasions_cell%d',q);
+                vc.(name) = repmat(st.nocc_ev(q),h,1);
+                lead{end+1} = name; %#ok<AGROW>
+            end
+            vc.surface_invalid_max = repmat(max(st.invalid_frac(:)),h,1);
+            vc.surface_invalid_points = repmat(nnz(st.invalid_frac > 0),h,1);
+            vc.surface_points = repmat(numel(st.invalid_frac),h,1);
+        end
     elseif isfield(st,'obs_ev') && numel(st.obs_ev) == 2
         vc.n_trials_event1 = repmat(st.obs_ev(1),h,1);
         vc.n_trials_event2 = repmat(st.obs_ev(2),h,1);

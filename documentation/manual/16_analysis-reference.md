@@ -62,8 +62,8 @@ No, Estimate subject-specific error variances set to No.
 **Notes:** This is the design the D-study machinery was built for. You get the
 dependability-against-trials curve, the trial-count cutoff, and the
 participant-inclusion table. Gamma is available; the location-scale
-parameterization is not, because a single-mean design gives the same
-coefficients under either one.
+parameterization is not, because it would change the coefficients of this
+design little.
 
 **See:** Rocha et al. (2026), Table 2.
 
@@ -134,9 +134,10 @@ you want a coefficient for each combination.
 **Opens in:** View Results Setup, the single-session viewer.
 
 **Notes:** The number of strata is the product of the two level counts, so a
-design with three groups and four events fits twelve separate models and takes
-roughly twelve times as long. Trim with Select Groups and Select Events before
-committing to a long run.
+design with three groups and four events has twelve strata. On CmdStan the
+groups are estimated inside one model per event, so that design runs four fits,
+and each added stratum adds parameters and data to estimate. Trim with Select
+Groups and Select Events before committing to a long run.
 
 **See:** Rocha et al. (2026), Table 2.
 
@@ -211,9 +212,15 @@ columns are fitted as separate strata, as in analyses 2 to 4.
 parameterizations ([Section 5.4](05_choosing-an-analysis.md)).
 
 > RESTRICTED under gamma, in both parameterizations: with few occasion levels,
-> the variance components and pooled residual are not recovered at level as
-> posterior means, while generalizability and dependability stayed within about
-> .03 and .06 of the truth in the reviewed captures. You acknowledge a notice
+> the variance components and pooled residual are not recovered at level,
+> while generalizability and dependability stayed within about
+> .03 and .06 of the truth in the reviewed captures, whose scores averaged near 5.5
+> ([Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)).
+> That is no bound: with few occasions, dependability across occasions can be further
+> off ([Section 5.4](05_choosing-an-analysis.md#54-what-is-supported-and-what-carries-a-caveat)).
+> Averages of variances, standard deviations and SEMs are withheld, because their posterior
+> means are infinite with any number of occasions.
+> You acknowledge a notice
 > when you press Analyze, the viewer and saved figures carry a note, and every
 > exported table carries a Design maturity: RESTRICTED line. Gaussian runs of
 > this design are Supported and carry no such line.
@@ -258,13 +265,14 @@ than either score behind it.
 **Status:** Supported under the Gaussian family. The non-concurrent gamma
 variant is Supported. Under the gamma family with correlated residuals, the
 per-participant dispersion arm (`'dispersion', 1`) is Experimental, and the
-default global-dispersion arm (`'dispersion', 2`) is Tractability checked,
-robustness not.
+default arm with one dispersion per event (`'dispersion', 2`) is Tractability
+checked, robustness not.
 
 > EXPERIMENTAL under gamma with per-participant dispersion (`dispersion` 1):
-> convergence has not been validated in this release, and exported tables from
+> convergence has been checked for few sample sizes only
+> ([Section 5.4](05_choosing-an-analysis.md)), and exported tables from
 > that arm carry an EXPERIMENTAL line in their headers. The default
-> global-dispersion arm (`dispersion` 2) carries a header line saying its one
+> arm (`dispersion` 2) carries a header line saying its one
 > check established tractability, not robustness. Gaussian runs of this design
 > are Supported and carry no such line.
 
@@ -272,7 +280,8 @@ robustness not.
 the difference between them.
 
 **Data:** `id`, `meas`, and `event` with exactly two unique event types;
-optional `group`. No occasion column.
+optional `group`. No occasion column. With residual
+covariance, both events need the same number of trials within each participant.
 
 **GUI:** Specify Inputs, Event Type set to the condition column, with exactly
 two events selected under Select Events. Preferences: Estimate internal
@@ -296,6 +305,9 @@ Statistics and Machine Learning Toolbox even on the CmdStan path; without it,
 preflight refuses the run before anything is compiled and names the toolbox.
 Criterion Score Outputs is not offered for this design
 ([Section 9.7](09_viewing-results.md)).
+Under gamma with residual covariance on, at most 1,000 posterior draws are converted, each
+with one simulation of 150 participants and 40 trials. Its error is part of the reported
+interval and usually widens it.
 
 **See:** Rocha et al. (2026), Table 6.
 
@@ -306,16 +318,17 @@ family with correlated residuals; the non-concurrent gamma variant is
 Supported.
 
 > EXPERIMENTAL under gamma with correlated residuals: that variant's only gamma
-> arm uses per-participant dispersion, convergence has not been validated in
-> this release, and its exported tables carry an EXPERIMENTAL line in their
-> headers. The non-concurrent gamma variant and Gaussian runs of this design
+> arm uses per-participant dispersion, whose convergence has been checked for few
+> sample sizes only ([Section 5.4](05_choosing-an-analysis.md)), and its exported
+> tables carry an EXPERIMENTAL line in their headers. The non-concurrent gamma variant and Gaussian runs of this design
 > are Supported and carry no such line.
 
 **Use when:** You want each participant's own difference-score reliability from
 a single session.
 
 **Data:** `id`, `meas`, and `event` with exactly two unique event types;
-optional `group`. No occasion column.
+optional `group`. No occasion column. With residual covariance, both events need
+the same number of trials within each participant.
 
 **GUI:** As analysis 7, with Preferences, Estimate subject-specific error
 variances set to Yes.
@@ -330,7 +343,9 @@ concurrent variant).
 **Notes:** Under the Gaussian family the concurrent variant estimates a
 residual correlation for each participant, unlike analysis 7's single
 population correlation; under gamma it delegates to analysis 7's population
-copula and folds the per-person cross-covariance in downstream. The gamma
+copula and folds the per-person cross-covariance in downstream. As in analysis 7, at most
+1,000 posterior draws are converted by simulation, with 1,000 simulated pairs of scores per
+draw for the residual covariance. The gamma
 concurrent variant also requires the Statistics and Machine Learning Toolbox
 even on the CmdStan path, and preflight refuses the run before anything is
 compiled without it. The concurrent gamma variant has no non-experimental
@@ -343,6 +358,7 @@ difference rows in a labeled section per group after the event rows, and
 difference row's flag, not the event rows' flags, decides which participants
 are retained and what the Save IDs lists contain
 ([Chapter 15](15_advanced-designs.md), [Chapter 14](14_scripting.md)).
+The coefficient and ICC of the group use the error variances averaged over participants.
 Criterion Score Outputs is not offered for this design
 ([Section 9.7](09_viewing-results.md)).
 
@@ -353,21 +369,24 @@ Criterion Score Outputs is not offered for this design
 **Status:** Supported under the Gaussian family. The non-concurrent gamma
 variant is Supported. Under the gamma family with correlated residuals, the
 per-participant dispersion arm (`'dispersion', 1`) is Experimental, and the
-default global-dispersion arm (`'dispersion', 2`) is Tractability checked,
-robustness not.
+default arm with one dispersion per event (`'dispersion', 2`) is Tractability
+checked, robustness not.
 
 > EXPERIMENTAL under gamma with per-participant dispersion (`dispersion` 1):
-> convergence has not been validated in this release, and exported tables from
+> convergence has been checked for few sample sizes only
+> ([Section 5.4](05_choosing-an-analysis.md)), and exported tables from
 > that arm carry an EXPERIMENTAL line in their headers. The default
-> global-dispersion arm (`dispersion` 2) carries a header line saying its one
-> check established tractability, not robustness. Gaussian runs of this design
+> arm (`dispersion` 2) carries a header line saying that its
+> checks establish tractability, not robustness. Gaussian runs of this design
 > are Supported and carry no such line.
 
 **Use when:** Two conditions measured on two or more occasions, and the score
 of interest is the difference.
 
 **Data:** `id`, `meas`, `time`, and `event` with exactly two unique event
-types; optional `group`.
+types; optional `group`. With residual
+covariance, both events need the same number of trials within each participant and
+occasion.
 
 **GUI:** As analysis 7, with Occasion ID also set on Specify Inputs and
 Estimate subject-specific error variances left on No.
@@ -385,6 +404,49 @@ and the facet main effects (occasions especially) are the weakly identified
 ones at realistic occasion counts. Read the person and person-by-facet
 components first. Criterion Score Outputs is not offered for this design
 ([Section 9.7](09_viewing-results.md)).
+Under gamma with residual covariance on, at most 600 posterior draws are converted, each
+with one simulation of 150 participants, 40 trials and 8 occasions. Its error is part of the
+reported interval and usually widens it.
+
+**Gamma.** Read [Section 15.4](15_advanced-designs.md) before you report D or G
+across occasions (stability, or equivalence and stability). In simulated data with
+two occasions and separate trials, D for equivalence and stability was off by more
+than .10 in 44% of the data sets for a score from one occasion and in 64% for the
+average of both. With three occasions and the same trials it was 44% and 52%, with
+four occasions and separate trials 16% and 33%. For stability alone the shares were
+50% and 68%, 49% and 53%, and 20% and 36%. D and G within one occasion
+(equivalence), which the viewer shows first, were within about .03 of the truth on
+average in the designs with three and four occasions. They say how well other trials
+of the same occasion would repeat the score, not how well another occasion would.
+With separate trials and few occasions they come out too high: by about .03 on
+average with four occasions, and by .06 to .07 with two occasions and 40
+participants (in smaller data sets by .04 with 24 and .10 to .11 with 12).
+
+Events from separate trials are sampled with Adapt delta 0.99, because lower values
+left divergent transitions in small data sets. Check the count all the same. With
+the default settings none of 48 small simulated data sets had any (12 or 24
+participants, two occasions, 8 or 12 trials per event, none missing, all simulated
+from one set of variances); with 0.95 it was five. In data sets with 24 participants
+it was four of 48 with missing trials and none of 24 with other variances; data sets
+with 12 participants were not tried with missing trials. If your fit has any, run it once more with
+Adapt delta 0.999 and Max tree depth 12: among seven data sets that still had some,
+this removed them in two (one transition each), left fewer in three and did not help
+in two. If some remain, give their number when you report the values. G and D
+differed by at most .005 between the two runs in six of the seven.
+
+Do not run fewer warmup iterations than the default 5,000. If participants differ in
+how they respond to particular trials by much more than the noise of a single score,
+a chain first counts these differences as noise, and G and D are wrong until it has
+found them. In simulated data with 24 participants, 50 trials and single scores with
+an SD of only 3% to 7% of their mean, this took up to 1,900 iterations with separate
+trials.
+
+The covariances between the events pair the k-th trial of one with the k-th trial of
+the other, in the order of the rows, also when the events come from separate trials.
+When all scores of a participant are identical or nearly identical, a dispersion of
+their own makes the chains stall or diverge: leave that participant out, or, for
+events from the same trials, keep the default of one dispersion per event
+(`dispersion` 2).
 
 **See:** Rocha et al. (2026), Table 6, two-facet form.
 
@@ -423,11 +485,16 @@ labels in ERP_1 to ERP_4 order.
 
 **Notes:** Residual covariance is unavailable in every family, and a concurrent
 request is rejected rather than ignored: the contrast is defined with all four
-constituents treated as measured on distinct trials. The contrast weights are
+constituents treated as not measured together. The contrast weights are
 fixed at 1, -1, -1, 1. The intraclass correlations this design reports are
 single-observation quantities, derived rather than taken from the published
 difference-score table; the variance-component table and the results window
-label them single-observation (n' = 1).
+label them single-observation (n' = 1). For Gaussian data, dependability is
+withheld at unequal trial counts. All of its Gaussian coefficients use the residual
+variance of a typical participant at a typical trial, not an average over participants. The
+residual variances and the heatmaps are
+withheld at any counts, because their posterior means do not exist
+([Section 9.4](09_viewing-results.md#94-difference-of-differences-results)).
 
 **See:** Toolbox convention, built on the Rocha et al. (2026) Table 6
 difference-score partitioning.
@@ -501,9 +568,15 @@ you want both views, one fit gives you both.
 parameterizations ([Section 5.4](05_choosing-an-analysis.md)).
 
 > RESTRICTED under gamma, in both parameterizations: with few occasion levels,
-> the variance components and pooled residual are not recovered at level as
-> posterior means, while generalizability and dependability stayed within about
-> .03 and .06 of the truth in the reviewed captures. You acknowledge a notice
+> the variance components and pooled residual are not recovered at level,
+> while generalizability and dependability stayed within about
+> .03 and .06 of the truth in the reviewed captures, whose scores averaged near 5.5
+> ([Section 15.6](15_advanced-designs.md#156-priors-and-what-they-assume-about-your-scale)).
+> That is no bound: with few occasions, dependability across occasions can be further
+> off ([Section 5.4](05_choosing-an-analysis.md#54-what-is-supported-and-what-carries-a-caveat)).
+> Averages of variances are withheld, because their posterior means are infinite with any
+> number of occasions.
+> You acknowledge a notice
 > when you press Analyze, the viewer and saved figures carry a note, and every
 > exported table carries a Design maturity: RESTRICTED line. Gaussian runs of
 > this design are Supported and carry no such line.
@@ -536,9 +609,12 @@ as findings.
 parameterizations ([Section 5.4](05_choosing-an-analysis.md)).
 
 > RESTRICTED under gamma, in both parameterizations: with few occasion levels,
-> the variance components and pooled residual are not recovered at level as
-> posterior means, and generalizability and dependability are biased low,
-> while participant ordering is kept. You acknowledge a notice when you press
+> the variance components and pooled residual are not recovered at level, and
+> generalizability and dependability are biased low, while participant ordering is kept.
+> With two occasions, D across occasions came out about .14 too low in 100 simulated
+> data sets, all with divergent transitions. G was recovered in these data sets.
+> Averages of variances and SEMs are withheld, because their posterior means are infinite
+> with any number of occasions. You acknowledge a notice when you press
 > Analyze, the viewer and saved figures carry a note, and every exported table
 > carries a Design maturity: RESTRICTED line. Gaussian runs of this design are
 > Supported and carry no such line.
@@ -622,26 +698,39 @@ Rocha et al. (2026), Table 6.
 
 ### Analysis 17: Dynamic difference-score reliability, correlated residuals
 
-**Status:** Supported.
+**Status:** Supported under Gaussian. Experimental under Gamma.
 
 **Use when:** As analysis 12, and the two conditions are recorded on the same
 trials so their residuals are coupled.
 
-**Data:** As analysis 12.
+**Data:** As analysis 12, with the same number of trials for both events within each
+participant.
 
 **GUI:** As analysis 12, with Estimate residual covariance for co-occurring
 events set to Yes.
 
 **Scripted:** `'dynrel', 2, 'diffest', 2, 'diffrescor', 2` plus `dim1col`.
 
-**Engines:** CmdStan, or native HMC.
+**Engines:** CmdStan for both families. Native HMC for Gaussian only.
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** Gaussian only. The gamma family has no implementation of this
-design, and a gamma request is rejected before the fit starts. Unlike the
-static difference designs, switching residual covariance on here changes the
-analysis number, so the two runs are labeled differently in the output.
+**Gamma.** Use positive observations and complete pairs in the same trial
+order for both events. The pairing uses position. Equal counts cannot detect
+a swap. Use `'family','gamma'`, `'gammascale',1`, and `'dispersion',2` with
+the options above. The shape for each event is shared across participants at
+a given moderator value. One latent correlation applies to all pairs.
+The likelihood clips extreme marginal probabilities. This approximation
+can change gradients for extreme scores. Without the Statistics and Machine
+Learning Toolbox, preflight refuses the run before anything is compiled, although
+this design calls none of its functions.
+
+The allocation study examined group G and D at 20 future pairs with one
+moderator. It used 36 or 72 people with 16 fitted pairs, or 36 people with
+32 pairs. Some intervals for D were conservative at a correlation of .60.
+The fitted priors do not support finite posterior means for the raw
+variances, pooled covariance and residual SD. The component tables show
+variance and covariance intervals. The residual SD mean is unavailable.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
 Rocha et al. (2026), Table 6.
@@ -653,7 +742,8 @@ Rocha et al. (2026), Table 6.
 **Use when:** As analysis 13, with co-occurring conditions, and one residual
 correlation shared across the sample.
 
-**Data:** As analysis 12.
+**Data:** As analysis 12, with the same number of trials for both events within each
+participant.
 
 **GUI:** As analysis 13, with Estimate residual covariance for co-occurring
 events set to Yes, and Specify Inputs, Residual correlation left on Population
@@ -669,9 +759,11 @@ events set to Yes, and Specify Inputs, Residual correlation left on Population
 **Notes:** Under gamma this design is fitted by a modular cut workflow: the
 margins are fitted first without the coupling, and the coupling is estimated
 afterward, so the result is a cut posterior rather than a full Bayesian one.
-The exported provenance says so on every table. Under gamma, this design also
-requires the Statistics and Machine Learning Toolbox; without it, preflight
-refuses the run before anything is compiled. The Gaussian arm is an ordinary
+The exported provenance says so on every table. The coupling is estimated for at most
+500 posterior draws of each fit, and all results of the fit use these draws only; the same
+holds for analysis 20. Under gamma, preflight also
+refuses the run when the Statistics and Machine Learning Toolbox is missing,
+although this design calls none of its functions. The Gaussian arm is an ordinary
 joint fit.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
@@ -679,37 +771,60 @@ Rocha et al. (2026), Table 6.
 
 ### Analysis 21: Subject-level dynamic difference-score reliability, per-participant residual correlation
 
-**Status:** Supported.
+**Status:** Supported under the Gaussian family. Under the gamma family it runs
+with location-scale only, in the narrower scope and with the feasibility
+evidence described in [Chapter 15](15_advanced-designs.md), Section 15.5.
 
 **Use when:** As analysis 19, but the residual coupling itself is expected to
 differ across participants.
 
-**Data:** As analysis 12.
+**Data:** As analysis 12, with the same number of trials for both events within each
+participant.
 
 **GUI:** As analysis 19, with Specify Inputs, Residual correlation set to
 Per-subject. That popup stays grayed out until Estimate internal consistency
 of difference scores is set to Yes: 2-event difference and Estimate
 subject-specific error variances and Estimate residual covariance for
-co-occurring events are both set to Yes.
+co-occurring events are both set to Yes. Under the gamma family, also set
+Preferences, Gamma scale parameterization to Location-scale (absolute residual
+SD); a run left on Automatic stops with a message that names this control.
 
 **Scripted:** `'dynrel', 2, 'diffest', 2, 'ssubjrel', 2, 'diffrescor', 2,
-'ssrescor', 2` plus `dim1col`.
+'ssrescor', 2` plus `dim1col`; under the gamma family, add `'family', 'gamma',
+'gammascale', 2`.
 
-**Engines:** CmdStan, or native HMC.
+**Engines:** CmdStan for either family; native HMC for the Gaussian arm only.
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** Gaussian only; the gamma family has no implementation. A separate
-correlation per participant is the most demanding thing this family asks of the
-sampler, so budget warmup accordingly and read the diagnostics before the
-estimates.
+**Notes:** A separate correlation per participant is the most demanding thing
+this family asks of the sampler, so budget warmup accordingly and read the
+diagnostics before the estimates. Under gamma, the design is fitted in three
+stages: the margins of analysis 19 first, then the participant correlations
+from draws of those margins, then each participant's G and D, so the result is
+a cut posterior. The gamma arm runs for one visit, two events, one Dimension 1
+column, and no group column, without within-chain threading, and it requires
+the Statistics and Machine Learning Toolbox. Its method fixes the target
+acceptance (0.90), maximum tree depth (10), and initialization radius (0.1) of
+the marginal fit; the chains, warmup, and saved iterations are those of your
+run, within the method's minimums (2 chains, and 1 warmup and 64 saved
+iterations per chain; Section 15.5). It reports each participant's G and D and
+the location and spread of the participant correlations, with no reliability
+curve, intraclass correlation, or standard error of measurement. Its decision
+about variation of the correlation
+between participants is made only for a result that matches the evaluated
+configuration (80 participants with 24 or 40 complete pairs each, four chains of
+750 warmup and 500 saved iterations, default priors) and whose chain files
+record CmdStan 2.36.0 or 2.38.0; otherwise the result reports the statistic
+without a decision. The toolbox defaults of 5,000 warmup and 5,000 saved
+iterations are outside that configuration.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
 Rocha et al. (2026), Table 6.
 
 ### Analysis 15: Dynamic test-retest difference-score reliability
 
-**Status:** Supported.
+**Status:** Supported under Gaussian. For Gamma location-scale: in 400 simulated data sets with two occasions, group G for the average of both was .02 to .03 too low on average and off by more than .10 in 16% to 21% of them. Group D was not recovered: it was off by more than .10 in 60% or 32%, depending on the planted values. See [Sections 15.4 and 15.6](15_advanced-designs.md).
 
 **Use when:** As analysis 12, with an occasion facet.
 
@@ -720,21 +835,34 @@ event types; optional `dim2` and `group`.
 
 **Scripted:** Pass `timecol` and `dim1col` with `'dynrel', 2, 'diffest', 2`.
 
-**Engines:** CmdStan, or native HMC.
+**Engines:** CmdStan; native HMC is Gaussian-only.
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** Gaussian only; the gamma family has no implementation of the
-two-facet dynamic difference designs. Six crossed cross-condition blocks are
-estimated on top of the dimension slopes, which makes this one of the slower
-fits in the toolbox.
+**Notes:** Six crossed cross-condition mean-effect blocks are estimated with
+moderator slopes. The Gamma version requires `gammascale = 2` and uses a
+joint person mean/log-SD block, also used by analysis 16. Unless you set the
+iteration counts yourself, the gamma versions of both analyses run 1,000 warmup
+and 2,000 sampling iterations per chain, and a stricter fit check applies
+([Section 15.6](15_advanced-designs.md#run-length-and-fit-check-of-analyses-15-and-16)).
+Independent observation
+errors retain nonlinear mean-induced covariance. Its default surface averages
+observation variance over the person population; a typical-person option sets
+person log-SD effects to zero while retaining population mean components.
+Both events must share each participant's occasion set, and trial positions
+must support the assumed ordinal alignment. Count projections and the new
+quartic SD prior are described in
+[gamma_dynamic_twofacet_derivation.md](../gamma_dynamic_twofacet_derivation.md)
+in the documentation folder. The Gamma version is not fully validated: group D
+across two occasions was not recovered (see Status), so report it with its
+interval.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
 Rocha et al. (2026), Table 6.
 
 ### Analysis 16: Subject-level dynamic test-retest difference-score reliability
 
-**Status:** Supported.
+**Status:** Supported under Gaussian. For Gamma location-scale: in 400 simulated data sets with two occasions, group G for the average of both was .02 to .03 too low on average and off by more than .10 in 16% to 21% of them. Group D was not recovered: it was off by more than .10 in 60% or 32%, depending on the planted values. The mean of participant G was within .10 in two earlier data sets. See [Sections 15.4 and 15.6](15_advanced-designs.md).
 
 **Use when:** As analysis 13, with an occasion facet.
 
@@ -746,25 +874,30 @@ variances set to Yes.
 **Scripted:** Pass `timecol` and `dim1col` with `'dynrel', 2, 'diffest', 2,
 'ssubjrel', 2`.
 
-**Engines:** CmdStan, or native HMC.
+**Engines:** CmdStan; native HMC is Gaussian-only.
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** Gaussian only. The dynamic branch is the only route by which a
-subject-level difference score reaches an occasion facet (this analysis and
-its concurrent siblings, analyses 20 and 22); the static equivalent is
-rejected before the fit starts.
+**Notes:** The Gamma location-scale version fits the same likelihood as analysis 15.
+Participant results combine population mean components at each participant's
+moderator values with that participant's observation variance; they are not a
+fully person-conditioned variance decomposition. The reference-surface choice
+does not change those participant results. The same prior, shared-occasion and
+ordinal-trial assumptions as in analysis 15 apply. The dynamic
+branch is the only route by which a subject-level difference score reaches an
+occasion facet; the static equivalent is rejected before fitting.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
 Rocha et al. (2026), Table 6.
 
 ### Analysis 18: Dynamic test-retest difference-score reliability, correlated residuals
 
-**Status:** Supported.
+**Status:** Supported under Gaussian. Development-only under Gamma.
 
 **Use when:** As analysis 15, with co-occurring conditions.
 
-**Data:** As analysis 15.
+**Data:** As analysis 15, with the same number of trials for both events within each
+participant and occasion.
 
 **GUI:** As analysis 15, with Estimate residual covariance for co-occurring
 events set to Yes.
@@ -772,13 +905,34 @@ events set to Yes.
 **Scripted:** Pass `timecol` and `dim1col` with `'dynrel', 2, 'diffest', 2,
 'diffrescor', 2`.
 
-**Engines:** CmdStan, or native HMC.
+**Engines:** CmdStan for both families. Native HMC for Gaussian only.
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** Gaussian only. The bivariate residual is evaluated row by row
-because its scale moves with the dimension. That row-by-row evaluation is the
-main reason this design costs more per draw than analysis 15.
+**Gamma.** Use positive observations and complete pairs in the same trial
+order for both events. The pairing uses position. Equal counts cannot detect
+a swap. Use `'family','gamma'`, `'gammascale',1`, and `'dispersion',2` with
+the options above. The shape for each event is shared across participants at
+a given moderator value. One latent correlation applies to all pairs.
+The likelihood clips extreme marginal probabilities. This approximation
+can change gradients for extreme scores. Without the Statistics and Machine
+Learning Toolbox, preflight refuses the run before anything is compiled, although
+this design calls none of its functions.
+
+Align trial positions across participants and visits as well. The pilot
+used 36 participants, two visits and 20 pairs per visit. None of six
+initial fits passed diagnostics. All six passed after different refits.
+That was an earlier form of the program. The present form samples cell totals
+and had divergent transitions in none of 200 simulated data sets of the
+same size, fitted with 2,000 saved draws in each of four chains (the default is
+5,000). [Section 15.4](15_advanced-designs.md) shows how well G and D were recovered.
+Do not run fewer warmup iterations than the default 5,000. If participants differ in
+how they respond to particular trials by much more than the noise of a single score,
+a chain first counts these differences as noise, and G and D are wrong until it has
+found them. This was seen in simulated data whose single scores had an SD of only 3%
+to 5% of their mean.
+Every prior scale for a log-scale random-effect SD must be below .5. At .5
+or more the averages of the raw variances need not be finite, and the run stops.
 
 **See:** Rast and Clayson (in press), with the difference-score partitioning of
 Rocha et al. (2026), Table 6.
@@ -790,7 +944,8 @@ gamma family.
 
 **Use when:** As analysis 19, with an occasion facet.
 
-**Data:** As analysis 15.
+**Data:** As analysis 15, with the same number of trials for both events within each
+participant and occasion.
 
 **GUI:** As analysis 16, with Estimate residual covariance for co-occurring
 events set to Yes and Residual correlation left on Population (shared).
@@ -802,10 +957,11 @@ events set to Yes and Residual correlation left on Population (shared).
 
 **Opens in:** Dynamic Reliability: View Results.
 
-**Notes:** The gamma arm carries no user-facing status label anywhere in the
-software, so this card is the disclosure. Its two-facet configuration has no
-empirical anchor, so nothing outside the toolbox has been reproduced with it.
-Do not report results from it. Like analysis 19 under gamma, it is a cut
+**Notes:** Under gamma, the results window, the figure, and every export say not to
+report the results. With two occasions this design did not recover D
+in simulated data ([Section 5.4](05_choosing-an-analysis.md)). Its two-facet
+configuration has no empirical anchor, so nothing outside the toolbox has been
+reproduced with it. Do not report results from it. Like analysis 19 under gamma, it is a cut
 posterior and has the same toolbox requirement. The Gaussian arm is an
 ordinary joint fit and is Supported.
 
@@ -818,7 +974,8 @@ Rocha et al. (2026), Table 6.
 
 **Use when:** As analysis 21, with an occasion facet.
 
-**Data:** As analysis 15.
+**Data:** As analysis 15, with the same number of trials for both events within each
+participant and occasion.
 
 **GUI:** As analysis 20, with Residual correlation set to Per-subject.
 
@@ -885,7 +1042,12 @@ et al. (2026) Table 6 difference-score partitioning.
 
 ### Analysis 29: Dynamic test-retest difference-of-differences reliability
 
-**Status:** Supported.
+**Status:** Supported under Gaussian. For Gamma location-scale the evidence is
+one simulated data set. For the typical person, G came out at .83 for a true
+.88. D, which the recovery test does not score, came out at .62 for a true .81.
+The order of the participants by G missed its criterion (rank correlation .45,
+at least .5 required), and their order by D was not recovered. See
+[Section 5.4](05_choosing-an-analysis.md).
 
 **Use when:** As analysis 28, with an occasion facet.
 
@@ -907,6 +1069,20 @@ observed run of this design took about half an hour and wrote a result file of
 roughly 300 MB. Loading a file that size back into the viewer takes a
 noticeable wait, so give it time before assuming MATLAB has stopped
 responding.
+
+When the occasions differ in their number of trials, the trial count used is
+that of the occasion with the most trials, and the coefficients come out
+somewhat too high.
+
+Under gamma, PsyRAT withholds the posterior means of G and D when the four
+events differ in their number of trials or occasions, because a few extreme
+draws can dominate them. The 95% intervals remain. The rule applies to the curve
+and to each participant separately. For the means of the curve and of the
+standardized participant scores, enter one number in Trials, which then holds
+for all four events, and choose 1 occasion. The means of the SEMs, of the
+contrast's universe-score and error variances, of the expected contrasts, and of
+each participant's residual SDs are withheld at any counts, because they have no
+finite value.
 
 **See:** Toolbox convention, built on Rast and Clayson (in press) and the Rocha
 et al. (2026) Table 6 difference-score partitioning.
@@ -981,11 +1157,9 @@ person-averaged error. When participants contribute different numbers of
 splits, each participant's own counts enter, the reported n splits is the
 harmonic mean of the counts, the Preflight warnings dialog says so, and the
 relative coefficient's exclusion of the split main effect is approximate,
-which the viewer note and the export header also say. Generalizability is a
-downward-biased lower bound, and its standard error a corresponding upper
-bound, because a split mean has already lost the item-level partition the
-relative coefficient needs. Every relative coefficient in the output carries a
-flag saying so. There is no projection over item counts and no trial-count
+which the viewer note and the export header also say. With common split weights, the population G is a lower bound and the relative
+SEM an upper bound under the item variance model. With unequal observed split
+counts, report conventional G and relative SEM. There is no projection over item counts and no trial-count
 cutoff; the Splits n' box reports the coefficients at a different number of
 splits, holding the items per split at what the data supplied (Section 13.7).
 A group or event column is rejected rather than pooled.
@@ -1015,7 +1189,7 @@ the three test-retest coefficients for a score that equally weights each
 participant's available occasion means: a missing occasion carries no weight,
 the universe-score and error variances are averaged over participants within
 each stratum before the coefficients and SEMs are formed, and preflight warns
-when participants differ in available occasions or split counts. A number in
+when participants differ in available occasions or split counts. For a new fit, the file loader requires equal numbers of distinct occasion cells per participant across the input table (event-by-occasion cells when events are present). Participants can have different visit identities at the same count. A number in
 either box requests a balanced reference-design projection, labeled as one.
 The exactness asymmetry of analysis 23 does not carry over: dependability is
 exact conditional on that score and the fitted model, generalizability uses the

@@ -218,14 +218,36 @@ classdef TestAdmissibilitySurfacing < PsyRATTestBase
             % A negative error variance has no real square root. Flooring it
             % printed a confident small SEM for a quantity that is not a
             % variance; NaN says what is true.
-            errvar = [-1; 4; 9];
-            sem = nan(size(errvar));
-            sem(errvar >= 0) = sqrt(errvar(errvar >= 0));
-
-            testCase.verifyTrue(isnan(sem(1)));
-            testCase.verifyEqual(sem(2:3), [2; 3], 'AbsTol', 0);
-            testCase.verifyNotEqual(sem(1), 0, ...
-                'Zero would be a fabricated SEM, not an undefined one.');
+            % Three draws, one trial per event and one occasion, so every divisor
+            % is 1. Event variances are 1 for bp and for the residual (er_var=0).
+            % Relative error = wp1 + wp2 - 2*wp_cov = 2 - 2*[1.5;-1;-3.5] = [-1;4;9].
+            % Absolute error adds bt: .5 + .5 - 2*.25 = .5, so [-.5;4.5;9.5].
+            nd = 3; one = ones(nd,1);
+            cm = @(v1,v2,cv) cat(3, [v1*one cv], [cv v2*one]);
+            tbl1 = table(1, 'VariableNames', {'trls'});
+            args1 = {'bp',cm(1,1,0*one), 'bt',cm(.5,.5,.25*one), 'er_var',zeros(nd,2), ...
+                'wp_cov',[1.5;-1;-3.5], 'idtable',tbl1, 'CI',.95};
+            % two-facet: bpi=2-2*cov=[-3;2;7] with cov [2.5;0;-2.5], bpoi=2, so the
+            % relative error is again [-1;4;9] at reltype 1; bt adds .5; boi is 0.
+            tbl2 = table(1, 1, 'VariableNames', {'trls1','trls2'});
+            z = cm(0,0,0*one);
+            args2 = {'bp',cm(1,1,0*one), 'bpi',cm(1,1,[2.5;0;-2.5]), 'bpo',z, ...
+                'bt',cm(.5,.5,.25*one), 'bo',z, 'boi',z, 'er_var',zeros(nd,2), ...
+                'idtable',tbl2, 'reltype',1, 'nocc',1, 'CI',.95};
+            for est = {'gen','dep'}
+                if strcmp(est{1},'gen'), ev = [-1;4;9]; else, ev = [-.5;4.5;9.5]; end
+                want = sqrt(ev(2:3));            % the one negative draw is undefined
+                out = {testCase.verifyWarning(@() psyrat_ssrel_diff(args1{:}, 'est',est{1}), ...
+                           'psyrat:negerrvar'), ...
+                       testCase.verifyWarning(@() psyrat_ssrel_diff_trt(args2{:}, 'est',est{1}), ...
+                           'psyrat:negerrvar')};
+                for k = 1:2
+                    testCase.verifyTrue(isnan(out{k}.sem_pt), ...
+                        'sem_pt is the mean over all draws, so NaN when one is undefined');
+                    testCase.verifyEqual(out{k}.sem_ll, want(1), 'AbsTol', 1e-12);
+                    testCase.verifyEqual(out{k}.sem_ul, want(2), 'AbsTol', 1e-12);
+                end
+            end
         end
 
         function testTheIccNumeratorIsRecordedAtTheCoefficientOfEquivalence(testCase)
@@ -572,6 +594,76 @@ classdef TestAdmissibilitySurfacing < PsyRATTestBase
                 'Two groups of 6 draws must aggregate to 12, not stay at 6.');
         end
 
+        function testAnErrorLeavesTheWarningOn(testCase)
+            % These functions silence the identifier while they loop. When one
+            % stopped with an error, it used to stay silent for the rest of the
+            % session (G234). Each call fails inside its loop, because one input
+            % has two draws and the others have three.
+            block = zeros(3,2,2); block(:,1,1) = 4; block(:,2,2) = 3;
+            two = {'bp',block, 'bpi',block, 'bpo',block, 'bt',block, 'bo',block, 'boi',block};
+            grid = {'id_varcov',block, 'trl_varcov',block, 'occ_varcov',block, ...
+                'tid_varcov',block, 'oid_varcov',block, 'to_varcov',block};
+            [args, idtable] = localSubjectArgs();
+            args{find(strcmp(args,'b_dim')) + 1} = zeros(2,2);
+            persons = {'idtable',idtable, 'er_var_ss1',ones(2,2), 'er_var_ss2',ones(2,2), 'CI',.95};
+            calls = { ...
+                @() psyrat_rel_diffdynrel_trt(grid{:}, 'b_sigma',ones(2,2), ...
+                    'b_sigma_dim',zeros(2,2), 'ndim',1, 'z1',0, 'obs',5, 'CI',.95), ...
+                @() psyrat_rel_diffdynrel_trt_gamma_ls(args{:}, 'z1',0, 'obs',5, ...
+                    'nocc',1, 'CI',.95), ...
+                @() psyrat_ssrel_diff('bp',block, 'bt',block, 'er_var',zeros(3,2), ...
+                    'wp_cov_ss',zeros(3,2), persons{:}), ...
+                @() psyrat_ssrel_diff_trt(two{:}, 'er_var',zeros(3,2), ...
+                    'er_cov_ss',zeros(3,2), 'reltype',3, 'nocc',1, persons{:})};
+            before = warning('on', 'psyrat:negerrvar');
+            restore = onCleanup(@() warning(before));
+            for k = 1:numel(calls)
+                failed = false;
+                try
+                    calls{k}();
+                catch
+                    failed = true;
+                end
+                testCase.verifyTrue(failed, func2str(calls{k}));
+                testCase.verifyEqual(warning('query', 'psyrat:negerrvar').state, 'on', ...
+                    func2str(calls{k}));
+                warning('on', 'psyrat:negerrvar');
+            end
+        end
+
+        function testAGammaParticipantTableWarnsOnce(testCase)
+            % Two trials of a small event against 500 of a large one, with trial
+            % effects that go together, make the absolute error variance negative
+            % for both participants (G239). One warning for the table, none before.
+            [args, idtable] = localSubjectArgs();
+            tables = {@psyrat_ssrel_diffdynrel_gamma_ls, {}
+                @psyrat_ssrel_diffdynrel_rescor_gamma_ls, {'mu_ss1','mu_ss2','rho'}
+                @psyrat_ssrel_diffdynrel_trt_rescor_gamma_ls, {'mu_ss1','mu_ss2','rho', ...
+                    'sd_occ','sd_tid','sd_oid','sd_to','cor_t','cor_o','cor_pt','cor_po', ...
+                    'cor_ot','reltype','nocc'}};
+            shared = {'b','b_sigma','b_dim','b_sigma_dim','sd_id','cor_id','sd_trl', ...
+                'er_ss1','er_ss2','ndim'};
+            given = cell2struct(args(2:2:end), args(1:2:end), 2);
+            given.mu_ss1 = repmat(given.b(:,1),1,2); given.mu_ss2 = repmat(given.b(:,2),1,2);
+            given.rho = zeros(3,1); given.reltype = 3; given.nocc = 1;
+            for k = 1:size(tables,1)
+                names = [shared tables{k,2}];
+                if k < 3; names = [names {'cor_i'}]; end %#ok<AGROW>
+                call = reshape([names; cellfun(@(n) given.(n), names, ...
+                    'UniformOutput', false)], 1, []);
+                lastwarn('');
+                shown = evalc(['[~,dep] = tables{k,1}(call{:}, ''idtable'', idtable, ' ...
+                    '''CI'', .95);']);
+                testCase.verifyTrue(all(dep.rel_pt < 0), func2str(tables{k,1}));
+                testCase.verifyEqual(count(shown, 'Warning: '), 1, func2str(tables{k,1}));
+                %two participants with three draws each, counted once
+                testCase.verifyTrue(contains(regexprep(shown, '\s+', ' '), ...
+                    'absolute error variance: negative in 6 of 6 draws'), shown);
+                [~, id] = lastwarn;
+                testCase.verifyEqual(id, 'psyrat:negerrvar');
+            end
+        end
+
         function testTheDoDTablesHandBackTheRecordAndACleanRunSaysNothing(testCase)
             % The wiring psyrat_report's per-group DoD sweep depends on: the
             % table builders return the record as a second output, so the
@@ -596,6 +688,21 @@ classdef TestAdmissibilitySurfacing < PsyRATTestBase
                 'A clean DoD run must produce no note.');
         end
     end
+end
+
+function [args, idtable] = localSubjectArgs()
+%Three equal draws for the gamma location-scale functions: the first event has a
+%mean of 100, the second a mean of 1, the trial effects correlate at 1, and all
+%other effects are small.
+eye4 = repmat(reshape(eye(4),1,4,4),3,1,1);
+small = .01*ones(3,2); tiny = small/100; one = ones(3,1); none = zeros(3,1);
+args = {'b',repmat(log([100 1]),3,1), 'b_sigma',log(small), 'b_dim',zeros(3,2), ...
+    'b_sigma_dim',zeros(3,2), 'sd_id',[small small], 'cor_id',eye4, ...
+    'sd_trl',.3*ones(3,2), 'sd_occ',tiny, 'sd_tid',tiny, 'sd_oid',tiny, 'sd_to',tiny, ...
+    'cor_t',one, 'cor_i',one, 'cor_o',none, 'cor_pt',none, 'cor_po',none, 'cor_ot',none, ...
+    'er_ss1',log(small), 'er_ss2',log(small), 'ndim',1};
+idtable = table({'p1';'p2'}, [1;2], [0;0], [500;500], [2;2], [502;502], ...
+    'VariableNames', {'id','id2','z1','trls1','trls2','trls'});
 end
 
 function psyrat_data = localDoDInadmissibleFixture()

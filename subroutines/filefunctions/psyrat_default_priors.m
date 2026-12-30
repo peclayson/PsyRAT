@@ -16,6 +16,8 @@ function priors = psyrat_default_priors
 %IMPORTANT: these defaults are weakly informative on the ERP microvolt scale.
 %They are not scale-free. For other measurement scales or modalities, set the
 %values to match the data scale (see documentation/priors_and_sensitivity.md).
+%The gamma family is the exception: it takes the centers of its means and residual
+%SDs from the scores, so leave gamma.mu_center and gamma.sigma_center empty.
 %
 %Fields (each value is the scale parameter of the named prior):
 % single  - single-occasion model (also used by the group/event variants)
@@ -34,12 +36,15 @@ function priors = psyrat_default_priors
 %   sig_trl: sig_trl ~ cauchy(0, sig_trl)    trial main-effect SD (sigma_i)
 %   b      : b ~ normal(0, b)                mean dimension slopes
 %   b_sigma: b_sigma ~ normal(0, b_sigma)    log-residual dimension slopes
-%            (scales are on the standardized predictor scale, not microvolts)
+%            (slopes per SD of the predictor: b is in score units, so it depends
+%            on the unit of the scores; b_sigma is on the log scale)
 % trt     - test-retest crossed design (Persons x Trials x Occasions)
+%   mu     : pop_int ~ normal(mean of the scores, mu)  population mean, read by
+%            analyses 5 and 24 only (new in 0.1.2-beta; before, it was flat)
 %   sig_id, sig_occ, sig_trl, sig_err, sig_trlxid, sig_occxid, sig_trlxocc
 %   (each: param ~ cauchy(0, value))
 % diff    - difference-score / location-scale models
-%   b           : b ~ normal(0, b)
+%   b           : b ~ normal(0, b)                  mean of each event
 %   b_sigma     : b_sigma ~ student_t(3, 0, b_sigma)
 %   sd_id       : sd_id ~ student_t(3, 0, sd_id)        (half)
 %   sd_trl      : sd_trl ~ student_t(3, 0, sd_trl)      (half)
@@ -55,6 +60,8 @@ function priors = psyrat_default_priors
 %   b      : b ~ normal(0, b)                       cell means (per condition)
 %   b_sigma: b_sigma ~ student_t(3, 0, b_sigma)     residual log-SD (per cond.)
 %   sd_id  : person component sigma(p)        ~ student_t(3, 0, sd_id)   (half)
+%            (analyses 16, 20, 22 and 29 use diff.sd_id and diff.sd_id_sigma;
+%            analysis 29 also uses diff.b and diff.b_sigma)
 %   sd_trl : trial component sigma(i)         ~ student_t(3, 0, sd_trl)  (half)
 %   sd_occ : occasion component sigma(o)      ~ student_t(3, 0, sd_occ)  (half)
 %   sd_tid : person x trial sigma(pi)         ~ student_t(3, 0, sd_tid)  (half)
@@ -63,9 +70,11 @@ function priors = psyrat_default_priors
 % dod     - four-event difference-of-differences model (analysis 9, Gaussian;
 %   psyrat_build_stan_dodiff and its native HMC twin local_hmc_dodiff). Until
 %   2026-09-05 that builder hard-coded brms-style constants and a 'priors'
-%   override never reached it; these fields expose the same values, so a
-%   default run emits byte-identical Stan. Scales are on the microvolt scale
-%   of the four cells; the student-t degrees of freedom (10) stay fixed.
+%   override never reached it; these fields expose the same values, except
+%   that b_cell is 100 instead of 10 since 0.1.2-beta. b_cell and the first
+%   four SDs of sd_id and sd_trial are on the microvolt scale of the four
+%   cells; b_sigma_cell and the last four SDs are on the log scale of the
+%   residual SD. The student-t degrees of freedom (10) stay fixed.
 %   b_cell       : b_cell ~ normal(0, b_cell)                     cell means
 %   b_sigma_cell : b_sigma_cell ~ student_t(10, 0, b_sigma_cell)  cell log-residual SDs
 %   sd_id        : sd_id ~ student_t(10, 0, sd_id)        (half)  the 8 person SDs
@@ -124,13 +133,14 @@ priors.sserr.sig_trl = 10;
 % between-person, and residual log-SD priors stay the fixed brms-style
 % constants in psyrat_build_stan_dynrel; only the trial main-effect SD and the
 % two dimension-slope blocks are configurable here. The dimension predictors
-% are standardized (mean 0, SD 1), so these scales are on the standardized
-% predictor scale, not the microvolt scale.
+% are standardized (mean 0, SD 1), so a slope is the change per SD of the
+% predictor: in score units for b, on the log scale for b_sigma.
 priors.dynrel.sig_trl = 10;  % trial main-effect SD (sigma_i); matches sserr
 priors.dynrel.b = 10;        % mean dimension slopes:  b ~ normal(0, b)
 priors.dynrel.b_sigma = 1;   % scale dimension slopes: b_sigma ~ normal(0, b_sigma)
 
 % test-retest crossed design
+priors.trt.mu = 100;         % population mean, around the mean of the scores (analyses 5 and 24)
 priors.trt.sig_id = 10;
 priors.trt.sig_occ = 5;
 priors.trt.sig_trl = 10;
@@ -139,8 +149,11 @@ priors.trt.sig_trlxid = 5;
 priors.trt.sig_occxid = 5;
 priors.trt.sig_trlxocc = 1;
 
-% difference-score / location-scale models
-priors.diff.b = 5;
+% difference-score / location-scale models. The SD of each event's mean (diff.b,
+% diff_trt.b, dod.b_cell) is 100 since 0.1.2-beta, as in priors.single.mu. It was
+% 5 (10 in dod), which event means of scalp ERPs can exceed several times over.
+% D over few occasions was then too low, and D of latencies far too low or high.
+priors.diff.b = 100;
 priors.diff.b_sigma = 10;
 priors.diff.sd_id = 10;
 priors.diff.sd_trl = 10;
@@ -152,7 +165,7 @@ priors.diff.sd_rescor = 1;
 % components plus a per-condition residual; the pto interaction is lumped into
 % the residual (Rocha Table 3 / build_stan_trt convention). Component scales
 % mirror priors.trt; b/b_sigma mirror priors.diff.
-priors.diff_trt.b = 5;
+priors.diff_trt.b = 100;
 priors.diff_trt.b_sigma = 10;
 priors.diff_trt.sd_id = 10;   % person sigma(p)            (matches priors.trt.sig_id)
 priors.diff_trt.sd_trl = 10;  % trial sigma(i)             (matches priors.trt.sig_trl)
@@ -161,16 +174,17 @@ priors.diff_trt.sd_tid = 5;   % person x trial sigma(pi)   (matches priors.trt.s
 priors.diff_trt.sd_oid = 5;   % person x occasion sigma(po)(matches priors.trt.sig_occxid)
 priors.diff_trt.sd_to = 1;    % trial x occasion sigma(io) (matches priors.trt.sig_trlxocc)
 
-% four-event difference-of-differences model (analysis 9, Gaussian). These
-% reproduce the brms-style constants psyrat_build_stan_dodiff hard-coded until
-% 2026-09-05 (owner ruling: expose before the beta), so the emitted Stan at the
-% defaults is byte-identical to the former model (pinned by the dod_event
-% golden). The native HMC twin (psyrat_native_hmc, local_hmc_dodiff) reads the
+% four-event difference-of-differences model (analysis 9, Gaussian). Except for
+% b_cell (10 before 0.1.2-beta), these reproduce the brms-style constants that
+% psyrat_build_stan_dodiff hard-coded until 2026-09-05 (owner ruling: expose
+% before the beta); the dod_event golden pins the program at the defaults.
+% The native HMC twin (psyrat_native_hmc, local_hmc_dodiff) reads the
 % same block through native_extra. The student-t degrees of freedom are 10 (a
 % fixed brms-style constant, not the 3 the diff family uses) and stay fixed;
-% only the scales are exposed. Scales are on the microvolt scale of the
-% four cells. Override per run via the 'priors' input.
-priors.dod.b_cell = 10;       % cell means:           b_cell ~ normal(0, b_cell)
+% only the scales are exposed. b_cell and SDs 1 to 4 of sd_id and sd_trial are
+% on the microvolt scale of the four cells; b_sigma_cell and SDs 5 to 8 are on
+% the log scale of the residual SD. Override per run via the 'priors' input.
+priors.dod.b_cell = 100;      % cell means:           b_cell ~ normal(0, b_cell)
 priors.dod.b_sigma_cell = 2;  % cell log-residual SDs: b_sigma_cell ~ student_t(10, 0, b_sigma_cell)
 priors.dod.sd_id = 2;         % person SDs (8-D block): sd_id ~ student_t(10, 0, sd_id) (half)
 priors.dod.sd_trial = 2;      % trial SDs (8-D block):  sd_trial ~ student_t(10, 0, sd_trial) (half)
@@ -190,21 +204,23 @@ priors.splits.sig_posxid = 5;    % person x occasion x split sigma(pos) [case 24
 % log-nu dispersion). IMPORTANT: unlike the Gaussian priors above, these live on
 % the LOG expected-score scale (mean/SD parameters) and the LOG degrees-of-
 % freedom scale (nu), NOT the microvolt scale. They are strongly scale-dependent
-% and must track the measurement scale; the defaults reproduce the reference
-% single-trial time-frequency-power model (mean center exp(1.7047) = 5.5, nu
-% center exp(2.8904) = 18). See documentation/priors_and_sensitivity.md.
-priors.gamma.mu_center = log(5.5);  % log-mean grand intercept: Intercept ~ normal(mu_center, mu_sd)
+% and must track the measurement scale, so the center of the mean is taken from
+% the scores (see mu_center). The other defaults reproduce the reference
+% single-trial time-frequency-power model (nu center exp(2.8904) = 18). See
+% documentation/priors_and_sensitivity.md.
+priors.gamma.mu_center = [];        % log-mean grand intercept: Intercept ~ normal(mu_center, mu_sd). [] = from the scores (see below)
 priors.gamma.mu_sd     = 0.5;       % log-mean grand intercept SD
 priors.gamma.sig_u     = 0.35;      % person mean log-SD:  sig_u   ~ student_t(3, 0, sig_u)  (half)
 priors.gamma.sig_trl   = 0.35;      % trial  mean log-SD:  sig_trl ~ student_t(3, 0, sig_trl)(half)
-% Test-retest (case 5) crossed-design log-mean facet SDs. The reference uses a
+% Log-mean facet SDs of the designs with occasions (analyses 5, 10, 14, 18, 25
+% and 27; 15 and 16 read all but sig_occ). The reference uses a
 % single student_t(3, 0, 0.35) scale for all crossed random-effect SDs; these are
 % split per facet so they can be tuned independently (mirroring the Gaussian
 % test-retest per-facet priors). Each is half student_t(3, 0, scale).
-priors.gamma.sig_occ     = 0.35;    % occasion       mean log-SD (case 5)
-priors.gamma.sig_trlxid  = 0.35;    % trial x person mean log-SD (case 5)
-priors.gamma.sig_occxid  = 0.35;    % occasion x person mean log-SD (case 5)
-priors.gamma.sig_trlxocc = 0.35;    % trial x occasion mean log-SD (case 5)
+priors.gamma.sig_occ     = 0.35;    % occasion       mean log-SD
+priors.gamma.sig_trlxid  = 0.35;    % trial x person mean log-SD
+priors.gamma.sig_occxid  = 0.35;    % occasion x person mean log-SD
+priors.gamma.sig_trlxocc = 0.35;    % trial x occasion mean log-SD
 priors.gamma.nu_center = log(18);   % log-nu grand intercept: Intercept_nu ~ normal(nu_center, nu_sd)
 priors.gamma.nu_sd     = 0.75;      % log-nu grand intercept SD
 % Person log-nu SD prior scale: sig_nu ~ student_t(3, 0, sig_nu) (half). Set to
@@ -227,7 +243,7 @@ priors.gamma.sig_nu    = 1.0;       % person log-nu SD:   sig_nu  ~ student_t(3,
 % non-copula gamma design keeps the validated sig_nu = 1.0 above. Override per run via
 % the 'priors' input if a wider/narrower copula dispersion prior is warranted.
 priors.gamma.sig_nu_copula = 0.5;   % copula-only person log-nu SD: ~ student_t(3, 0, sig_nu_copula) (half)
-priors.gamma.lkj       = 1;         % LKJ(eta) on the 2-D person (mean, log-nu) correlation
+priors.gamma.lkj       = 1;         % LKJ(eta) on the person (mean, dispersion) correlation; in difference designs also on the trial and occasion correlations
 % Dimension slopes for the gamma DYNAMIC/conditional reliability models (case 11
 % one-facet, case 14 trial x occasion). The gamma dynrel adds fixed slopes on the
 % standardized dimension predictor(s) to BOTH log-linked submodels: the log mean
@@ -261,8 +277,8 @@ priors.gamma.b_nu = 0.5;   % log-nu dimension slopes: b_nu ~ normal(0, b_nu)(log
 % DERIVATION. Priors are NOT invariant under this reparameterization, so these
 % are derived rather than copied, using the exact relation
 %   log sigma = log mu + 0.5*log(2) - 0.5*log(nu).
-% Centering: sigma_center = mu_center + 0.5*log(2/18) = log(5.5) - log(3) =
-% log(1.8333), which reproduces exactly nu = 18 at the reference point, i.e. the
+% Centering: sigma_center = mu_center + 0.5*log(2/18) (log(1.8333) in earlier
+% versions, whose mu_center was log(5.5)). It gives nu = 18 exactly, i.e. the
 % same implied dispersion as nu_center above. (Independently, the owner's Stan
 % reference bundle centers its log-sigma offset at log(mean) + 0.5*log(2/18) --
 % the identical convention, arrived at separately.)
@@ -278,12 +294,44 @@ priors.gamma.b_nu = 0.5;   % log-nu dimension slopes: b_nu ~ normal(0, b_nu)(log
 % own scale: N(0, 0.25) lets a one-SD change in the predictor shift log-sigma by
 % up to ~+/-0.5 in the 95% prior interval, i.e. a residual-SD change of up to
 % ~1.65x per z-SD - generous for a precision effect without being unbounded.
-% All four warrant a prior-sensitivity check; see
+% sigma_sd, sig_sd and b_sigma warrant a prior-sensitivity check; see
 % documentation/priors_and_sensitivity.md. Override per run via 'priors'.
-priors.gamma.sigma_center = log(5.5) + 0.5*log(2/18); % log residual-SD intercept: Intercept_sigma ~ normal(sigma_center, sigma_sd)
+priors.gamma.sigma_center = []; % log residual-SD intercept: Intercept_sigma ~ normal(sigma_center, sigma_sd). [] = mu_center + 0.5*(log(2) - nu_center)
+%[] is the default of both centers and means "from the scores": in analyses 1 to 14, 17, 18 and 25 to 27
+%psyrat_gamma_prior_centers takes the log of the mean score of each event in each fitted group, so G and D do not depend on the
+%unit of the scores. The numbers used are stored in REL.gamma_prior_centers. A number set here or through 'priors' serves every
+%event and group of these analyses; log(5.5) and log(5.5) + 0.5*log(2/18) give the fixed centers of the earlier versions. The
+%other Gamma analyses always take their centers from the scores and do not read these two fields.
 priors.gamma.sigma_sd     = 0.5;   % log residual-SD intercept SD
 priors.gamma.sig_sd       = 0.5;   % person log-sigma SD: sig_sd ~ student_t(3, 0, sig_sd) (half)
 priors.gamma.b_sigma      = 0.25;  % log residual-SD dimension slopes: b_sigma ~ normal(0, b_sigma)
+%NEW analyses 15/16 only: each half-t log-scale SD prior is multiplied by
+%exp(-(SD/c)^4). Fixed finite c makes every positive observed-scale moment
+%finite; a plain half-t prior does not. No earlier Gamma design reads this.
+%See documentation/gamma_dynamic_twofacet_derivation.md, prior-moment section.
+priors.gamma.dynamic_trt_tail_scale = 1;
+%Analyses 15/16 only (owner ruling R1, 2026-11-16): the CORE of the prior on the
+%two occasion SDs (sd_occ[1], sd_occ[2]) is half-normal(0, scale) and not
+%half-Student-t(3, 0, sig_occ). With two occasions the occasion SD is identified
+%by one degree of freedom, so its posterior stays close to this prior; the scale
+%says how large a session-wide shift in the mean is plausible (0.15 puts the
+%median ratio of two session means near 1.08 and its 97.5th percentile near
+%1.8). The quartic factor above still multiplies it. Family: 'halfnormal'
+%(default) or 'halft3' (half-Student-t, 3 df; with scale 0.35 this reproduces
+%the program fitted before the ruling). priors.gamma.sig_occ is NOT read by
+%analyses 15/16, and no other analysis reads these two fields.
+%See documentation/priors_and_sensitivity.md.
+priors.gamma.dynamic_trt_occ_sd_family = 'halfnormal';
+priors.gamma.dynamic_trt_occ_sd_scale  = 0.15;
+%Analyses 15/16 only (owner ruling R2, 2026-11-16): the CENTERS of the four
+%intercept priors are derived from the data of each fitted stratum and passed to
+%Stan as data: the log of each event's sample mean for the log-mean intercept,
+%and that plus 0.5*(log(2) - nu_center) for the log residual-SD intercept (the
+%convention of analyses 19/20). mu_center and sigma_center above are NOT read
+%by analyses 15/16; a changed value raises psyrat:gammaDiffTrtCentersIgnored.
+%The prior SDs mu_sd and sigma_sd still apply. No field is added here: the
+%centers are computed by psyrat_gamma_difftrt_centers and stored with the
+%result (REL.out.mu_prior_center, REL.out.log_sigma_prior_center).
 % Gaussian-copula residual correlation for the CONCURRENT gamma difference score
 % (cases 7/10, diffrescor=2): rho_e ~ normal(0, rescor_sd), bounded (-0.95, 0.95).
 % rho_e couples the two concurrently recorded events' scaled-chi-square residuals
@@ -299,11 +347,11 @@ priors.gamma.rescor_sd = 0.5;  % copula residual corr: rho_e ~ normal(0, rescor_
 % MODULAR CUT-COPULA stage-1 margin priors (analyses 19/20, family = 'gamma',
 % gammascale = 2). These are a SEPARATE block rather than a reuse of the
 % location-scale fields above, and the reason is structural, not stylistic: that
-% model centres its intercepts on fixed literal values (sigma_center, mu_center),
+% model holds the centers of its intercepts as numbers (sigma_center, mu_center),
 % whereas the modular margins model passes DATA-DERIVED offsets into Stan and
 % fits the intercepts as DEVIATIONS from them (psyrat_build_stan_diffdynrel_sserr_
-% margins_chisq). A prior centred at log(5.5) is meaningless on a deviation, so
-% the centred fields cannot be borrowed even though the likelihood is the same
+% margins_chisq). A prior centered at the log of a score is meaningless on a deviation, so
+% the centered fields cannot be borrowed even though the likelihood is the same
 % family.
 %
 % The values reproduce the owner's reference bundle

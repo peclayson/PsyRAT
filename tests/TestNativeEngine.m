@@ -730,6 +730,25 @@ classdef TestNativeEngine < PsyRATTestBase
             testCase.verifySize(rel.out.sig_u,[12 1]);
         end
 
+        function testEveryRunKeepsItsStanProgram(testCase)
+            % The header of psyrat_computevarcomp promises stan_in for every run.
+            % The two designs that are fitted as one table did not store it (G239).
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            data = localSimOneFacet(20,10,2.0,0.7,3.0,1.0,17);
+            ids = arrayfun(@(k) sprintf('S%02d',k), data.id, 'UniformOutput', false);
+            T = table(ids, data.meas, 'VariableNames', {'id','meas'});
+            run = {'engine',2,'bootstrap_reps',12,'chains',2,'warmup',10, ...
+                'sampling',10,'seed',12345,'verbose',1,'showgui',0};
+            rel = psyrat_computevarcomp('data',T,run{:});
+            testCase.assertTrue(isfield(rel,'stan_in'), 'One session of single trials.');
+            testCase.verifyTrue(any(contains(rel.stan_in,'sig_trl')));
+            T.weight = 4 + mod(data.trl,3);
+            rel = psyrat_computevarcomp('data',T,'splits',3,run{:});
+            testCase.assertTrue(isfield(rel,'stan_in'), 'One session of nonparallel splits.');
+            testCase.verifyTrue(any(contains(rel.stan_in,'sig_splitxid')));
+        end
+
         function testFitlmeReproducibleWithSeed(testCase)
             testCase.assumeTrue(localHasFitlme(), ...
                 'Statistics and Machine Learning Toolbox (fitlme) not available.');
@@ -897,6 +916,162 @@ classdef TestNativeEngine < PsyRATTestBase
                 'PsyRAT:fitlmeTrtWeighted');
         end
 
+        % --- G225: every estimate against a direct REML fit, and every draw
+        % column against its own estimate -----------------------------------
+
+        function testFitlmeTrtMatchesDirectRemlAllComponents(testCase)
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            data = localSimTrt(20,5,6,5);          % five occasions: no few-occasions caveat
+            spec = localSpec(2,'trt'); spec.opts.bootstrap_reps = 20;
+            fit = psyrat_run_native('fitlme',spec,'data',data,'seed',7, ...
+                'chains',4,'iter',100,'warmup',100);
+            Tbl = table(data.meas(:),categorical(data.id(:)),categorical(data.occ(:)), ...
+                categorical(data.trl(:)),categorical(data.trlxid(:)), ...
+                categorical(data.occxid(:)),categorical(data.trlxocc(:)), ...
+                'VariableNames',{'meas','id','occ','trl','trlxid','occxid','trlxocc'});
+            lme = fitlme(Tbl,['meas ~ 1 + (1|id)+(1|occ)+(1|trl)+(1|trlxid)+' ...
+                '(1|occxid)+(1|trlxocc)'],'FitMethod','REML');
+            testCase.assertEqual(lme.FitMethod,'REML');
+            [psi,mse] = covarianceParameters(lme);
+            names = {'sig_id','sig_occ','sig_trl','sig_trlxid','sig_occxid','sig_trlxocc'};
+            p = fit.meta.point;
+            testCase.verifyEqual(p.pop_int,fixedEffects(lme),'AbsTol',1e-9,'pop_int');
+            for k = 1:numel(names)
+                testCase.verifyEqual(p.(names{k}),sqrt(psi{k}(1,1)),'AbsTol',1e-9,names{k});
+            end
+            testCase.verifyEqual(p.sig_err,sqrt(mse),'AbsTol',1e-9,'sig_err');
+            localAssertDistinct(testCase,[cellfun(@(n) p.(n),names) p.sig_err],'trt');
+        end
+
+        function testFitlmeSplitsMatchesDirectRemlAllComponents(testCase)
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            data = localSimSplits(40,6,12);
+            spec = localSpec(2,'splits'); spec.opts.bootstrap_reps = 20;
+            ws = warning('off','PsyRAT:fitlmeSplitsIdentifiability');
+            cleanup = onCleanup(@() warning(ws)); %#ok<NASGU>
+            fit = psyrat_run_native('fitlme',spec,'data',data,'seed',3, ...
+                'chains',4,'iter',100,'warmup',100);
+            [~,~,sx] = unique([data.id data.trl],'rows');
+            Tbl = table(data.meas(:),categorical(data.id(:)),categorical(data.trl(:)), ...
+                categorical(sx),'VariableNames',{'meas','id','trl','splitxid'});
+            lme = fitlme(Tbl,'meas ~ 1 + (1|id) + (1|trl) + (1|splitxid)', ...
+                'Weights',data.weight(:),'FitMethod','REML');
+            testCase.assertEqual(lme.FitMethod,'REML');
+            [psi,mse] = covarianceParameters(lme);
+            p = fit.meta.point;
+            testCase.verifyEqual(p.mu,fixedEffects(lme),'AbsTol',1e-9,'mu');
+            testCase.verifyEqual(p.sig_u,sqrt(psi{1}(1,1)),'AbsTol',1e-9,'sig_u');
+            testCase.verifyEqual(p.sig_trl,sqrt(psi{2}(1,1)),'AbsTol',1e-9,'sig_trl');
+            testCase.verifyEqual(p.sig_splitxid,sqrt(psi{3}(1,1)),'AbsTol',1e-9,'sig_splitxid');
+            testCase.verifyEqual(p.sig_err,sqrt(mse),'AbsTol',1e-9,'sig_err');
+            localAssertDistinct(testCase,[p.sig_u p.sig_trl p.sig_splitxid p.sig_err],'splits');
+        end
+
+        function testFitlmeSplitsTrtMatchesDirectRemlAllComponents(testCase)
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            data = localSimSplitsTrtPlanted(20,5,4,9);   % every component planted
+            spec = localSpec(2,'splits_trt'); spec.opts.bootstrap_reps = 20;
+            ws = warning('off','PsyRAT:fitlmeSplitsIdentifiability');
+            cleanup = onCleanup(@() warning(ws)); %#ok<NASGU>
+            fit = psyrat_run_native('fitlme',spec,'data',data,'seed',1, ...
+                'chains',4,'iter',60,'warmup',60);
+            [~,~,pos] = unique([data.id data.occ data.trl],'rows');
+            Tbl = table(data.meas(:),categorical(data.id(:)),categorical(data.occ(:)), ...
+                categorical(data.trl(:)),categorical(data.trlxid(:)), ...
+                categorical(data.occxid(:)),categorical(data.trlxocc(:)),categorical(pos), ...
+                'VariableNames',{'meas','id','occ','trl','trlxid','occxid','trlxocc','posxid'});
+            lme = fitlme(Tbl,['meas ~ 1 + (1|id) + (1|occ) + (1|trl) + (1|trlxid) + ' ...
+                '(1|occxid) + (1|trlxocc) + (1|posxid)'], ...
+                'Weights',data.weight(:),'FitMethod','REML');
+            testCase.assertEqual(lme.FitMethod,'REML');
+            [psi,mse] = covarianceParameters(lme);
+            names = {'sig_id','sig_occ','sig_trl','sig_trlxid','sig_occxid', ...
+                'sig_trlxocc','sig_posxid'};
+            p = fit.meta.point;
+            testCase.verifyEqual(p.pop_int,fixedEffects(lme),'AbsTol',1e-9,'pop_int');
+            for k = 1:numel(names)
+                testCase.verifyEqual(p.(names{k}),sqrt(psi{k}(1,1)),'AbsTol',1e-9,names{k});
+            end
+            testCase.verifyEqual(p.sig_err,sqrt(mse),'AbsTol',1e-9,'sig_err');
+            localAssertDistinct(testCase,[cellfun(@(n) p.(n),names) p.sig_err],'splits_trt');
+        end
+
+        function testFitlmeFacetPointsMatchDirectRemlPerStratum(testCase)
+            % grouped one-facet: each stratum's point estimate is its own direct
+            % REML fit, and its draws sit nearer its own estimate than the other's
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            sz = [30 15 3.0 3.0 21; 24 10 1.0 1.5 22];   % NSUB NTRL sigU sigE seed
+            data = struct(); T = cell(1,2);
+            for i = 1:2
+                [d,T{i}] = localSimOneFacet(sz(i,1),sz(i,2),sz(i,3),0.7,sz(i,4),1.0,sz(i,5));
+                data.(sprintf('id_G%d',i))   = d.id;
+                data.(sprintf('trl_G%d',i))  = d.trl;
+                data.(sprintf('meas_G%d',i)) = d.meas;
+            end
+            spec = localSpec(2,'sing_facet');
+            spec.design.suffix = 'G'; spec.design.nstrata = 2;
+            spec.opts.bootstrap_reps = 40;
+            fit = psyrat_run_native('fitlme',spec,'data',data,'seed',5, ...
+                'chains',4,'iter',100,'warmup',100);
+            for i = 1:2
+                lme = fitlme(T{i},'meas ~ 1 + (1|id) + (1|trl)','FitMethod','REML');
+                testCase.assertEqual(lme.FitMethod,'REML');
+                [psi,mse] = covarianceParameters(lme);
+                p = fit.meta.points{i};
+                testCase.verifyEqual(p.mu,fixedEffects(lme),'AbsTol',1e-9);
+                testCase.verifyEqual(p.sig_u,sqrt(psi{1}(1,1)),'AbsTol',1e-9);
+                testCase.verifyEqual(p.sig_trl,sqrt(psi{2}(1,1)),'AbsTol',1e-9);
+                testCase.verifyEqual(p.sig_e,sqrt(mse),'AbsTol',1e-9);
+                alt = fit.meta.points{3-i};
+                for f = {'sig_u','sig_e'}
+                    nm = sprintf('%s_G%d',f{1},i);
+                    dv = fit.extract('pars',nm).(nm);
+                    testCase.verifyLessThan(abs(mean(dv)-p.(f{1})), abs(mean(dv)-alt.(f{1})), ...
+                        sprintf('%s draws belong to the other stratum',nm));
+                end
+            end
+        end
+
+        function testBootstrapReplayGivesEachDrawColumnItsOwnEstimate(testCase)
+            % Every bootstrap refit gets the ORIGINAL table, so every refit returns
+            % the original estimates and each draw column must equal its own point
+            % estimate. A swap of two draw assignments cannot hide: the point
+            % estimates are asserted distinct, so the columns differ.
+            testCase.assumeTrue(localHasFitlme(), ...
+                'Statistics and Machine Learning Toolbox (fitlme) not available.');
+            ws = [warning('off','PsyRAT:fitlmeSplitsIdentifiability') ...
+                warning('off','PsyRAT:fitlmeTrtFewOccasions')];
+            cleanup = onCleanup(@() warning(ws)); %#ok<NASGU>
+            B = 8;
+            cases = {'sing', localSimOneFacet(20,10,2.0,0.7,3.0,1.0,3); ...
+                     'trt', localSimTrt(20,5,6,5); ...
+                     'splits', localSimSplits(40,6,12); ...
+                     'splits_trt', localSimSplitsTrtPlanted(20,5,4,9)};
+            for k = 1:size(cases,1)
+                key = cases{k,1};
+                spec = localSpec(2,key); spec.opts.bootstrap_reps = B;
+                shadow = localFitlmeReplayShadow(testCase);   %#ok<NASGU>
+                fit = psyrat_run_native('fitlme',spec,'data',cases{k,2},'seed',5, ...
+                    'chains',4,'iter',50,'warmup',50);
+                clear shadow
+                testCase.assertTrue(fit.meta.original.valid, [key ': original fit not valid']);
+                testCase.assertEqual(fit.meta.bootstrap_ok,B,[key ': a refit was dropped']);
+                p = fit.meta.point;
+                nm = fieldnames(p);
+                sg = nm(startsWith(nm,'sig'));
+                localAssertDistinct(testCase,cellfun(@(n) p.(n),sg(:)'),key);
+                for j = 1:numel(nm)
+                    v = fit.extract('pars',nm{j}).(nm{j});
+                    testCase.verifyEqual(v,repmat(p.(nm{j}),B,1),'AbsTol',1e-12, ...
+                        sprintf('%s: draw column %s is not its own estimate',key,nm{j}));
+                end
+            end
+        end
+
         % --- registry <-> dispatch consistency -----------------------------
         function testRegistryDispatchConsistency(testCase)
             %Guard the registry <-> dispatch agreement: every design key
@@ -943,10 +1118,12 @@ classdef TestNativeEngine < PsyRATTestBase
         end
 
         function testResolveAutoTooOldCmdstanErrors(testCase)
-            %A present-but-below-minimum CmdStan on the auto path must error with
-            %an upgrade message (matching the forced-CmdStan preflight) rather
-            %than silently falling back to an approximate native engine, even when
-            %a native engine is available.
+            %The status 'tooold' must stop the auto path rather than let it fall
+            %back to an approximate native engine, even when one is available.
+            %The registry gives this status only when the caller asks for a
+            %minimum above the pinned CmdStan. An installation of another version
+            %counts as 'absent', and then the auto path does fall back
+            %(TestV240Pin/anOlderReleaseAloneCountsAsAbsent).
             spec = localSpec(0,'sing');
             av = localMockAvail(false,true,true);   % cmdstan unavailable...
             av.cmdstan_status = 'tooold';           % ...because it is too old
@@ -1072,6 +1249,69 @@ data = struct('NOBS',numel(meas),'NSUB',NSUB,'NTRL',NTRL, ...
     'id',id,'trl',trl,'meas',meas);
 Tbl = table(meas,categorical(id),categorical(trl), ...
     'VariableNames',{'meas','id','trl'});
+end
+
+function data = localSimSplitsTrtPlanted(NSUB,NOCC,NSPL,seed)
+%Splits test-retest data with EVERY component planted at a different size, so no
+%two estimates are both zero (the existing localSimSplitsTrt plants only three
+%main effects, leaving four components at zero). Case-24 data struct.
+rng(seed,'twister');
+[ID,OCC,SP] = ndgrid(1:NSUB,1:NOCC,1:NSPL);
+id = ID(:); occ = OCC(:); spl = SP(:); N = numel(id);
+[~,~,txi] = unique([spl id],'rows');
+[~,~,oxi] = unique([occ id],'rows');
+[~,~,txo] = unique([spl occ],'rows');
+w = randi([6 24],N,1);
+uid = 2.0*randn(NSUB,1);  uocc = 1.0*randn(NOCC,1);  usp = 1.2*randn(NSPL,1);
+utxi = 0.9*randn(max(txi),1); uoxi = 0.7*randn(max(oxi),1);
+utxo = 0.5*randn(max(txo),1); upos = 1.5*randn(N,1);
+meas = 1.0 + uid(id) + uocc(occ) + usp(spl) + utxi(txi) + uoxi(oxi) + ...
+    utxo(txo) + upos + (3.0./sqrt(w)).*randn(N,1);
+data = struct('NOBS',N,'NSUB',NSUB,'NOCC',NOCC,'NTRL',NSPL,'id',id,'occ',occ, ...
+    'trl',spl,'trlxid',txi,'occxid',oxi,'trlxocc',txo,'meas',meas,'weight',w);
+end
+
+function localAssertDistinct(testCase,vals,label)
+%Two equal estimates (both at the zero boundary, say) would hide a swap of their
+%names. At most one may sit at zero, and the rest must differ pairwise.
+pos = vals(vals > 1e-8);
+testCase.assertLessThanOrEqual(numel(vals)-numel(pos),1,[label ...
+    ': more than one estimate is zero; the fixture cannot detect a swap']);
+testCase.assertEqual(numel(uniquetol(pos,1e-6,'DataScale',1)),numel(pos),[label ...
+    ': two estimates are equal; the fixture cannot detect a swap']);
+end
+
+function cleanup = localFitlmeReplayShadow(testCase)
+% Like localFitlmeShadow but it never fails a call: the FIRST table seen at each
+% height is the original data, and every later call with a table of that height
+% fits that first table instead, so each bootstrap refit returns the original
+% estimates (G225). Same path, forwarding and cleanup rules as localFitlmeShadow.
+d = fullfile(tempname, 'fitlme_shadow');
+mkdir(d);
+fid = fopen(fullfile(d, 'fitlme.m'), 'w');
+testCase.assertGreaterThan(fid, 0, 'could not write the fitlme replay shadow');
+fprintf(fid, '%s\n', ...
+    'function varargout = fitlme(varargin)', ...
+    '%Test shadow (TestNativeEngine, G225): refits the first table seen at each height.', ...
+    's = getappdata(0, ''psyrat_test_fitlme_shadow'');', ...
+    'k = sprintf(''h%d'', height(varargin{1}));', ...
+    'if isfield(s.tbl, k)', ...
+    '    varargin{1} = s.tbl.(k);', ...
+    'else', ...
+    '    s.tbl.(k) = varargin{1};', ...
+    '    setappdata(0, ''psyrat_test_fitlme_shadow'', s);', ...
+    'end', ...
+    'd = fileparts(mfilename(''fullpath''));', ...
+    'rmpath(d);', ...
+    'restore = onCleanup(@() addpath(d)); %#ok<NASGU>', ...
+    '[varargout{1:max(nargout,1)}] = fitlme(varargin{:});', ...
+    'end');
+fclose(fid);
+setappdata(0, 'psyrat_test_fitlme_shadow', struct('calls', 0, 'failAt', [], 'tbl', struct()));
+addpath(d);
+testCase.assertEqual(which('fitlme'), fullfile(d, 'fitlme.m'), ...
+    'the fitlme shadow is not first on the path');
+cleanup = onCleanup(@() localRemoveFitlmeShadow(d));
 end
 
 function cleanup = localFitlmeShadow(testCase, failAt)

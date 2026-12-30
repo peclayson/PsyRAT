@@ -54,7 +54,7 @@ function summary = psyrat_splits_summary(REL,varargin)
 %   .nbar_i  - case23 effective item scale; case24 pooled harmonic reference
 %   .coef    - struct array of reported coefficients (1 for ic_splits; the three
 %              reltypes CE/CS/CES for trt_splits). Each has .label, .D, .G,
-%              .SEM_abs, .SEM_rel (each [ll pt ul]); .gbias is true in case23
+%              .SEM_abs, .SEM_rel (each [ll pt ul]); .gbias denotes a population bound for common split weights in case23
 %              and false in case24 (no bound asserted, not an unbiasedness claim).
 %   .design  - case24 observed incidence, score weights, actual counts and
 %              projection provenance; .mean_factors is observed A/B/C/W,
@@ -81,17 +81,18 @@ ciperc  = psyrat_opt(varargin,'CI',.95);
 obs_in  = psyrat_opt(varargin,'obs',[]);
 nocc_in = psyrat_opt(varargin,'nocc',[]);
 
-%obs (n_s) and nocc (n_o) overrides are single observed-design points: the split
-%design reports the observed design only (no D-study projection range), so a
+%obs (n_s) and nocc (n_o) overrides are single points. By default the summary
+%describes the observed design; one number projects to a balanced design with that
+%count. There is no projection range, so a
 %non-scalar override is rejected rather than silently malforming the [ll pt ul]
 %coefficients (a 2-element obs would make psyrat_rel_sing/trt return row vectors).
-if ~isempty(obs_in) && ~(isnumeric(obs_in) && isscalar(obs_in))
+if ~isempty(obs_in) && ~(isnumeric(obs_in) && isscalar(obs_in) && ~isnan(obs_in))
     error('splits:badobs',...
-        ['''obs'' must be a numeric scalar (splits per person at the observed '...
-        'design). A range is not supported - the split design reports the '...
-        'observed design only, with no projection.']);
+        ['''obs'' must be a numeric scalar (splits per person). One number '...
+        'gives the projection to a balanced design with that many splits. '...
+        'A range is not supported.']);
 end
-if ~isempty(nocc_in) && ~(isnumeric(nocc_in) && isscalar(nocc_in)) && ...
+if ~isempty(nocc_in) && ~(isnumeric(nocc_in) && isscalar(nocc_in) && ~isnan(nocc_in)) && ...
         ~((ischar(nocc_in) || isstring(nocc_in)) && strcmpi(char(nocc_in),'observed'))
     error('splits:badnocc',...
         '''nocc'' must be a numeric scalar or the string ''observed''.');
@@ -108,6 +109,9 @@ if ~isfield(REL,'analysis') || ...
 end
 
 issingle = strcmp(REL.analysis,'ic_splits');
+native_sem = ~issingle && isfield(REL,'engine') && strcmpi(REL.engine,'fitlme') && ...
+    isfield(REL,'engine_meta') && isfield(REL.engine_meta,'case24_observed_sem_interval') && ...
+    strcmp(REL.engine_meta.case24_observed_sem_interval,'generalized_pivotal_01_96');
 
 %stratum labels: the single-occasion design is one stratum; the multi-occasion
 %design is chunked per group/event by psyrat_computevarcomp (case 24) with one
@@ -127,14 +131,6 @@ reltype_label = {'Equivalence (CE)','Stability (CS)',...
 summary = struct();
 summary.analysis = REL.analysis;
 summary.ci = ciperc;
-summary.gbias_note = ['Generalizability (relative) is a downward-biased '...
-    'observed-design lower bound from split means (the per-item residual lumps '...
-    'the item main effect into relative error); the relative SEM is '...
-    'correspondingly an upper bound. Dependability (absolute) is exact for '...
-    'the person-averaged error. When participants contribute different '...
-    'numbers of splits the coefficients use each participant''s own counts, '...
-    'and the exclusion of the split main effect from relative error is then '...
-    'approximate.'];
 summary.strata = struct('label',{},'nsplit',{},'nocc',{},'nbar_i',{},...
     'coef',{},'varcomp',{});
 if ~issingle
@@ -226,7 +222,11 @@ for s = 1:nstrata
     else
         nsplit = max(1,round(obs_in));
     end
-    nocc = local_resolve_nocc(nocc_in,nocc_obs);
+    if issingle
+        nocc = 1;   %no occasions in this design, whatever was passed (G227)
+    else
+        nocc = local_resolve_nocc(nocc_in,nocc_obs);
+    end
     if ~issingle
         design.mode = 'observed_available_occasions';
         design.score_rule = 'Equal-weight mean of available occasion means';
@@ -251,6 +251,7 @@ for s = 1:nstrata
         design.pooled_harmonic_items = nbar_i;
     end
 
+    original = psyrat_fitlme_point(REL,s);
     %--- coefficients + variance components ---
     if issingle
         sig_p  = REL.out.sig_u(:);
@@ -265,12 +266,39 @@ for s = 1:nstrata
         wp = sqrt(sig_ps.^2 + sig_s.^2 + sig_e.^2 ./ nbar_i);
         D = local_relsing(1,sig_p,wp,sig_s,nsplit,ciperc);
         G = local_relsing(2,sig_p,wp,sig_s,nsplit,ciperc);
+        if ~isempty(original)
+            % Use the identical observed or projected split and item weights.
+            total = sqrt(original.sig_splitxid^2 + original.sig_trl^2 + original.sig_err^2/nbar_i);
+            pointD = local_relsing(1,original.sig_u,total,original.sig_trl,nsplit,ciperc);
+            pointG = local_relsing(2,original.sig_u,total,original.sig_trl,nsplit,ciperc);
+            D(2) = pointD(2);
+            G(2) = pointG(2);
+        end
         %error variances for the SEMs (same expressions psyrat_rel_sing uses
         %internally; see derivation note section 3)
         relvar = (sig_ps.^2 + sig_e.^2 ./ nbar_i) ./ nsplit;
         absvar = (sig_ps.^2 + sig_s.^2 + sig_e.^2 ./ nbar_i) ./ nsplit;
         coef = local_makecoef('Internal consistency (equivalence)',...
             D,G,relvar,absvar,ciperc);
+
+        % The split main effect cancels in participant contrasts only when
+        % their ordinal split weights agree. An override defines a common
+        % projected schedule even when observed split counts differ.
+        coef.gbias = all(counts == counts(1)) || ~isempty(obs_in);
+        if coef.gbias
+            summary.gbias_note = ['With common ordinal split weights, population G is a lower bound ' ...
+                'and the relative SEM is an upper bound under the item variance model. ' ...
+                'Split means combine the item main effect with person-specific item error. ' ...
+                'D uses the full person-averaged error variance.'];
+            if ~isempty(obs_in)
+                summary.gbias_note = ['Balanced split-count projection. ' summary.gbias_note];
+            end
+        else
+            summary.gbias_note = ['With unequal observed split counts, participants weight shared splits differently. ' ...
+                'The conventional G and relative SEM omit the split main effect that can enter rank differences. ' ...
+                'Either quantity can lie on either side of its rank-based target. ' ...
+                'D uses the full person-averaged error variance.'];
+        end
 
         varcomp = local_varcomp_single(sig_p,sig_s,sig_ps,sig_e,ciperc);
     else
@@ -306,9 +334,32 @@ for s = 1:nstrata
                 D = local_draw_summary(u ./ (u + absvar),ciperc);
                 G = local_draw_summary(u ./ (u + relvar),ciperc);
             end
+            if ~isempty(original)
+                [universe,relative,absolute] = local_trt_incidence(r,design.coefficient_factors,...
+                    original.sig_id,original.sig_occ,original.sig_trl,original.sig_trlxid,...
+                    original.sig_occxid,original.sig_trlxocc,original.sig_posxid,original.sig_err);
+                D(2) = universe/(universe + absolute);
+                G(2) = universe/(universe + relative);
+            end
             coef(r) = local_makecoef(reltype_label{r},D,G,relvar,absvar,ciperc);
         end
 
+        if native_sem
+            design.absolute_sem_interval_methods = repmat({'bootstrap_percentile'},1,3);
+            failed = isfield(REL.engine_meta,'fits') && ~REL.engine_meta.fits(s).original.valid;
+            if ciperc == .95 && ~design.irregular && strcmp(design.mode,'observed_available_occasions') && ...
+                    min([design.participant_count,nocc,nsplit]) >= 2 && ~failed
+                % The fit/refit adequacy gate has already issued these bootstrap summaries.
+                y = zeros(design.participant_count,nocc,nsplit);
+                ix = sub2ind(size(y),design.row_person_index,design.row_occasion_index,design.row_split_index);
+                y(ix) = REL.data.meas(rows);
+                limits = psyrat_case24_sem_limits(y);
+                for r = 1:2
+                    coef(r).SEM_abs([1 3]) = limits(r,:);
+                    design.absolute_sem_interval_methods{r} = REL.engine_meta.case24_observed_sem_interval;
+                end
+            end
+        end
         for r = 1:3
             % False means no bound is asserted, not evidence of unbiased
             % estimation. The explicit interpretation fields are authoritative.
@@ -376,7 +427,7 @@ function c = local_makecoef(label,D,G,relvar,absvar,ciperc)
 %Assemble one reported coefficient: dependability D and generalizability G
 %(each [ll pt ul] from the reuse wrappers) plus the absolute/relative SEMs
 %(posterior sqrt of the error variance). G and the relative SEM are flagged
-%biased (lower/upper bound) per the split-mean identifiability collapse.
+%according to the target schedule by the caller.
 ciedge = (1-ciperc)/2;
 semabs = sqrt(absvar);
 semrel = sqrt(relvar);
@@ -385,7 +436,7 @@ c.D       = D;
 c.G       = G;
 c.SEM_abs = [quantile(semabs,ciedge) mean(semabs) quantile(semabs,1-ciedge)];
 c.SEM_rel = [quantile(semrel,ciedge) mean(semrel) quantile(semrel,1-ciedge)];
-c.gbias   = true;
+c.gbias   = false;
 end
 
 function T = local_varcomp_single(sig_p,sig_s,sig_ps,sig_e,ciperc)

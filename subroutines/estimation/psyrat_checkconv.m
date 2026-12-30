@@ -2,16 +2,41 @@ function RELout = psyrat_checkconv(REL)
 %Check for convergence by examining the potential scale reduction factor
 %(r_hat) and the effective sample size (n_eff)
 %
-%[REL, rerun] = psyrat_checkconv(REL)
+%RELout = psyrat_checkconv(REL)
 %
-%Lasted Updated 1/19/17
+%Last updated 11/11/2026
 %
 %Required Input:
-% REL - structure array created by psyrat_computevarcomp
+% REL - structure array created by psyrat_computevarcomp. The fields read are
+%  REL.out.conv.data (one convergence table, or a cell holding one table per
+%  fit; in each table row 1 is the header, column 1 the parameter name,
+%  column 2 the effective sample size and column 3 R-hat), REL.nchains (sets
+%  the ESS threshold) and, when present, REL.engine.
 %
 %Outputs:
-% RELout - structure array with the following added fields
-%  out.conv.converged - 1 data converged, 0 data did not converge
+% RELout - the input structure with the following fields set
+%  out.conv.converged - 1 when every assessed parameter passed (R-hat above 0
+%   and below 1.1, ESS at least 10 x nchains, both finite), 0 otherwise. A
+%   run with no table, a table with no assessed parameter, or a missing or
+%   malformed row is 0.
+%  out.conv.excluded - column cell of the names left out of the check because
+%   they are constant by construction (NaN in both columns and permitted by
+%   the table's metadata), without duplicates across fits.
+%  out.conv.invalid - column cell of the entries that failed, without
+%   duplicates across fits: parameter names, expected names absent from a
+%   table, and two tokens that carry no value, 'diagnostics_unavailable' (a
+%   table that is not a cell, or has no parameter rows or fewer than three
+%   columns) and 'malformed_diagnostic_row'.
+%  out.conv.diagnostics - cell, one metadata record per table, from
+%   psyrat_diagnostic_metadata.
+%  out.conv.assessment_scope - text naming what was checked.
+%  out.conv.thresholds - struct with rhat_less_than (1.1) and ess_at_least
+%   (10 x nchains). For the native fitlme engine this field and
+%   assessment_scope describe that engine's own validity rule instead,
+%   because its single table row is a compatibility sentinel, not a measured
+%   R-hat or ESS.
+%  out.conv.final_inference, out.conv.final_inference_reason - record that
+%   this check does not establish the quantity-specific Monte Carlo error.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 % 

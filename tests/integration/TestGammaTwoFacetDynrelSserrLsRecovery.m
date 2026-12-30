@@ -226,7 +226,7 @@ classdef TestGammaTwoFacetDynrelSserrLsRecovery < PsyRATTestBase
             % 2C gamma two-facet capture showed the same mechanism: with three or four
             % occasion levels the raw-scale components are exponentials of squared
             % log-scale SDs whose posteriors are right-skewed, so their posterior
-            % MEANS (what production reports) are tail-dominated, and the point
+            % MEANS (withheld since 2026-12-23) are tail-dominated, and the point
             % coefficient carries a small downward bias that the inversion above
             % amplifies. Not a formula error (wherever production was compared with
             % an independent enumeration it agreed to 2e-12 or better). Ruling: the

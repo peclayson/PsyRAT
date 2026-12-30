@@ -1,4 +1,4 @@
-function note = psyrat_dod_admissibility_note(dodiffs)
+function note = psyrat_dod_admissibility_note(dodiffs,gaussian9)
 %Gather the admissibility records from difference-of-differences results
 %
 %note = psyrat_dod_admissibility_note(dodiffs)
@@ -55,6 +55,10 @@ function note = psyrat_dod_admissibility_note(dodiffs)
 %     <http://www.gnu.org/licenses/>.
 %
 
+if nargin < 2
+    gaussian9 = false;
+end
+
 note = '';
 
 %fail open: a diagnostic must never be the reason a viewer or export breaks
@@ -82,6 +86,6 @@ for k = 1:numel(dodiffs)
     adm_all = [adm_all, d.admissibility]; %#ok<AGROW>
 end
 
-note = psyrat_admissibility_note(adm_all);
+note = psyrat_admissibility_note(adm_all,gaussian9);
 
 end

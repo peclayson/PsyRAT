@@ -59,6 +59,30 @@ classdef TestViewerEditFieldFallback < PsyRATTestBase
                 'median n_s and render the identical coefficients table']);
         end
 
+        function testSplitsFieldsShowWhatWasUsed(testCase)
+            % G227, G230: a bad entry stayed in its field although another value
+            % was used.
+            pd = PsyRATTestDataFactory.makeSplitsTRTSummaryData();
+            psyrat_startview_splits('psyrat_prefs',psyrat_defaults(),'psyrat_data',pd);
+            fig = findall(groot,'Type','figure','Name','Data-Splits Reliability: View Results');
+            entries = {'Credible interval','1.5','0.95'; 'Splits n','none',''; ...
+                'Occasions n','-2',''};
+            localCheckFields(testCase,fig,entries,'Show coefficients');
+            localCheckFields(testCase,fig,{'Credible interval','0.8','0.8'; ...
+                'Splits n','9','9'},'Show coefficients');
+        end
+
+        function testDynamicFieldsShowWhatWasUsed(testCase)
+            pd = PsyRATTestDataFactory.makeDynrelDiffSummaryData();
+            psyrat_startview_dynrel('psyrat_prefs',psyrat_defaults(),'psyrat_data',pd);
+            fig = findall(groot,'Type','figure','Name','Dynamic Reliability: View Results');
+            entries = {'Credible interval','1','0.95'; 'Trials n','abc',''; ...
+                'Reference cutoff','70',''};
+            localCheckFields(testCase,fig,entries,'Plot reliability surface');
+            localCheckFields(testCase,fig,{'Credible interval','0.8','0.8'; ...
+                'Trials n','9','9'; 'Reference cutoff','0.7','0.7'},'Plot reliability surface');
+        end
+
     end
 end
 
@@ -96,7 +120,13 @@ end
 
 
 function localSetEditByLabel(testCase, viewer, labelprefix, str)
-%Type str into the edit uicontrol sharing a layout row with the static text
+box = localEditByLabel(testCase, viewer, labelprefix);
+box.String = str;
+end
+
+
+function box = localEditByLabel(testCase, viewer, labelprefix)
+%Find the edit uicontrol sharing a layout row with the static text
 %starting with labelprefix. The viewer tags no individual controls, so row
 %pairing by position is how the existing viewer tests identify them (see
 %localSetDynrelTrials in TestExportCallbacks).
@@ -117,5 +147,23 @@ eds = findall(viewer, 'Style', 'edit');
 match = arrayfun(@(h) abs(h.Position(2) - p(2)) < 5, eds);
 testCase.assertEqual(nnz(match), 1, ...
     sprintf('"%s" edit box not uniquely identified by its row.', labelprefix));
-set(eds(match), 'String', str);
+box = eds(match);
+end
+
+
+function localCheckFields(testCase, fig, entries, button)
+%Type ENTRIES{k,2} into the box beside label ENTRIES{k,1}, press BUTTON, and
+%compare the boxes with ENTRIES{k,3}.
+for k = 1:size(entries,1)
+    localSetEditByLabel(testCase, fig, entries{k,1}, entries{k,2});
+end
+btn = findall(fig, 'Style', 'pushbutton', 'String', button);
+testCase.assertNumElements(btn, 1, [button ' button not found.']);
+printed = evalc('btn.Callback(btn, [])');
+for k = 1:size(entries,1)
+    box = localEditByLabel(testCase, fig, entries{k,1});
+    testCase.verifyEqual(char(box.String), entries{k,3}, entries{k,1});
+end
+changed = nnz(~strcmp(entries(:,2), entries(:,3)));
+testCase.verifyEqual(count(string(printed), "PsyRAT: the "), changed, printed);
 end

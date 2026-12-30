@@ -51,8 +51,8 @@ function [T, P] = psyrat_make_manual_splits(outfile, seed)
 % produced 414 divergent transitions that way). The item-level residual
 % sigma_item is the ground truth the split-level estimation targets;
 % dependability computed from these components is exact, while the
-% generalizability coefficient reported for splits data is a lower bound
-% (the tutorial explains why; with no item main effect in the generator the
+% generalizability coefficient reported for splits data is a lower bound when
+% all participants have the same number of splits, as here (the tutorial explains why; with no item main effect in the generator the
 % bound is tight). At the observed design (n_s splits, harmonic-mean n-bar_i
 % items per split):
 %

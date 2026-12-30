@@ -5,8 +5,8 @@ classdef PsyRATIndependentOracle
     %WHY THIS CLASS EXISTS, AND HOW IT DIFFERS FROM PsyRATAccuracyOracle
     %   PsyRATAccuracyOracle is a REGRESSION MIRROR: its expressions are the same algebra
     %   as the production functions, so a green run there proves "the formulas are
-    %   unchanged", never "the formulas are correct". Both would have to be wrong in the
-    %   same way for it to notice, which is exactly what a duplicated formula guarantees.
+    %   unchanged", never "the formulas are correct". An error made in the same way on both
+    %   sides goes unnoticed, which is exactly what a duplicated formula guarantees.
     %
     %   This class is different in provenance, which is the only thing that matters for
     %   this purpose. Every expression below was transcribed from the published tables of

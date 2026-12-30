@@ -7,8 +7,9 @@ classdef TestGammaDiffTrtRecovery < PsyRATTestBase
     % Trials scaled-chi-square model. Persons, occasions, and the person x occasion
     % interaction are SHARED across conditions (correlated log-scale effects), so
     % their cross-cell covariances are non-zero; the trial, person x trial, and
-    % trial x occasion effects are condition-specific (independent), matching the
-    % non-concurrent policy that zeros the trial-indexed cross-covariances. The
+    % trial x occasion effects are condition-specific (independent), so their
+    % true cross-cell covariances are 0. The extractor passes their ESTIMATED
+    % cross-covariances (owner ruling 2026-11-09, ledger S14). The
     % known log-scale parameters are mapped to observed-scale difference-score
     % variance/covariance components with the same helpers the estimator uses
     % (psyrat_gamma_varcomps_trt + psyrat_gamma_crosscov_trt) and the true
@@ -46,8 +47,9 @@ classdef TestGammaDiffTrtRecovery < PsyRATTestBase
             sF = struct('p',0.36,'o',0.22,'t',0.16,'po',0.13,'pt',0.11,'ot',0.09);
             sS = struct('p',0.32,'o',0.20,'t',0.14,'po',0.12,'pt',0.10,'ot',0.08);
             % cross-condition log-scale correlations. Shared facets (person,
-            % occasion, person x occasion) are correlated; the condition-specific
-            % (non-concurrent) trial-indexed facets are independent (0).
+            % occasion, person x occasion) are correlated; this design simulates
+            % the trial-indexed facets as independent (0). That is a choice of
+            % this simulation, not what nonconcurrency implies.
             cor = struct('p',0.6,'o',0.5,'po',0.45,'t',0,'pt',0,'ot',0);
 
             nsub = 35; nocc = 4; ntrl = 8;
@@ -61,19 +63,22 @@ classdef TestGammaDiffTrtRecovery < PsyRATTestBase
                 aS, sS.p, sS.o, sS.t, sS.po, sS.pt, sS.ot, ...
                 cor.p, cor.o, cor.t, cor.po, cor.pt, cor.ot);
 
-            % Truth varcov arrays (non-concurrent policy: person/occ/person x occ
-            % off-diagonals kept, trial-indexed zeroed), matching the extractor.
+            % Truth varcov arrays (non-concurrent policy, owner ruling 2026-11-09,
+            % ledger S14: all six off-diagonals as estimated, residual cross-cov 0),
+            % matching the extractor. With cor.t = cor.pt = cor.ot = 0 the three
+            % trial-indexed cross-covs are exactly 0 here.
             truth = struct();
             truth.bp  = localVc(vcF.sigma_p2,  vcS.sigma_p2,  cc.cov_p);   % person
             truth.bo  = localVc(vcF.sigma_o2,  vcS.sigma_o2,  cc.cov_o);   % occasion
             truth.bpo = localVc(vcF.sigma_po2, vcS.sigma_po2, cc.cov_po);  % person x occasion
-            truth.bt  = localVc(vcF.sigma_t2,  vcS.sigma_t2,  0);          % trial
-            truth.bpi = localVc(vcF.sigma_pt2, vcS.sigma_pt2, 0);          % person x trial
-            truth.boi = localVc(vcF.sigma_ot2, vcS.sigma_ot2, 0);          % trial x occasion
+            truth.bt  = localVc(vcF.sigma_t2,  vcS.sigma_t2,  cc.cov_t);   % trial
+            truth.bpi = localVc(vcF.sigma_pt2, vcS.sigma_pt2, cc.cov_pt);  % person x trial
+            truth.boi = localVc(vcF.sigma_ot2, vcS.sigma_ot2, cc.cov_ot);  % trial x occasion
             truth.er  = [0.5*log(vcF.sigma_res2), 0.5*log(vcS.sigma_res2)];
 
             % ---- Fit ----
             rel = localRunDiffTrtGamma(testCase, dataTbl, 'recov_gamma_diff_trt');
+            psyrat_assume_converged(testCase, rel, 'gamma diff trt');
 
             testCase.verifyEqual(rel.analysis, 'trt_diff');
             testCase.verifyEqual(rel.family, 'gamma');
@@ -135,8 +140,8 @@ function tbl = localSimulateGammaDiffTrt(nsub, nocc, ntrl, aF, aS, nu, sF, sS, c
 % Balanced two-condition crossed Persons x Occasions x Trials scaled-chi-square
 % long table. Person, occasion, and person x occasion effects are shared across
 % conditions (correlated log-scale effects); trial, person x trial, and
-% trial x occasion effects are condition-specific (independent) - the
-% non-concurrent structure. Base-MATLAB randn only; chi-square(nu) is a sum of nu
+% trial x occasion effects are condition-specific (independent), a choice of
+% this simulation. Base-MATLAB randn only; chi-square(nu) is a sum of nu
 % (integer) squared standard normals.
 rng(12345);
 

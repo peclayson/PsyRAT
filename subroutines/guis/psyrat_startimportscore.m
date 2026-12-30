@@ -77,6 +77,7 @@ state.project_file = '';
 state.last_import_report = [];
 state.last_score_report = [];
 state.last_handoff = [];
+state.unsaved = false;   %true while the project holds changes that no file has (G230)
 guidata(hFig,state);
 
 uicontrol(hFig,'Style','text','fontsize',fsize+3,'HorizontalAlignment','left', ...
@@ -109,7 +110,7 @@ uicontrol(hFig,'Style','push','fontsize',fsize,'String','Save Project', ...
 
 uicontrol(hFig,'Style','push','fontsize',fsize,'String','Import Source', ...
     'Position',[figwidth-270 figheight-230 240 34], ...
-    'TooltipString','Import one ERP source file (.set, .erp, .mat, .ept) into the current project.', ...
+    'TooltipString','Import one or more ERP source files (.set, .erp, .mat, .ept) into the current project.', ...
     'Callback',@onImportSource);
 
 uicontrol(hFig,'Style','push','fontsize',fsize,'String','Add Scoring Spec', ...
@@ -139,13 +140,33 @@ uicontrol(hFig,'Style','push','fontsize',fsize,'String','Cells / Events Help', .
     'Callback',@onCellHelp);
 
 uicontrol(hFig,'Style','push','fontsize',fsize,'String','Back to Home', ...
-    'Position',[figwidth-270 95 240 40], ...
+    'Position',[figwidth-270 84 240 40], ...
     'TooltipString','Return to the PsyRAT start screen.', ...
-    'Callback',@(~,~) localBackToStart());
+    'Callback',@onBackToHome);
 
 set(hFig,'Visible','on');
 
+    function onBackToHome(~,~)
+        if mayDiscard()
+            localBackToStart();
+        end
+    end
+
+    function ok = mayDiscard()
+        %Ask before a button replaces or closes a project with unsaved changes.
+        st = guidata(hFig);
+        ok = true;
+        if isfield(st,'unsaved') && st.unsaved
+            answer = questdlg({'The project has changes that are not saved.'; ...
+                'Discard them?'},'Unsaved Changes','Discard Changes','Cancel','Cancel');
+            ok = strcmp(answer,'Discard Changes');
+        end
+    end
+
     function onNewProject(~,~)
+        if ~mayDiscard()
+            return;
+        end
         answer = inputdlg({'Project name:'},'New PsyRAT Project',1,{'Untitled PsyRAT ERP Project'});
         if isempty(answer)
             return;
@@ -156,11 +177,15 @@ set(hFig,'Visible','on');
         st.last_import_report = [];
         st.last_score_report = [];
         st.last_handoff = [];
+        st.unsaved = false;
         guidata(hFig,st);
         appendStatus(sprintf('Created project: %s',st.project.name));
     end
 
     function onOpenProject(~,~)
+        if ~mayDiscard()
+            return;
+        end
         [f,p] = uigetfile({'*.psyratproj','PsyRAT Project (*.psyratproj)'},'Open PsyRAT Project');
         if isequal(f,0)
             return;
@@ -170,6 +195,7 @@ set(hFig,'Visible','on');
             st = guidata(hFig);
             st.project = psyrat_project_load('file',infile);
             st.project_file = infile;
+            st.unsaved = false;
             guidata(hFig,st);
             appendStatus(sprintf('Opened project: %s',infile));
         catch ME
@@ -198,6 +224,7 @@ set(hFig,'Visible','on');
         try
             psyrat_project_save('project',st.project,'file',outfile);
             st.project_file = outfile;
+            st.unsaved = false;
             guidata(hFig,st);
             appendStatus(sprintf('Saved project: %s',outfile));
         catch ME
@@ -253,6 +280,7 @@ set(hFig,'Visible','on');
             end
         end
 
+        st.unsaved = st.unsaved || nImported > 0;
         guidata(hFig,st);
         appendCellSummary(st.project);
         appendStatus(sprintf('Import batch complete: %d imported, %d failed.',nImported,nFailed));
@@ -317,6 +345,7 @@ set(hFig,'Visible','on');
         try
             spec = psyrat_scoring_spec_from_inputs(method,inputs);
             st.project = psyrat_project_add_scoring_spec('project',st.project,'spec',spec);
+            st.unsaved = true;
             guidata(hFig,st);
             appendStatus(sprintf('Added scoring spec: %s (%s)',spec.spec_id,spec.method));
         catch ME
@@ -339,6 +368,7 @@ set(hFig,'Visible','on');
             st.project.ui_state.active_spec_id = specId;
             [st.project, rpt] = psyrat_project_score('project',st.project,'spec_id',specId);
             st.last_score_report = rpt;
+            st.unsaved = true;
             guidata(hFig,st);
             appendStatus(rpt.message);
         catch ME
@@ -363,6 +393,7 @@ set(hFig,'Visible','on');
                 'spec_id',specId);
             st.last_handoff.proc_table = tbl;
             st.last_handoff.meta = meta;
+            st.unsaved = true;
             guidata(hFig,st);
             assignin('base','psyrat_import_proc_table',tbl);
             assignin('base','psyrat_import_handoff_meta',meta);
@@ -400,6 +431,7 @@ set(hFig,'Visible','on');
             ''; ...
             '- "event(cell)" means the trial-level condition label stored in canonical trial_table.event_id.'; ...
             '- EEGLAB imports: event(cell) is the time-locking event (epoch eventtype at latency ~0; first listed event used if latency is unavailable).'; ...
+            '  A file without epoch information needs exactly one event for each epoch; they are matched by position.'; ...
             '- EP Toolkit imports: event(cell) comes from EP cell names (e.g., EPdata.cellNames).'; ...
             '- ERPLAB .erp imports are averaged/reference-only (no single-trial event cells for scoring).'; ...
             ''; ...

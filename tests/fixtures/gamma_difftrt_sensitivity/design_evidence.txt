@@ -1,0 +1,87 @@
+1. Row screens
+   D: draws by engine reason code [4000]  flagged per alternative [0 0 0 0 0 0]
+   D, fitted half-normal(0.15)
+   1 halft3     0.50  Kish  99.73%  weight k   0.02  log weight from   -2.13 to -1.78
+   2 halft3     0.35  Kish  99.83%  weight k   0.02  log weight from   -1.63 to -1.35
+   3 halft3     0.10  Kish  99.82%  weight k  -0.18  log weight from    0.35 to  0.64
+   4 halfnormal 0.25  Kish  99.91%  weight k   0.01  log weight from   -0.99 to -0.78
+   5 halfnormal 0.10  Kish  99.87%  weight k  -0.20  log weight from    0.54 to  0.80
+   6 halfnormal 0.05  Kish  98.16%  weight k  -0.18  log weight from    1.17 to  2.15
+   D, fitted half-t(3, 0.35)
+   1 halft3     0.50  Kish  99.99%  weight k  -0.01  log weight from   -0.50 to -0.43
+   2 halft3     0.35  Kish 100.00%  weight k    nan  log weight from    0.00 to  0.00  CONSTANT
+   3 halft3     0.10  Kish  99.34%  weight k  -0.20  log weight from    1.70 to  2.27
+   4 halfnormal 0.25  Kish  99.99%  weight k  -0.22  log weight from    0.56 to  0.63
+   5 halfnormal 0.10  Kish  99.43%  weight k  -0.19  log weight from    1.89 to  2.42
+   6 halfnormal 0.05  Kish  97.03%  weight k  -0.17  log weight from    2.52 to  3.78
+   custom-prior identity: max |custom - (default - default column 2)| = 0; default column 2 from -1.627 to -1.346
+   K, fitted half-normal(0.15)
+   1 halft3     0.50  Kish   8.72%  weight k   0.54  log weight from   -2.13 to  5.01
+   2 halft3     0.35  Kish  17.04%  weight k   0.50  log weight from   -1.63 to  4.48
+   3 halft3     0.10  Kish  90.59%  weight k   0.49  log weight from   -0.80 to  1.78
+   4 halfnormal 0.25  Kish  54.13%  weight k   0.29  log weight from   -1.00 to  3.22
+   5 halfnormal 0.10  Kish  79.92%  weight k  -0.44  log weight from   -4.46 to  0.80
+   6 halfnormal 0.05  Kish  31.79%  weight k  -0.33  log weight from  -18.72 to  2.17
+   K2, fitted half-t(3, 0.50)
+   1 halft3     0.50  Kish 100.00%  weight k    nan  log weight from    0.00 to  0.00  CONSTANT
+   2 halft3     0.35  Kish  93.55%  weight k  -0.41  log weight from   -1.20 to  0.50
+   3 halft3     0.10  Kish  22.88%  weight k  -0.17  log weight from   -7.40 to  2.76
+   4 halfnormal 0.25  Kish  66.43%  weight k  -0.40  log weight from   -6.75 to  1.13
+   5 halfnormal 0.10  Kish  17.04%  weight k  -0.22  log weight from  -30.40 to  2.92
+   6 halfnormal 0.05  Kish   4.95%  weight k   0.07  log weight from  -71.87 to  4.26
+2. Quadrature paths on D
+   shell tolerance 1e-30: flagged per alternative [4000 4000 4000 4000 4000 4000]  shell mass from 7.1e-15 to 9.4e-15
+   L_u 0.5: flagged per alternative [4000 4000 4000 4000 4000 4000]  smallest shell mass 0.0214
+   D with L_u 0.5 (the Kish and weight-k screens must still pass)
+   1 halft3     0.50  Kish  99.71%  weight k   0.01  log weight from   -2.13 to -1.76
+   2 halft3     0.35  Kish  99.82%  weight k   0.01  log weight from   -1.63 to -1.33
+   3 halft3     0.10  Kish  99.81%  weight k  -0.20  log weight from    0.34 to  0.64
+   4 halfnormal 0.25  Kish  99.90%  weight k   0.00  log weight from   -0.99 to -0.78
+   5 halfnormal 0.10  Kish  99.86%  weight k  -0.19  log weight from    0.54 to  0.80
+   6 halfnormal 0.05  Kish  98.05%  weight k  -0.16  log weight from    1.14 to  2.15
+   draw 17 collinear: reason codes [3999    0    0    0    1]  code of draw 17: 4
+3. Weight k of K against the tail length (r_eff 0.5, 0.7, 0.85, 1, 1.2, 1.5, 2)
+   1 halft3     0.50   0.57  0.57  0.59  0.54  0.52  0.49  0.52
+   2 halft3     0.35   0.50  0.53  0.53  0.50  0.44  0.42  0.44
+   3 halft3     0.10   0.36  0.43  0.43  0.49  0.51  0.54  0.64
+   4 halfnormal 0.25   0.30  0.30  0.31  0.29  0.27  0.25  0.29
+   5 halfnormal 0.10  -0.45 -0.44 -0.43 -0.44 -0.46 -0.43 -0.47
+   6 halfnormal 0.05  -0.32 -0.32 -0.31 -0.33 -0.35 -0.32 -0.38
+4. Planted weights on D: log weight plus factor * E, E = -log(column 2 of uniforms.bin, rows 1 to 4000)
+   uniforms from 6.26e-06 to 0.999613
+   factor 1.2 on alternative 3: Kish 0.029%, weight k 1.34, largest normalized weight 0.935
+   factor 1.2 on alternative 2: Kish 0.029%, weight k 1.32, largest normalized weight 0.931
+5. k of the absolute influence values under exp(1.2 E), stand-in cell values (r_eff 0.5, 1, 2)
+   normal                1.15  1.17  1.22   weighted fraction at the endpoints 0.0250 0.9750
+   lognormal             1.52  1.45  1.18   weighted fraction at the endpoints 0.0165 0.9738
+   inverse-square tail   1.59  1.56  1.59   weighted fraction at the endpoints 0.0105 0.9750
+   beta(8, 2)            1.35  1.34  1.19   weighted fraction at the endpoints 0.0250 0.9750
+6. The shortcut (stored theta under the new weights) against the prior means of s^2
+   K  row 5 s1^2                       shortcut 0.01564  truth 0.00997  ratio 1.57  z 21.8
+   K  row 5 s2^2                       shortcut 0.01519  truth 0.00997  ratio 1.52  z 21.3
+   K  row 5 s1^2 + s2^2 - 2 rho s1 s2  shortcut 0.03063  truth 0.01994  ratio 1.54  z 25.8
+   K  row 6 s1^2                       shortcut 0.00811  truth 0.00249  ratio 3.25  z 23.5
+   K  row 6 s2^2                       shortcut 0.00788  truth 0.00249  ratio 3.16  z 25.1
+   K  row 6 s1^2 + s2^2 - 2 rho s1 s2  shortcut 0.01591  truth 0.00499  ratio 3.19  z 29.4
+   K2 row 2 s1^2                       shortcut 0.15482  truth 0.13141  ratio 1.18  z 10.1
+   K2 row 2 s2^2                       shortcut 0.15470  truth 0.13141  ratio 1.18  z 10.1
+   K2 row 2 s1^2 + s2^2 - 2 rho s1 s2  shortcut 0.30839  truth 0.26282  ratio 1.17  z 12.1
+   K2 row 4 s1^2                       shortcut 0.11044  truth 0.05974  ratio 1.85  z 25.7
+   K2 row 4 s2^2                       shortcut 0.10806  truth 0.05974  ratio 1.81  z 25.3
+   K2 row 4 s1^2 + s2^2 - 2 rho s1 s2  shortcut 0.21736  truth 0.11948  ratio 1.82  z 31.0
+7. Stored occasion SDs and correlation against their redraw under the fitted prior (z_paired)
+   columns per parameter: mean, fraction at or below the pooled 2.5% point, the same at 97.5%
+   K  uniforms 3 as stored (premise holds)  s1    1.4    0.2   -0.6 | s2   -1.2   -0.9    0.0 | rho    0.8   -1.4    0.6
+   K  uniforms 3 stored SDs times 1.10      s1   14.5   -1.8   -6.8 | s2   11.8   -2.3   -6.0 | rho    0.8   -1.4    0.6
+   K  uniforms 3 stored SDs times 1.25      s1   31.3   -3.9  -13.4 | s2   28.7   -4.1  -12.5 | rho    0.8   -1.4    0.6
+   K  uniforms 4 as stored (premise holds)  s1    1.3    0.0   -0.4 | s2   -1.1   -0.2    1.1 | rho    1.3   -1.8    0.1
+   K  uniforms 4 stored SDs times 1.10      s1   14.4   -1.2   -7.2 | s2   12.0   -1.5   -4.5 | rho    1.3   -1.8    0.1
+   K  uniforms 4 stored SDs times 1.25      s1   31.1   -3.3  -13.8 | s2   29.0   -3.8  -11.3 | rho    1.3   -1.8    0.1
+   K2 uniforms 3 as stored (premise holds)  s1   -0.2    0.0    2.2 | s2   -0.7    0.2    0.4 | rho    0.9   -0.1    1.1
+   K2 uniforms 3 stored SDs times 1.10      s1   13.2   -1.3   -4.2 | s2   12.7   -1.5   -7.0 | rho    0.9   -0.1    1.1
+   K2 uniforms 3 stored SDs times 1.25      s1   30.4   -3.2  -13.4 | s2   30.1   -3.2  -14.0 | rho    0.9   -0.1    1.1
+   K2 uniforms 4 as stored (premise holds)  s1    0.2    1.1    1.4 | s2   -0.9   -0.2    1.0 | rho    0.6   -1.0    0.4
+   K2 uniforms 4 stored SDs times 1.10      s1   13.7   -0.3   -5.5 | s2   12.7   -1.6   -6.1 | rho    0.6   -1.0    0.4
+   K2 uniforms 4 stored SDs times 1.25      s1   31.0   -2.4  -14.0 | s2   30.1   -3.1  -13.6 | rho    0.6   -1.0    0.4
+   (the rows of these sets are independent, so the standard error of the mean difference is its SD over
+   root N; the MATLAB record uses the chain-aware kernel on the same difference series)

@@ -239,6 +239,28 @@ classdef LS27FigureFixture
         % Reading a figure
         % ------------------------------------------------------------------
 
+        function settle()
+            %Wait until no open figure window has changed its size or place for
+            %two seconds (at most one minute). Call it before measuring (G155).
+            %After a figure is drawn or resized, MATLAB R2025b can report a
+            %wrong window height for a moment: an earlier height, or one 49 px
+            %short of the height that was set. Then it reports the right one
+            %again. drawnow does not wait for that. In traces of the steps of
+            %these tests (2026-12-22, macOS) every window was right again within
+            %0.75 s. This only decides WHEN the callers measure. A window that
+            %keeps a wrong size still fails their comparisons.
+            figs = findall(groot, 'Type', 'figure');
+            last = get(figs, {'Position'});
+            total = tic; quiet = tic;
+            while toc(quiet) < 2 && toc(total) < 60
+                pause(0.05);
+                seen = get(figs, {'Position'});
+                if ~isequal(seen, last)
+                    last = seen; quiet = tic;
+                end
+            end
+        end
+
         function h = disclosure(fig)
             %Annotations live in the annotation pane: findall, not findobj.
             h = findall(fig, 'Tag', LS27FigureFixture.TAG);

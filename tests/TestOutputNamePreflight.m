@@ -119,15 +119,12 @@ classdef TestOutputNamePreflight < PsyRATTestBase
         % ---- refusals (RED on the unfixed code) ------------------------------
 
         function testLongHeaderOutputIsRefusedBeforeEstimation(testCase)
-            %The supported header route. m_short is an ordinary member; the
-            %long header makes p_<header>.psyrat one character past the
-            %measured output limit.
-            long = OutputNameFixture.header(testCase.Lim.save - 8, 'b');
-            members = [testCase.headerMember('m_short', 'm_short'), ...
-                testCase.headerMember('long header', long)];
+            %The longer header makes the derived output one character past
+            %the measured output limit. The short member still fits.
+            [headers, typedname, members] = testCase.onePastOutputLimit();
             testCase.premise(members, [true false], ...
                 'the long member''s output is one character past the limit');
-            [ctx, obs, before, after] = testCase.runGui({'m_short', long}, 0);
+            [ctx, obs, before, after] = testCase.runGui(headers, 0, typedname);
             OutputNameFixture.verifyOutcome(testCase, ctx, obs, members, before, after, 'gui');
             testCase.verifyTrue(contains(obs.dialogs.complete, testCase.counts(members)), ...
                 'the batch must finish with every writable member saved and the refused one counted as failed');
@@ -195,17 +192,22 @@ classdef TestOutputNamePreflight < PsyRATTestBase
             %long as well, so its report falls back to psyrat_error_<time>.txt.
             %The summary must name that file and must not claim the reports
             %are named after the outputs.
-            long = OutputNameFixture.header(testCase.Lim.save - 8, 'b');
-            members = [testCase.headerMember('m_short', 'm_short'), ...
-                testCase.headerMember('long header', long)];
+            [headers, typedname, members] = testCase.onePastOutputLimit();
             testCase.premise(members, [true false], 'one member is past the limit');
-            [~, obs, before, after] = testCase.runGui({'m_short', long}, 0);
+            if testCase.limitsFound()
+                [~, detail] = OutputNameFixture.oracle(testCase.OracleDir, members(2).requested);
+                testCase.assertFalse(detail.report, 'premise: the failed member cannot use its own report name');
+            end
+            [~, obs, before, after] = testCase.runGui(headers, 0, typedname);
             reports = OutputNameFixture.newReports(before, after);
             if ~testCase.limitsFound()
                 testCase.verifyEmpty(reports, 'no member failed, so no report may appear');
                 return;
             end
-            testCase.assertNotEmpty(reports, 'premise: the refused member must leave a report');
+            testCase.assertNumElements(reports, 1, 'the refused member must leave one report');
+            testCase.verifyEqual(reports(1).requested, members(2).requested);
+            testCase.verifyTrue(startsWith(reports(1).name, 'psyrat_error_'), ...
+                'the report uses the fallback name');
             txt = obs.dialogs.complete;
             testCase.assertNotEmpty(txt, 'premise: the batch must end in the Processing Complete summary');
             testCase.verifySummaryNamesReports(txt, reports);
@@ -239,12 +241,12 @@ classdef TestOutputNamePreflight < PsyRATTestBase
             %preflight error under the first one's), the name refusal is
             %reported with it, estimation never starts for that member, and
             %the sibling still runs.
-            long = OutputNameFixture.header(testCase.Lim.save - 8, 'b');
-            short = testCase.headerMember('m_short', 'm_short');
-            bad = testCase.headerMember('long header with NA', long);
-            testCase.premise([short bad], [true false], ...
+            [headers, typedname, members] = testCase.onePastOutputLimit();
+            short = members(1);
+            bad = members(2);
+            testCase.premise(members, [true false], ...
                 'the long member''s output is one character past the limit');
-            [ctx, obs, before, after] = testCase.runGui({'m_short', long}, 2);
+            [ctx, obs, before, after] = testCase.runGui(headers, 2, typedname);
             testCase.verifyEqual(obs.engine, {short.requested}, ...
                 'estimation must start for the sibling only');
             testCase.verifyTrue(isfile(fullfile(ctx.save, short.requested)), ...
@@ -399,17 +401,20 @@ classdef TestOutputNamePreflight < PsyRATTestBase
             %Off-by-one guard: each sidecar is exactly at the measured limit,
             %so every derived name is legal and nothing may be refused.
             h = testCase.Lim.sidecar - numel('p_') - numel('_runconfig.json');
-            hb = OutputNameFixture.header(h, 'b');
-            hc = OutputNameFixture.header(h, 'c');
-            members = [testCase.headerMember('edge b', hb), testCase.headerMember('edge c', hc)];
+            [hb, typedname] = testCase.headerAndBase(h, 'b');
+            hc = OutputNameFixture.header(numel(hb), 'c');
+            members = [testCase.headerMember('edge b', hb, typedname), ...
+                testCase.headerMember('edge c', hc, typedname)];
             if testCase.limitsFound()
                 testCase.assertEqual([members.valid], [true true], 'premise: names at the limit are writable');
-                [~, over] = OutputNameFixture.oracle(testCase.OracleDir, ...
-                    ['p_' OutputNameFixture.header(h + 1, 'b') '.psyrat']);
+                testCase.assertEqual(numel([members(1).stem '_runconfig.json']), testCase.Lim.sidecar, ...
+                    'premise: the sidecar name is exactly at the measured limit');
+                overname = [members(1).stem 'b.psyrat'];
+                [~, over] = OutputNameFixture.oracle(testCase.OracleDir, overname);
                 testCase.assertFalse(over.sidecar, ...
                     'premise: one more character must not fit, so this pair sits exactly at the limit');
             end
-            [ctx, obs, before, after] = testCase.runGui({hb, hc}, 0);
+            [ctx, obs, before, after] = testCase.runGui({hb, hc}, 0, typedname);
             OutputNameFixture.verifyOutcome(testCase, ctx, obs, members, before, after, 'gui');
             testCase.verifyTrue(contains(obs.dialogs.complete, testCase.counts(members)));
         end
@@ -502,12 +507,13 @@ classdef TestOutputNamePreflight < PsyRATTestBase
             ctx = OutputNameFixture.install(testCase, root);
         end
 
-        function [ctx, obs, before, after] = runGui(testCase, headers, nancol)
+        function [ctx, obs, before, after] = runGui(testCase, headers, nancol, typedname)
+            if nargin < 4; typedname = 'p.psyrat'; end
             ctx = testCase.freshDrive();
             csv = OutputNameFixture.writeFixture(ctx, headers, nancol);
             prefs = OutputNameFixture.guiPrefs(testCase, csv, headers, nancol);
             before = OutputNameFixture.snapshot(ctx.root);
-            obs = OutputNameFixture.driveGui(testCase, ctx, csv, prefs, 'p.psyrat');
+            obs = OutputNameFixture.driveGui(testCase, ctx, csv, prefs, typedname);
             after = OutputNameFixture.snapshot(ctx.root);
         end
 
@@ -519,9 +525,38 @@ classdef TestOutputNamePreflight < PsyRATTestBase
             after = OutputNameFixture.snapshot(ctx.root);
         end
 
-        function m = headerMember(testCase, label, header)
-            %a batch member under the typed name p.psyrat in a fresh folder
-            m = testCase.scriptedMember(label, ['p_' header '.psyrat']);
+        function m = headerMember(testCase, label, header, typedname)
+            %A derived member under the typed name in a fresh folder.
+            if nargin < 4; typedname = 'p.psyrat'; end
+            [~, stem, ext] = fileparts(typedname);
+            m = testCase.scriptedMember(label, [stem '_' header ext]);
+        end
+
+        function [headers, typedname, members] = onePastOutputLimit(testCase)
+            h = testCase.Lim.save + 1 - numel('p_') - numel('.psyrat');
+            [long, typedname] = testCase.headerAndBase(h, 'b');
+            headers = {'m_short', long};
+            members = [testCase.headerMember('m_short', headers{1}, typedname), ...
+                testCase.headerMember('long header', headers{2}, typedname)];
+            if testCase.Lim.saveFound
+                testCase.assertEqual(numel(members(2).requested), testCase.Lim.save + 1);
+                [~, detail] = OutputNameFixture.oracle(testCase.OracleDir, members(2).requested);
+                testCase.assertFalse(detail.output, 'premise: the output itself is one character past the limit');
+            end
+        end
+
+        function [header, typedname] = headerAndBase(testCase, h, last)
+            %Keep the original fixture where the reader can import it. For
+            %older MATLAB move ASCII padding into the typed stem and use the
+            %50-character header already covered by the import control.
+            n = h;
+            if h > namelengthmax
+                n = 50;
+                testCase.log(1, sprintf(['Moving %d ASCII characters from the boundary ' ...
+                    'header into the typed stem (namelengthmax is %d).'], h - n, namelengthmax));
+            end
+            header = OutputNameFixture.header(n, last);
+            typedname = ['p' repmat('a', 1, h - n) '.psyrat'];
         end
 
         function m = scriptedMember(testCase, label, requested)

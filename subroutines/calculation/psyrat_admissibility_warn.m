@@ -1,4 +1,4 @@
-function psyrat_admissibility_warn(adm)
+function psyrat_admissibility_warn(adm,gaussian9)
 %Warn once about inadmissible quantities recorded by psyrat_admissibility
 %
 %psyrat_admissibility_warn(adm)
@@ -37,11 +37,15 @@ function psyrat_admissibility_warn(adm)
 %     <http://www.gnu.org/licenses/>.
 %
 
+if nargin < 2
+    gaussian9 = false;
+end
+
 if ~psyrat_admissibility_hasneg(adm)
     return;
 end
 
-msg = psyrat_admissibility_note(adm);
+msg = psyrat_admissibility_note(adm,gaussian9);
 
 if ~isempty(msg)
     warning('psyrat:negerrvar','%s',msg);

@@ -163,11 +163,17 @@ for c = 1:size(comps, 1)
     if isfolder(target)
         notes(end + 1) = localNote(component, 'none', 'folder', ''); %#ok<AGROW>
         if comps{c, 4}
+            if startsWith(component,'.') && endsWith(component,'_g21.lock','IgnoreCase',true)
+                howto = ['Choose a different output name and preserve the folder. It may be a live ' ...
+                    'Gamma 21 output reservation. Nothing was estimated for this output.'];
+            else
+                howto = ['Choose a different output name, or move or rename that folder, then ' ...
+                    'rerun. The folder was not changed, and nothing was estimated for this output.'];
+            end
             problems(end + 1) = localProblem(savename, savepath, component, ...
                 sprintf('a folder named ''%s'' already occupies the name of its %s file', ...
                 component, comps{c, 3}), ...
-                ['Choose a different output name, or move or rename that folder, then ' ...
-                'rerun. The folder was not changed, and nothing was estimated for this output.']); %#ok<AGROW>
+                howto); %#ok<AGROW>
             return;
         end
         continue;   %report path: the report writer moves on by itself

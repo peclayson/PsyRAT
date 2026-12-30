@@ -119,13 +119,7 @@ classdef TestDodDynrelRecovery < matlab.unittest.TestCase
 
             % Convergence first: recovery from a non-converged fit says
             % nothing; skip rather than fail.
-            [maxRhat, nFinite] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('\n[Gauss DoD dynrel recovery] max R-hat %.4f over %d params (converged = %d)\n', ...
-                maxRhat, nFinite, rel.out.conv.converged);
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf( ...
-                ['Fit did not converge (max R-hat %.4f); recovery is not ' ...
-                'interpretable, so the run is skipped rather than failed.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'Gauss DoD dynrel');
 
             % ---- Population G_dod at z = 0: LONGHAND truth vs surface ----
             trueG = localTrueSurfaceG(T);

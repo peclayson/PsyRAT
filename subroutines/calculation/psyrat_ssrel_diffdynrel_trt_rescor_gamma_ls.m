@@ -1,4 +1,4 @@
-function [gen,dep,diagnostic] = psyrat_ssrel_diffdynrel_trt_rescor_gamma_ls(varargin)
+function [gen,dep,diagnostic,draws] = psyrat_ssrel_diffdynrel_trt_rescor_gamma_ls(varargin)
 %Per-participant CONDITIONAL dynamic/conditional CONCURRENT DIFFERENCE-score
 %reliability for the TWO-FACET (trial x occasion) gamma location-scale MODULAR
 %CUT-COPULA design (analysis 20, ic_diff_dynrel_sserrvar_trt_rescor,
@@ -82,6 +82,17 @@ function [gen,dep,diagnostic] = psyrat_ssrel_diffdynrel_trt_rescor_gamma_ls(vara
 %                returns for est = 'gen' and est = 'dep'
 %   diagnostic - per-participant quadrature provenance, identical in shape to the
 %                one-facet calculator's
+%   draws      - optional PER-DRAW SEAM, stable nonconcurrent path only (the
+%                path the Gamma analysis 16 wrapper selects). draws.G and draws.D
+%                hold fields coeff, icc and sem, each draws x nsub in the stored
+%                draw order, with column c belonging to row c of idtable (the
+%                row order of gen and dep). gen.rel_*/icc_*/sem_* are the mean
+%                and quantiles of draws.G.coeff/icc/sem over the first
+%                dimension, and dep.* those of draws.D. draws.id and draws.id2
+%                repeat idtable's columns so that the mapping can be checked.
+%                Requesting it on the concurrent (analysis 20) path is the
+%                error dynrel:perdrawunavailable. Nothing is formed with three
+%                or fewer outputs.
 %
 %See also PSYRAT_SSREL_DIFFDYNREL_RESCOR_GAMMA_LS, PSYRAT_GAMMA_COPULA_RESCOV,
 %PSYRAT_GAMMA_CROSSCOV_TRT_RESCOR, PSYRAT_GAMMA_VARCOMPS_TRT_LS,
@@ -129,6 +140,13 @@ idtable     = psyrat_req(varargin,'idtable','Please input idtable (ssinfo).');
 ndim        = psyrat_req(varargin,'ndim','Please input ndim (1 or 2).');
 nocc        = psyrat_req(varargin,'nocc','Please input nocc (occasion n'').');
 reltype     = psyrat_opt(varargin,'reltype',3);
+count_rule  = psyrat_opt(varargin,'count_rule','harmonic');
+variance_converter = @psyrat_gamma_varcomps_trt_ls;
+covariance_converter = @psyrat_gamma_crosscov_trt_rescor;
+if strcmp(count_rule,'nested_shared_trials')
+    variance_converter = @psyrat_gamma_varcomps_trt_ls_stable;
+    covariance_converter = @psyrat_gamma_crosscov_trt_stable;
+end
 ciperc      = psyrat_req(varargin,'CI','Please input CI.');
 
 if ~any(ndim == [1 2])
@@ -255,9 +273,32 @@ genRows = cell(nsub,1);
 depRows = cell(nsub,1);
 diagRows = cell(nsub,1);
 
+%PER-DRAW SEAM (fourth output; see the header). The condition below is the
+%stable-path condition of the participant loop; it does not depend on the
+%participant, so it is decided once, before any work, and a request on any
+%other path is an error even when idtable has no rows.
+want_draws = nargout > 3;
+draws = [];
+if want_draws
+    if ~(strcmp(count_rule,'nested_shared_trials') && all(rho == 0))
+        error('dynrel:perdrawunavailable', ...
+            ['Per-draw output exists only for the stable nonconcurrent path of ' ...
+            'the Gamma analysis 16 (count_rule nested_shared_trials, rho = 0). ' ...
+            'It is not available for analysis 20.']);
+    end
+    blank = nan(ndraws,nsub);
+    %id is wrapped in a cell so that a cell or string id column cannot turn
+    %the struct into a struct array.
+    draws = struct('reltype',reltype,'ci',ciperc,'nocc',nocc, ...
+        'id',{idtable.id},'id2',idtable.id2(:), ...
+        'G',struct('coeff',blank,'icc',blank,'sem',blank), ...
+        'D',struct('coeff',blank,'icc',blank,'sem',blank));
+end
+
 %One warning per table rather than one per participant; see the one-facet sibling.
 adm_ws = warning('off','psyrat:negerrvar');
 cleanupWs = onCleanup(@() warning(adm_ws));
+adm_all = [];
 
 for c = 1:nsub
 
@@ -285,6 +326,11 @@ for c = 1:nsub
     %Expected observed score for this participant, marginalizing over all five
     %non-person facets but NOT over their own location effect - that effect is
     %realized, not a population to average across.
+    if strcmp(count_rule,'nested_shared_trials') && all(rho == 0)
+        sig_a = exp(ss_a); sig_b = exp(ss_b);
+        cov_e = zeros(ndraws,1); nodes = zeros(ndraws,1);
+        qerr = zeros(ndraws,1); unconverged = 0;
+    else
     E_a = exp(mu_a + 0.5.*v_other_a);
     E_b = exp(mu_b + 0.5.*v_other_b);
     sig_a = exp(ss_a);
@@ -312,16 +358,18 @@ for c = 1:nsub
         end
     end
 
+    end
+
     %OBSERVED-scale components at this participant's z. Passing the PARTICIPANT'S
     %log residual SD as log_sigma (with s_sd = 0) makes sigma_res2 the pooled
     %channel: the three-way mean-surface remainder, built from the population
     %alpha at z, plus that participant's own conditional variance. Person x trial
     %is NOT in it - see the header.
-    vc_a = psyrat_gamma_varcomps_trt_ls(alpha_a, sp_a, so_a, st_a, ...
+    vc_a = variance_converter(alpha_a, sp_a, so_a, st_a, ...
         spo_a, spt_a, sot_a, ss_a, 0);
-    vc_b = psyrat_gamma_varcomps_trt_ls(alpha_b, sp_b, so_b, st_b, ...
+    vc_b = variance_converter(alpha_b, sp_b, so_b, st_b, ...
         spo_b, spt_b, sot_b, ss_b, 0);
-    cc = psyrat_gamma_crosscov_trt_rescor( ...
+    cc = covariance_converter( ...
         alpha_a, sp_a, so_a, st_a, spo_a, spt_a, sot_a, ...
         alpha_b, sp_b, so_b, st_b, spo_b, spt_b, sot_b, ...
         cor_p, cor_o, cor_t, cor_po, cor_pt, cor_ot, cov_e);
@@ -339,30 +387,53 @@ for c = 1:nsub
     to_varcov(:,1,1)  = vc_a.sigma_ot2;  to_varcov(:,2,2)  = vc_b.sigma_ot2;
     to_varcov(:,1,2)  = cc.cov_ot;       to_varcov(:,2,1)  = cc.cov_ot;
 
+    row = idtable(c,:);
+    row.id2 = 1;
+    if strcmp(count_rule,'nested_shared_trials') && all(rho == 0)
+        contrast = psyrat_gamma_difftrt_contrast( ...
+            alpha_a,[sp_a so_a st_a spo_a spt_a sot_a], ...
+            alpha_b,[sp_b so_b st_b spo_b spt_b sot_b], ...
+            [cor_p cor_o cor_t cor_po cor_pt cor_ot], ...
+            vc_a.e_cond_var,vc_b.e_cond_var,[row.trls1 row.trls2],nocc);
+        if want_draws
+            %Same call with the third output: md holds the vectors gm and dm
+            %are reduced from, stored in this participant's column.
+            [gm,dm,md] = psyrat_gamma_difftrt_metrics(contrast,reltype,ciperc);
+            draws.G.coeff(:,c) = md.G.coeff;
+            draws.G.icc(:,c)   = md.G.icc;
+            draws.G.sem(:,c)   = md.G.sem;
+            draws.D.coeff(:,c) = md.D.coeff;
+            draws.D.icc(:,c)   = md.D.icc;
+            draws.D.sem(:,c)   = md.D.sem;
+        else
+            [gm,dm] = psyrat_gamma_difftrt_metrics(contrast,reltype,ciperc);
+        end
+        g = local_stable_subject_row(row,gm);
+        d_ = local_stable_subject_row(row,dm);
+    else
     %psyrat_ssrel_diff_trt reads both residual channels as LOG SDs and squares
     %them, so the pooled variance is handed over as 0.5*log(.). The covariance
     %channel is read directly on the variance scale, hence no transform there.
     er_ss_a = 0.5*log(vc_a.sigma_res2);
     er_ss_b = 0.5*log(vc_b.sigma_res2);
-    vcp_a = psyrat_gamma_varcomps_trt_ls(alpha_a, sp_a, so_a, st_a, ...
+    vcp_a = variance_converter(alpha_a, sp_a, so_a, st_a, ...
         spo_a, spt_a, sot_a, lsig_a, 0);
-    vcp_b = psyrat_gamma_varcomps_trt_ls(alpha_b, sp_b, so_b, st_b, ...
+    vcp_b = variance_converter(alpha_b, sp_b, so_b, st_b, ...
         spo_b, spt_b, sot_b, lsig_b, 0);
     er_var_z = [0.5*log(vcp_a.sigma_res2), 0.5*log(vcp_b.sigma_res2)];
 
-    row = idtable(c,:);
-    row.id2 = 1;
-
     blockargs = {'bp',id_varcov,'bpi',tid_varcov,'bpo',oid_varcov,...
         'bt',trl_varcov,'bo',occ_varcov,'boi',to_varcov};
-    g = psyrat_ssrel_diff_trt(blockargs{:},'er_var',er_var_z,...
+    [g,adm] = psyrat_ssrel_diff_trt(blockargs{:},'er_var',er_var_z,...
         'idtable',row,'reltype',reltype,'nocc',nocc,'CI',ciperc,'est','gen',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,...
-        'er_cov_ss',cc.cov_res_e_obs,'er_cov',0);
+        'er_cov_ss',cc.cov_res_e_obs,'er_cov',0,'count_rule',count_rule);
     d_ = psyrat_ssrel_diff_trt(blockargs{:},'er_var',er_var_z,...
         'idtable',row,'reltype',reltype,'nocc',nocc,'CI',ciperc,'est','dep',...
         'er_var_ss1',er_ss_a,'er_var_ss2',er_ss_b,...
-        'er_cov_ss',cc.cov_res_e_obs,'er_cov',0);
+        'er_cov_ss',cc.cov_res_e_obs,'er_cov',0,'count_rule',count_rule);
+    adm_all = [adm_all, adm]; %#ok<AGROW> either call records both error variances
+    end
 
     g.id2(:) = idtable.id2(c);
     d_.id2(:) = idtable.id2(c);
@@ -381,8 +452,19 @@ for c = 1:nsub
         'res_cov_pt','res_cor_pt','rho_e_pt'});
 end
 
+clear cleanupWs
+psyrat_admissibility_warn(adm_all);
+
 gen = vertcat(genRows{:});
 dep = vertcat(depRows{:});
 diagnostic = vertcat(diagRows{:});
 
+end
+
+function row = local_stable_subject_row(row,metrics)
+%Preserve the established participant table schema and interval convention.
+row.rel_pt = metrics.pt; row.rel_ll = metrics.ll; row.rel_ul = metrics.ul;
+row.icc_pt = metrics.icc_pt; row.icc_ll = metrics.icc_ll; row.icc_ul = metrics.icc_ul;
+row.sem_pt = metrics.sem_pt; row.sem_ll = metrics.sem_ll; row.sem_ul = metrics.sem_ul;
+row.dep_pt = row.rel_pt; row.dep_ll = row.rel_ll; row.dep_ul = row.rel_ul;
 end

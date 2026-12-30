@@ -1,0 +1,66 @@
+function lines = psyrat_gamma29_lines(summ,where)
+%PSYRAT_GAMMA29_LINES Projection and validity disclosures for Gamma 29.
+% Use the same counts and separate flag carriers on cached and fresh views.
+%
+% Copyright (C) 2016-2026 Peter E. Clayson
+% SPDX-License-Identifier: GPL-3.0-or-later
+
+info = summ.gamma29;
+names = {'CE','CS','CES'};
+lines = {sprintf(['Gamma 29, %s. Cell order %s. Counts define rectangular ' ...
+    'scores and cannot describe gaps within visits.'],names{info.reltype},info.cells)};
+if ~isfield(summ,'dod_labels') || isempty(summ.dod_labels)
+    lines{end+1,1} = 'The saved fit lacks estimand labels.';
+end
+if strcmp(where,'plot')
+    lines{end+1,1} = ['Points use individual counts. G/D means are withheld for unequal ' ...
+        'counts because harmonic weighting can give extreme ratios.'];
+elseif strcmp(where,'variance')
+    lines{end+1,1} = ['This table retains model parameters and residual variance at z = 0. ' ...
+        'The projected component and pooled remainder SD means lack finite expectations.'];
+else
+    lines{end+1,1} = ['G/D means withheld for unequal trials or visits because harmonic ' ...
+        'weighting can give extreme ratios. Single-unit ICCs use unscaled components.'];
+    lines{end+1,1} = ['No finite mean for the projected universe, relative and absolute errors, ' ...
+        'both SEMs, expected contrasts, personal residual variance, event residual SDs and nu, ' ...
+        'or the typical pooled remainder SD. These means are withheld even at matched counts.'];
+    lines{end+1,1} = ['Actual scores use individual trial positions and visits per cell. ' ...
+        'A zero counts as one in scoring only. Standardized scores use the surface counts.'];
+end
+if ~strcmp(where,'variance')
+    lines{end+1,1} = ['Intervals omit undefined values and retain finite flagged values. ' ...
+        'Flags include negative components and invalid ratios across CE, CS and CES.'];
+end
+if strcmp(where,'export')
+    lines{end+1,1} = ['The _std suffix denotes standardized scores. n_excluded counts ' ...
+        'undefined draws per target. NaN or blank means without a withholding status ' ...
+        'are unavailable. Flags alone do not determine withholding.'];
+end
+for s = 1:numel(summ.strata)
+    st = summ.strata(s);
+    t = st.ssrel_table;
+    f = st.dod_flags;
+    if strcmp(where,'plot')
+        % The ordered projection is in the panel title.
+        projection = sprintf('Surface G/D %s.',char(st.gd_mean_status));
+    else
+        projection = sprintf(['Projection trials %s (%s), visits %s (%s). ' ...
+            'Surface G/D %s.'],mat2str(st.obs_ev),info.trial_source, ...
+            mat2str(st.nocc_ev),info.visit_source,char(st.gd_mean_status));
+    end
+    label = char(string(st.label));
+    if strcmpi(label,'none'); label = 'All participants'; end
+    lines{end+1,1} = sprintf(['%s. %s Grid flags at %d/%d points (max %.3g). ' ...
+        'Participant flags, actual %d/%d and standardized %d/%d.'], ...
+        label,projection,nnz(st.invalid_frac > 0),numel(st.invalid_frac), ...
+        max(st.invalid_frac(:)),f.n_invalid,f.n_evals,f.n_invalid_std,f.n_evals); %#ok<AGROW>
+    if strcmp(where,'plot')
+        lines{end+1,1} = sprintf(['Withheld %d/%d participant means. ' ...
+            'Zero counts replaced by one for %d trial and %d visit cells. ' ...
+            'Undefined grid draws for G %d and D %d of %d each.'], ...
+            nnz(startsWith(t.gd_mean_status,"withheld")),height(t), ...
+            sum(t.n_floored),sum(t.n_floored_occ),sum(st.G.n_excluded(:)), ...
+            sum(st.D.n_excluded(:)),numel(st.invalid_frac)*st.n_draws); %#ok<AGROW>
+    end
+end
+end

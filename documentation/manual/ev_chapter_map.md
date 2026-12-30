@@ -25,16 +25,16 @@ transcription file, the chapter, and this map together.
 | quickstart_cut80_grpA_n | 02_quick-start.md | 38 |
 | quickstart_cut80_grpB_n | 02_quick-start.md | 55 |
 | quickstart_dep_ci | 02_quick-start.md | [.56, .83] |
-| quickstart_dep_pt | 02_quick-start.md | .72 |
+| quickstart_dep_pt | 02_quick-start.md | .71 |
 | quickstart_nincl80_grpA | 02_quick-start.md | 0 |
 | script_parity_note | 14_scripting.md | A GUI run and a `psyrat_run` call at identical settings produce bit-identical posterior draws, because both surfaces call the same estimation function. |
 | t1_cut70_grpA_inccor_dep | 10_tutorial-single-session.md | .70 [.58, .81] |
 | t1_cut70_grpA_inccor_n | 10_tutorial-single-session.md | 18 |
-| t1_cut70_grpA_incerr_dep | 10_tutorial-single-session.md | .70 [.55, .83] |
+| t1_cut70_grpA_incerr_dep | 10_tutorial-single-session.md | .70 [.54, .82] |
 | t1_cut70_grpA_incerr_n | 10_tutorial-single-session.md | 22 |
 | t1_cut70_grpB_inccor_dep | 10_tutorial-single-session.md | .70 [.57, .82] |
 | t1_cut70_grpB_inccor_n | 10_tutorial-single-session.md | 20 |
-| t1_cut70_grpB_incerr_dep | 10_tutorial-single-session.md | .70 [.52, .84] |
+| t1_cut70_grpB_incerr_dep | 10_tutorial-single-session.md | .71 [.52, .84] |
 | t1_cut70_grpB_incerr_n | 10_tutorial-single-session.md | 32 |
 | t1_cut80_grpA_inccor_n | 10_tutorial-single-session.md | 31 |
 | t1_cut80_grpA_incerr_n | 10_tutorial-single-session.md | 38 |
@@ -59,22 +59,22 @@ transcription file, the chapter, and this map together.
 | t1_plot_grpA_incerr_dep50 | 10_tutorial-single-session.md | .84 |
 | t1_plot_grpB_inccor_dep50 | 10_tutorial-single-session.md | .85 |
 | t1_plot_grpB_incerr_dep50 | 10_tutorial-single-session.md | .79 |
-| t1_rec_grpA_inccor_betsd_ci | 10_tutorial-single-session.md | [1.41, 2.47] |
+| t1_rec_grpA_inccor_betsd_ci | 10_tutorial-single-session.md | [1.41, 2.49] |
 | t1_rec_grpA_inccor_betsd_pt | 10_tutorial-single-session.md | 1.88 |
 | t1_rec_grpA_inccor_witsd_ci | 10_tutorial-single-session.md | [4.79, 5.19] |
-| t1_rec_grpA_inccor_witsd_pt | 10_tutorial-single-session.md | 4.98 |
-| t1_rec_grpA_incerr_betsd_ci | 10_tutorial-single-session.md | [1.30, 2.54] |
+| t1_rec_grpA_inccor_witsd_pt | 10_tutorial-single-session.md | 4.99 |
+| t1_rec_grpA_incerr_betsd_ci | 10_tutorial-single-session.md | [1.29, 2.53] |
 | t1_rec_grpA_incerr_betsd_pt | 10_tutorial-single-session.md | 1.85 |
-| t1_rec_grpA_incerr_trlsd_ci | 10_tutorial-single-session.md | [0.02, 1.04] |
-| t1_rec_grpA_incerr_trlsd_pt | 10_tutorial-single-session.md | 0.43 |
+| t1_rec_grpA_incerr_trlsd_ci | 10_tutorial-single-session.md | [0.02, 1.05] |
+| t1_rec_grpA_incerr_trlsd_pt | 10_tutorial-single-session.md | 0.44 |
 | t1_rec_grpA_incerr_witsd_ci | 10_tutorial-single-session.md | [5.23, 5.75] |
 | t1_rec_grpA_incerr_witsd_pt | 10_tutorial-single-session.md | 5.48 |
-| t1_rec_grpB_inccor_betsd_ci | 10_tutorial-single-session.md | [1.37, 2.45] |
+| t1_rec_grpB_inccor_betsd_ci | 10_tutorial-single-session.md | [1.36, 2.45] |
 | t1_rec_grpB_inccor_betsd_pt | 10_tutorial-single-session.md | 1.84 |
 | t1_rec_grpB_inccor_witsd_ci | 10_tutorial-single-session.md | [4.89, 5.30] |
 | t1_rec_grpB_inccor_witsd_pt | 10_tutorial-single-session.md | 5.09 |
-| t1_rec_grpB_incerr_betsd_ci | 10_tutorial-single-session.md | [1.43, 3.06] |
-| t1_rec_grpB_incerr_betsd_pt | 10_tutorial-single-session.md | 2.17 |
+| t1_rec_grpB_incerr_betsd_ci | 10_tutorial-single-session.md | [1.43, 3.08] |
+| t1_rec_grpB_incerr_betsd_pt | 10_tutorial-single-session.md | 2.18 |
 | t1_rec_grpB_incerr_witsd_ci | 10_tutorial-single-session.md | [7.24, 7.95] |
 | t1_rec_grpB_incerr_witsd_pt | 10_tutorial-single-session.md | 7.59 |
 | t1_rhat_max | 10_tutorial-single-session.md | 1.00 |
@@ -82,21 +82,21 @@ transcription file, the chapter, and this map together.
 | t1_var_grpA_inccor_icc | 10_tutorial-single-session.md | .12 |
 | t1_var_grpA_inccor_sem | 10_tutorial-single-session.md | 0.91 |
 | t1_var_grpA_inccor_trlsd | 10_tutorial-single-session.md | 1.01 |
-| t1_var_grpA_inccor_witsd | 10_tutorial-single-session.md | 4.98 |
+| t1_var_grpA_inccor_witsd | 10_tutorial-single-session.md | 4.99 |
 | t1_var_grpA_incerr_betsd | 10_tutorial-single-session.md | 1.85 |
 | t1_var_grpA_incerr_icc | 10_tutorial-single-session.md | .10 |
 | t1_var_grpA_incerr_sem | 10_tutorial-single-session.md | 1.03 |
-| t1_var_grpA_incerr_trlsd | 10_tutorial-single-session.md | 0.43 |
+| t1_var_grpA_incerr_trlsd | 10_tutorial-single-session.md | 0.44 |
 | t1_var_grpA_incerr_witsd | 10_tutorial-single-session.md | 5.48 |
 | t1_var_grpB_inccor_betsd | 10_tutorial-single-session.md | 1.84 |
 | t1_var_grpB_inccor_icc | 10_tutorial-single-session.md | .11 |
 | t1_var_grpB_inccor_sem | 10_tutorial-single-session.md | 0.95 |
 | t1_var_grpB_inccor_trlsd | 10_tutorial-single-session.md | 1.16 |
 | t1_var_grpB_inccor_witsd | 10_tutorial-single-session.md | 5.09 |
-| t1_var_grpB_incerr_betsd | 10_tutorial-single-session.md | 2.17 |
+| t1_var_grpB_incerr_betsd | 10_tutorial-single-session.md | 2.18 |
 | t1_var_grpB_incerr_icc | 10_tutorial-single-session.md | .08 |
 | t1_var_grpB_incerr_sem | 10_tutorial-single-session.md | 1.31 |
-| t1_var_grpB_incerr_trlsd | 10_tutorial-single-session.md | 1.14 |
+| t1_var_grpB_incerr_trlsd | 10_tutorial-single-session.md | 1.13 |
 | t1_var_grpB_incerr_witsd | 10_tutorial-single-session.md | 7.59 |
 | t2_comp_cor_bo | 11_tutorial-test-retest.md | 2.16 |
 | t2_comp_cor_bp | 11_tutorial-test-retest.md | 2.61 |
@@ -142,22 +142,22 @@ transcription file, the chapter, and this map together.
 | t2_var70_err_icc | 11_tutorial-test-retest.md | .30 |
 | t2_var70_err_sem | 11_tutorial-test-retest.md | 1.20 |
 | t2_var70_err_witsd | 11_tutorial-test-retest.md | 5.42 |
-| t3_alldiff_grpA_bpcov | 12_tutorial-difference-scores.md | 1.66 |
+| t3_alldiff_grpA_bpcov | 12_tutorial-difference-scores.md | 2.74 |
 | t3_alldiff_grpA_errcov | 12_tutorial-difference-scores.md | 0.00 |
 | t3_alldiff_grpA_icc1 | 12_tutorial-difference-scores.md | .02 |
-| t3_alldiff_grpB_bpcov | 12_tutorial-difference-scores.md | 1.68 |
+| t3_alldiff_grpB_bpcov | 12_tutorial-difference-scores.md | 2.82 |
 | t3_alldiff_grpB_icc1 | 12_tutorial-difference-scores.md | .03 |
-| t3_cut70_grpA_diff_n | 12_tutorial-difference-scores.md | 114 |
+| t3_cut70_grpA_diff_n | 12_tutorial-difference-scores.md | 113 |
 | t3_cut70_grpA_diff_rel | 12_tutorial-difference-scores.md | .70 [.39, .87] |
-| t3_cut70_grpA_inccor_dep | 12_tutorial-difference-scores.md | .71 [.59, .81] |
+| t3_cut70_grpA_inccor_dep | 12_tutorial-difference-scores.md | .71 [.58, .81] |
 | t3_cut70_grpA_inccor_n | 12_tutorial-difference-scores.md | 19 |
-| t3_cut70_grpA_incerr_dep | 12_tutorial-difference-scores.md | .70 [.55, .82] |
-| t3_cut70_grpA_incerr_n | 12_tutorial-difference-scores.md | 22 |
+| t3_cut70_grpA_incerr_dep | 12_tutorial-difference-scores.md | .71 [.56, .82] |
+| t3_cut70_grpA_incerr_n | 12_tutorial-difference-scores.md | 23 |
 | t3_cut70_grpB_diff_n | 12_tutorial-difference-scores.md | 97 |
-| t3_cut70_grpB_diff_rel | 12_tutorial-difference-scores.md | .70 [.40, .87] |
+| t3_cut70_grpB_diff_rel | 12_tutorial-difference-scores.md | .70 [.41, .87] |
 | t3_cut70_grpB_inccor_dep | 12_tutorial-difference-scores.md | .71 [.58, .82] |
 | t3_cut70_grpB_inccor_n | 12_tutorial-difference-scores.md | 21 |
-| t3_cut70_grpB_incerr_dep | 12_tutorial-difference-scores.md | .71 [.53, .83] |
+| t3_cut70_grpB_incerr_dep | 12_tutorial-difference-scores.md | .70 [.53, .83] |
 | t3_cut70_grpB_incerr_n | 12_tutorial-difference-scores.md | 32 |
 | t3_gen_grpA_diff_rel | 12_tutorial-difference-scores.md | .41 |
 | t3_gen_grpB_diff_rel | 12_tutorial-difference-scores.md | .47 |
@@ -168,7 +168,7 @@ transcription file, the chapter, and this map together.
 | t3_overall70_grpA_incerr_dep | 12_tutorial-difference-scores.md | .75 |
 | t3_overall70_grpA_incerr_meantrl | 12_tutorial-difference-scores.md | 28.6 |
 | t3_overall70_grpB_diff_rel | 12_tutorial-difference-scores.md | .46 |
-| t3_overall70_grpB_inccor_dep | 12_tutorial-difference-scores.md | .78 |
+| t3_overall70_grpB_inccor_dep | 12_tutorial-difference-scores.md | .77 |
 | t3_overall70_grpB_inccor_meantrl | 12_tutorial-difference-scores.md | 30.0 |
 | t3_overall70_grpB_incerr_dep | 12_tutorial-difference-scores.md | .72 |
 | t3_overall70_grpB_incerr_meantrl | 12_tutorial-difference-scores.md | 34.4 |
@@ -178,20 +178,20 @@ transcription file, the chapter, and this map together.
 | t4_dep_ns12 | 13_tutorial-splits.md | .96 |
 | t4_dep_ns3 | 13_tutorial-splits.md | .87 |
 | t4_dep_pt | 13_tutorial-splits.md | .97 |
-| t4_gen_high | 13_tutorial-splits.md | .99 |
+| t4_gen_high | 13_tutorial-splits.md | .98 |
 | t4_gen_low | 13_tutorial-splits.md | .96 |
 | t4_gen_pt | 13_tutorial-splits.md | .97 |
 | t4_ndivergent | 13_tutorial-splits.md | 0 |
 | t4_nocc | 13_tutorial-splits.md | 1 |
 | t4_nsplits | 13_tutorial-splits.md | 16 |
-| t4_rhat_max | 13_tutorial-splits.md | 1.00 |
+| t4_rhat_max | 13_tutorial-splits.md | 1.0073 |
 | t4_sem_abs | 13_tutorial-splits.md | 0.39 |
 | t4_sem_rel | 13_tutorial-splits.md | 0.37 |
-| t4_vc_sigma_item_ci | 13_tutorial-splits.md | [13.78, 30.85] |
-| t4_vc_sigma_item_est | 13_tutorial-splits.md | 21.49 |
-| t4_vc_sigma_p_ci | 13_tutorial-splits.md | [3.37, 9.03] |
-| t4_vc_sigma_p_est | 13_tutorial-splits.md | 5.52 |
-| t4_vc_sigma_ps_ci | 13_tutorial-splits.md | [0.28, 1.13] |
-| t4_vc_sigma_ps_est | 13_tutorial-splits.md | 0.71 |
-| t4_vc_sigma_s_ci | 13_tutorial-splits.md | [0.08, 0.56] |
-| t4_vc_sigma_s_est | 13_tutorial-splits.md | 0.24 |
+| t4_vc_sigma_item_ci | 13_tutorial-splits.md | [13.52, 30.01] |
+| t4_vc_sigma_item_est | 13_tutorial-splits.md | 21.04 |
+| t4_vc_sigma_p_ci | 13_tutorial-splits.md | [3.33, 8.88] |
+| t4_vc_sigma_p_est | 13_tutorial-splits.md | 5.46 |
+| t4_vc_sigma_ps_ci | 13_tutorial-splits.md | [0.31, 1.16] |
+| t4_vc_sigma_ps_est | 13_tutorial-splits.md | 0.73 |
+| t4_vc_sigma_s_ci | 13_tutorial-splits.md | [0.08, 0.58] |
+| t4_vc_sigma_s_est | 13_tutorial-splits.md | 0.25 |

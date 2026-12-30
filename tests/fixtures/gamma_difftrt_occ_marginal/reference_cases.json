@@ -1,0 +1,73 @@
+{
+  "_comment": "Inputs shared by the two reference generators (generate_reference.py and crosscheck_reference.R). Nothing in this file is computed. S is given by its two diagonal entries and by the correlation r of S; where 'one_minus_abs_r' is present the correlation is 1 minus that value in absolute value, with the sign of 'r_sign', so that a nearly singular S is stated without rounding. The generators form S12 = r*sqrt(S11*S22) in double precision, store that double, and from then on treat the three stored doubles as the exact input, as the MATLAB function must.",
+  "prior_sets": {
+    "default": {
+      "_comment": "Fitted prior of the shipped default (element 1) and the six ruled alternatives, in the order of the adopted instruction, section 3.",
+      "tail_scale": 1.0,
+      "lkj": 1.0,
+      "cores": [
+        {"family": "halfnormal", "scale": 0.15},
+        {"family": "halft3", "scale": 0.50},
+        {"family": "halft3", "scale": 0.35},
+        {"family": "halft3", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.25},
+        {"family": "halfnormal", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.05}
+      ]
+    },
+    "lkj2": {
+      "_comment": "Same seven cores under a stored LKJ shape of 2. With two occasions the exponent of cosh(z) is then negative and the correlation integral has no Bessel closed form.",
+      "tail_scale": 1.0,
+      "lkj": 2.0,
+      "cores": [
+        {"family": "halfnormal", "scale": 0.15},
+        {"family": "halft3", "scale": 0.50},
+        {"family": "halft3", "scale": 0.35},
+        {"family": "halft3", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.25},
+        {"family": "halfnormal", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.05}
+      ]
+    },
+    "tail075": {
+      "_comment": "Same seven cores under a stored tail scale of 0.75 (one of the prospectively specified sensitivity scales of the quartic factor).",
+      "tail_scale": 0.75,
+      "lkj": 1.0,
+      "cores": [
+        {"family": "halfnormal", "scale": 0.15},
+        {"family": "halft3", "scale": 0.50},
+        {"family": "halft3", "scale": 0.35},
+        {"family": "halft3", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.25},
+        {"family": "halfnormal", "scale": 0.10},
+        {"family": "halfnormal", "scale": 0.05}
+      ]
+    }
+  },
+  "cases": [
+    {"id": "n2_small_r0",        "nocc": 2, "S11": 1e-4, "S22": 1e-4, "r": 0.0,   "prior_set": "default"},
+    {"id": "n2_small_mixed",     "nocc": 2, "S11": 1e-4, "S22": 1e-2, "r": 0.5,   "prior_set": "default"},
+    {"id": "n2_mid_r0",          "nocc": 2, "S11": 1e-2, "S22": 1e-2, "r": 0.0,   "prior_set": "default"},
+    {"id": "n2_mid_r90",         "nocc": 2, "S11": 1e-2, "S22": 1e-2, "r": 0.9,   "prior_set": "default"},
+    {"id": "n2_mid_rm99",        "nocc": 2, "S11": 1e-2, "S22": 1e-2, "r": -0.99, "prior_set": "default"},
+    {"id": "n2_typical",         "nocc": 2, "S11": 0.02, "S22": 0.05, "r": 0.3,   "prior_set": "default", "detail": true},
+    {"id": "n2_tenth_r99",       "nocc": 2, "S11": 0.1,  "S22": 0.1,  "r": 0.99,  "prior_set": "default", "detail": true},
+    {"id": "n2_large_r0",        "nocc": 2, "S11": 1.0,  "S22": 1.0,  "r": 0.0,   "prior_set": "default", "detail": true},
+    {"id": "n2_large_mixed",     "nocc": 2, "S11": 1.0,  "S22": 1e-2, "r": -0.6,  "prior_set": "default"},
+    {"id": "n2_large_r99",       "nocc": 2, "S11": 1.0,  "S22": 1.0,  "r": 0.99,  "prior_set": "default"},
+    {"id": "n2_aniso_r99",       "nocc": 2, "S11": 1e-4, "S22": 1.0,  "r": 0.99,  "prior_set": "default"},
+    {"id": "n2_near_singular_4", "nocc": 2, "S11": 0.03, "S22": 0.03, "one_minus_abs_r": 1e-4, "r_sign": 1,  "prior_set": "default"},
+    {"id": "n2_near_singular_8", "nocc": 2, "S11": 0.03, "S22": 0.02, "one_minus_abs_r": 1e-8, "r_sign": -1, "prior_set": "default"},
+    {"id": "n2_near_singular_12","nocc": 2, "S11": 0.03, "S22": 0.03, "one_minus_abs_r": 5e-13, "r_sign": 1, "prior_set": "default"},
+    {"id": "n3_small",           "nocc": 3, "S11": 1e-4, "S22": 1e-4, "r": 0.3,   "prior_set": "default"},
+    {"id": "n3_typical",         "nocc": 3, "S11": 0.03, "S22": 0.06, "r": -0.5,  "prior_set": "default", "detail": true},
+    {"id": "n3_large_r99",       "nocc": 3, "S11": 1.0,  "S22": 1.0,  "r": 0.99,  "prior_set": "default"},
+    {"id": "n3_large_mixed",     "nocc": 3, "S11": 1.0,  "S22": 1e-2, "r": 0.0,   "prior_set": "default"},
+    {"id": "n3_mid_rm99",        "nocc": 3, "S11": 0.05, "S22": 0.05, "r": -0.99, "prior_set": "default"},
+    {"id": "n2_typical_lkj2",    "nocc": 2, "S11": 0.02, "S22": 0.05, "r": 0.3,   "prior_set": "lkj2", "detail": true},
+    {"id": "n2_tenth_r99_lkj2",  "nocc": 2, "S11": 0.1,  "S22": 0.1,  "r": 0.99,  "prior_set": "lkj2"},
+    {"id": "n3_typical_lkj2",    "nocc": 3, "S11": 0.03, "S22": 0.06, "r": -0.5,  "prior_set": "lkj2"},
+    {"id": "n2_typical_tail075", "nocc": 2, "S11": 0.02, "S22": 0.05, "r": 0.3,   "prior_set": "tail075"},
+    {"id": "n2_large_tail075",   "nocc": 2, "S11": 1.0,  "S22": 1.0,  "r": 0.0,   "prior_set": "tail075"}
+  ]
+}

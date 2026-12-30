@@ -140,6 +140,7 @@ classdef G110WorkbookHarness
             %false). Safe to call twice and after the base class has already
             %restored the path.
             G110WorkbookHarness.disarmSeams(env);
+            TempnameDouble.disarm();
             if isfield(env, 'faults')
                 G110WorkbookHarness.disarmFaults(env);
             end
@@ -475,7 +476,6 @@ classdef G110WorkbookHarness
                     spec.save = 'Save IDs';
                     spec.kind = 'ids';
                     spec.first = 'Data Generated on';
-                    spec.provenance = false;
                 case 'trt_reloverallt_table'
                     spec.file = fullfile(tables, 'psyrat_trt_reloverallt.m');
                     spec.site = 'psyrat_saveoveralltable';
@@ -490,7 +490,6 @@ classdef G110WorkbookHarness
                     spec.save = 'Save IDs';
                     spec.kind = 'ids';
                     spec.first = 'Data Generated on';
-                    spec.provenance = false;
                 case 'variancet_table'
                     spec.file = fullfile(tables, 'psyrat_variancet.m');
                     spec.site = 'psyrat_savevartable';
@@ -714,10 +713,13 @@ classdef G110WorkbookHarness
             %Entries the save must leave exactly as they are. Two files: one
             %named like a scratch file beside the target and an unrelated
             %neighbor. And, named like the fresh-workbook helper's own
-            %temporary files (psyrat_stage_<k>.xlsx, psyrat_backup_<k>.xlsx),
-            %for k = 1..3: an empty (zero-byte) file, a FOLDER, and an empty
-            %file whose name differs only in case. None is this task's file,
-            %so none may be reused, written, moved or removed.
+            %temporary files (psyrat_stage_<word>.xlsx, psyrat_backup_<word>.xlsx),
+            %for the words 1 to 3: an empty (zero-byte) file, a FOLDER, and an
+            %empty file whose name differs only in case. None is this task's
+            %file, so none may be reused, written, moved or removed. The helper
+            %is made to ask for these names first: 1, 2, 3 and 4 for the new
+            %workbook and again for the copy of the old one (TempnameDouble;
+            %uninstall takes it off).
             [~, n, e] = fileparts(targetName);
             G110WorkbookHarness.writeLines(fullfile(folder, [n '.psyrat_partial_1' e]), ...
                 {'G110 decoy: named like a scratch file, but this export did not create it.'});
@@ -728,6 +730,7 @@ classdef G110WorkbookHarness
                 mkdir(fullfile(folder, [prefix{1} '2.xlsx']));
                 G110WorkbookHarness.emptyFile(fullfile(folder, upper([prefix{1} '3.xlsx'])));
             end
+            TempnameDouble.arm({'1', '2', '3', '4', '1', '2', '3', '4'});
         end
 
         function emptyFile(file)

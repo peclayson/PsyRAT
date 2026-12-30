@@ -13,7 +13,10 @@ classdef TestModularCutCopulaKernels < PsyRATTestBase
     % tests/baselines/modular_cut_copula/ are different in kind: they were
     % produced by the owner's independent R + CmdStan reference implementation
     % (person_specific_dynamic_concurrent_modular), not by this code. A test that
-    % matches them is externally grounded. Regenerate them only from that bundle;
+    % matches them agrees with the reference. The kernels are ports of it
+    % (psyrat_copula_loglik.m:32 and the other "Port of" comments), so this
+    % shows a faithful port, not an independent confirmation of the science.
+    % Regenerate them only from that bundle;
     % see the provenance CSV alongside them for the source file checksums.
     %
     % Organized around the claims each kernel makes:
@@ -170,7 +173,7 @@ classdef TestModularCutCopulaKernels < PsyRATTestBase
             testCase.verifyGreaterThan(counts.lower_clipped(1), 0);
             testCase.verifyGreaterThan(counts.upper_clipped(1), 0);
 
-            %Unclipped rows: agreement between two independent implementations.
+            %Unclipped rows: agreement between the port and its R reference.
             testCase.verifyEqual(pit.z(~clipped), fx.z(~clipped), ...
                 'AbsTol', 1e-9, ...
                 'Unclipped normal scores must match the reference.');
@@ -629,6 +632,21 @@ classdef TestModularCutCopulaKernels < PsyRATTestBase
             %audited for which policy produced it
             testCase.verifyEqual(a.settings.seed, seed);
             testCase.verifyEqual(b.settings.seed, seed + 1);
+        end
+
+        function testARunThatShowsIterationsShowsStageTwoAsWell(testCase)
+            %verbose = 2 shows the iterations of the sampler. The engine keeps that
+            %setting as true or false, so a comparison with 1 left this stage silent
+            %(G239). Analyses 19 and 20 hand it on.
+            source = fileread(fullfile(testCase.projectRoot(), 'subroutines', ...
+                'estimation', 'psyrat_computevarcomp.m'));
+            calls = regexp(source, ['psyrat_gamma_cut_copula_stage\(\.\.\.[^;]*?' ...
+                '''verbose'',([^;]*)\);'], 'tokens');
+            testCase.assertNumElements(calls, 2);
+            for call = [calls{:}]
+                handedOn = str2func(['@(verbosity) ' call{1}]);
+                testCase.verifyEqual([handedOn(true) handedOn(false)], [1 0], call{1});
+            end
         end
 
         function testStageTwoRecordsFlagsWithoutBlocking(testCase)

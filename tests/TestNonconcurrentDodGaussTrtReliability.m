@@ -97,6 +97,36 @@ classdef TestNonconcurrentDodGaussTrtReliability < matlab.unittest.TestCase
             testCase.verifyEqual(tCES.reltype(1), 3);
         end
 
+        function testFourDistinctCountsMatchClosedForm(testCase)
+            %Four different trial counts and four different occasion counts, in
+            %the actual design and in the standardized one (reltype 3). The
+            %standardized longhand reuses localLonghand on a copy whose idtable
+            %counts are n' and n'_o, so every divisor slot has its own value.
+            fx = localGaussTrtConstFixture();
+            fx.idtable.occs1 = [2; 5; 3];
+            fx.idtable.occs2 = [3; 4; 5];
+            fx.idtable.occs3 = [4; 3; 2];
+            fx.idtable.occs4 = [5; 2; 4];
+            fx.nprime = [30 22 27 17];
+            fx.nprime_o = [6 4 7 3];
+            ssrel = localRunGaussTrtSsrel(fx, 3);
+            fxs = fx;
+            for q = 1:4
+                fxs.idtable.(sprintf('trls%d',q))(:) = fx.nprime(q);
+                fxs.idtable.(sprintf('occs%d',q))(:) = fx.nprime_o(q);
+            end
+            w = fx.cvec(:);
+            ch = localChannels(fx);
+            for c = 1:fx.P
+                lh = localLonghand(fx, ch, w, c);
+                ls = localLonghand(fxs, ch, w, c);
+                testCase.verifyEqual(ssrel.relerr_pt(c), lh.rel_ces, 'AbsTol', 1e-10);
+                testCase.verifyEqual(ssrel.abserr_pt(c), lh.abs_ces, 'AbsTol', 1e-10);
+                testCase.verifyEqual(ssrel.relerr_pt_std(c), ls.rel_ces, 'AbsTol', 1e-10);
+                testCase.verifyEqual(ssrel.abserr_pt_std(c), ls.abs_ces, 'AbsTol', 1e-10);
+            end
+        end
+
         function testTwoFacetFloorsAreSeparate(testCase)
             %B16, both facets: a zero trial cell and a zero occasion cell are
             %floored to 1 for the composite, disclosed in SEPARATE columns,

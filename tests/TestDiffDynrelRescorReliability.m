@@ -81,6 +81,16 @@ classdef TestDiffDynrelRescorReliability < PsyRATTestBase
             end
         end
 
+        function testPairedVisitsKeepOneCount(testCase)
+            % Analyses 17 and 18 pair the events trial by trial, so a pair of
+            % counts is not looked for and not reported (G214).
+            for REL = {localFakeOneFacet(.4), localFakeTwoFacet(.4)}
+                S = testCase.verifyWarningFree(@() psyrat_dynrel_summary(REL{1}));
+                testCase.verifyEmpty(S.strata.obs_ev);
+                testCase.verifyEqual(S.strata.obs, REL{1}.out.ntrials);
+            end
+        end
+
         function testRescorVarcompRow(testCase)
             % Both variants append the residual-correlation rows: rho_e,12 equals
             % the known rho and sigma_e,12(0) equals err_varcov(2,1).

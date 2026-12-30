@@ -114,9 +114,81 @@ classdef TestPreflightDataGuards < PsyRATTestBase
             testCase.verifyFalse(localHasId(report.errors, 'preflight:singleOccasionLevel'));
         end
 
+        function testEveryGroupAndEventNeedsTwoOccasions(testCase)
+            %Owner ruling 2026-12-24 (G212): the rule for the file holds for every
+            %group and every event. With one occasion the data cannot separate
+            %change between occasions from stable differences between persons.
+            tbl = localCrossedTable();
+            report = psyrat_preflight_validate('datatable', tbl);
+            testCase.verifyTrue(report.ok, 'two groups, events and occasions pass');
+            testCase.verifyFalse(any(contains({report.warnings.id}, 'incomplete')), 'control');
+            cases = {
+                strcmp(tbl.event,'y') & strcmp(tbl.time,'t2'),                          {'''y''','''t1'''}
+                strcmp(tbl.group,'B') & strcmp(tbl.time,'t1'),                          {'''B''','''t2'''}
+                strcmp(tbl.group,'B') & strcmp(tbl.event,'x') & strcmp(tbl.time,'t1'),  {'''B''','''x''','''t2'''}};
+            for k = 1:size(cases,1)
+                report = psyrat_preflight_validate('datatable', tbl(~cases{k,1},:));
+                testCase.verifyFalse(report.ok);
+                msg = localMessage(report.errors, 'preflight:singleOccasionLevel');
+                for part = cases{k,2}
+                    testCase.verifySubstring(msg, part{1});
+                end
+            end
+            %an ungrouped table with one event column, and one without either
+            report = psyrat_preflight_validate('datatable', removevars(tbl(~cases{1,1},:), 'group'));
+            testCase.verifyTrue(localHasId(report.errors, 'preflight:singleOccasionLevel'));
+            report = psyrat_preflight_validate('datatable', removevars(tbl, {'group','event'}));
+            testCase.verifyFalse(localHasId(report.errors, 'preflight:singleOccasionLevel'));
+            %different occasions in the two groups are no reason to refuse
+            tbl.time(strcmp(tbl.group,'B') & strcmp(tbl.time,'t1')) = {'t3'};
+            report = psyrat_preflight_validate('datatable', tbl);
+            testCase.verifyEmpty(report.errors);
+            testCase.verifyFalse(any(contains({report.warnings.id}, 'incomplete')), ...
+                'and no cell of either group is empty');
+        end
+
+        function testEveryGroupAndEventNeedsAParticipantWithTwoOccasions(testCase)
+            %Owner ruling 2026-12-25 (G212): refuse data in which nobody was
+            %measured twice. One participant with two occasions is enough.
+            tbl = localCrossedTable();
+            ids = unique(tbl.id(strcmp(tbl.group,'B')));
+            testCase.assertGreaterThan(numel(ids),1,'premise');
+            here = strcmp(tbl.group,'B') & strcmp(tbl.event,'x');
+            first = ismember(tbl.id,ids(1:2:end));
+            gone = here & (first == strcmp(tbl.time,'t2')); %each one keeps one visit
+            report = psyrat_preflight_validate('datatable', tbl(~gone,:));
+            testCase.verifyFalse(report.ok);
+            testCase.verifyFalse(localHasId(report.errors,'preflight:singleOccasionLevel'));
+            msg = localMessage(report.errors,'preflight:noRepeatedParticipant');
+            testCase.verifySubstring(msg,'''B'''); testCase.verifySubstring(msg,'''x''');
+            testCase.verifyFalse(contains(msg,'''A''') || contains(msg,'''y'''));
+            %unbalanced: one participant keeps both visits, and the data run
+            gone(strcmp(tbl.id,ids{1})) = false;
+            report = psyrat_preflight_validate('datatable', tbl(~gone,:));
+            testCase.verifyEmpty(report.errors);
+            %without a group or an event column
+            gone = ismember(tbl.id,unique(tbl.id(first))) == strcmp(tbl.time,'t2');
+            one = tbl(strcmp(tbl.group,'B') & ~gone,:);
+            report = psyrat_preflight_validate('datatable', removevars(one,{'group','event'}));
+            msg = localMessage(report.errors,'preflight:noRepeatedParticipant');
+            testCase.verifySubstring(msg,'the whole table');
+        end
+
+        function testGroupWithoutAnEventIsRejected(testCase)
+            %G228: such a group sent an empty data set to the fit.
+            tbl = removevars(localCrossedTable(), 'time');
+            report = psyrat_preflight_validate('datatable', tbl);
+            testCase.verifyEmpty(report.errors);
+            report = psyrat_preflight_validate('datatable', ...
+                tbl(~(strcmp(tbl.group,'B') & strcmp(tbl.event,'x')),:));
+            testCase.verifyFalse(report.ok);
+            msg = localMessage(report.errors, 'preflight:groupWithoutEvent');
+            testCase.verifySubstring(msg, '''B'''); testCase.verifySubstring(msg, '''x''');
+        end
+
         function testCaseAndWhitespaceVariantsWarn(testCase)
             tbl = localCleanTable();
-            tbl.event{1} = 'a';       % 'A' elsewhere
+            tbl.event([1 7]) = {'a'}; % 'A' elsewhere; one row in each group
             report = psyrat_preflight_validate('datatable', tbl);
             testCase.verifyTrue(localHasId(report.warnings, 'preflight:labelCaseVariants'));
             testCase.verifyTrue(report.ok, 'a variant is a warning, not an error');
@@ -168,6 +240,16 @@ classdef TestPreflightDataGuards < PsyRATTestBase
         end
 
     end
+end
+
+function tbl = localCrossedTable()
+%Two groups of two persons, two events, two occasions, two trials in each cell.
+[trial,time,event,person] = ndgrid(1:2,1:2,1:2,1:4);
+pick = @(names,k) reshape(names(k(:)),[],1);
+tbl = table(pick({'p1','p2','p3','p4'},person), pick({'A','A','B','B'},person), ...
+    pick({'x','y'},event), pick({'t1','t2'},time), ...
+    trial(:) + 2*person(:) + event(:)/3 + time(:)/7, ...
+    'VariableNames', {'id','group','event','time','meas'});
 end
 
 function tbl = localCleanTable()

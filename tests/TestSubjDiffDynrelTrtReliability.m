@@ -93,6 +93,29 @@ classdef TestSubjDiffDynrelTrtReliability < PsyRATTestBase
             end
         end
 
+        function testReferenceSurfaceUsesTheStoredPair(testCase)
+            % Each event has a median trial count of its own (G214). The surface
+            % follows it; the table of participants keeps each person's counts.
+            REL = localFakeREL(); bl = localBlocks();
+            before = testCase.verifyWarning(@() psyrat_dynrel_summary(REL, ...
+                'reltype', 3), 'dynrel:noPerEventCounts');
+            REL.out.ntrials_ev = [6; 14];
+            S = psyrat_dynrel_summary(REL, 'reltype', 3);
+            testCase.verifyEqual(S.strata.obs_ev, [6 14]);
+            testCase.verifyEqual(S.strata.obs, 10);
+            z = S.strata.z1;
+            for a = [1 numel(z)]
+                er = [log(3) + .2*z(a), log(2.5) - .1*z(a)];
+                g = psyrat_diffrel_trt(bl{:}, 'er_var', er, 'er_cov', 0, 'obs', [6 14], ...
+                    'nocc', [1 1], 'reltype', 3, 'est', 'gen', 'CI', .95);
+                d = psyrat_diffrel_trt(bl{:}, 'er_var', er, 'er_cov', 0, 'obs', [6 14], ...
+                    'nocc', [1 1], 'reltype', 3, 'est', 'dep', 'CI', .95);
+                testCase.verifyEqual(S.strata.G.pt(a), g.pt, 'AbsTol', 1e-10);
+                testCase.verifyEqual(S.strata.D.pt(a), d.pt, 'AbsTol', 1e-10);
+            end
+            testCase.verifyEqual(S.strata.ssrel_table, before.strata.ssrel_table);
+        end
+
         function testDependabilityNotAboveGeneralizability(testCase)
             REL = localFakeREL();
             summ = psyrat_dynrel_summary(REL,'CI',.95,'ngrid',12,'reltype',3);

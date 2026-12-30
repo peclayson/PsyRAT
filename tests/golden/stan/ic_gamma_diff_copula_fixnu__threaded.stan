@@ -1,4 +1,40 @@
 functions {
+  real gamma18_normal_score(real a, real x) {
+    real log_factor;
+    if (x == 0) return inv_Phi(1e-10);
+    if (is_inf(x)) return -inv_Phi(1e-10);
+    log_factor = a * log(x) - x - lgamma(a);
+    if (x < a + 1) {
+      real term = 1;
+      real series = 1;
+      for (j in 1:10000) {
+        term *= x / (a + j);
+        series += term;
+        if (term <= 1e-14 * series) {
+          real log_p = log_factor - log(a) + log(series);
+          if (log_p <= -log(2.0)) return inv_Phi(fmax(1e-10, exp(log_p)));
+          return -inv_Phi(fmax(1e-10, -expm1(log_p)));
+        }
+      }
+    } else {
+      real b = x + 1 - a;
+      real c = 1e100;
+      real d = inv(b);
+      real fraction = d;
+      for (j in 1:10000) {
+        real coeff = j * (a - j);
+        real step;
+        b += 2;
+        d = inv(b + coeff * d);
+        c = b + coeff / c;
+        step = d * c;
+        fraction *= step;
+        if (abs(step - 1) <= 1e-14 && (j >= 64 || abs(sin(pi() * a)) > 1e-6))
+          return -inv_Phi(fmax(1e-10, exp(log_factor + log(fraction))));
+      }
+    }
+    reject("Gamma 18 CDF did not converge at shape ", a, " and argument ", x);
+  }
   real biv_scaled_chisq_copula_log_density(real y1, real y2,
     real mu1, real mu2, real nu1, real nu2, real rho) {
     if (y1 <= 0 || y2 <= 0) {
@@ -8,16 +44,10 @@ functions {
     real shape2 = 0.5 * nu2;
     real rate1 = 0.5 * nu1 / mu1;
     real rate2 = 0.5 * nu2 / mu2;
-    real u1 = gamma_cdf(y1 | shape1, rate1);
-    real u2 = gamma_cdf(y2 | shape2, rate2);
-    real z1;
-    real z2;
+    real z1 = gamma18_normal_score(shape1, rate1 * y1);
+    real z2 = gamma18_normal_score(shape2, rate2 * y2);
     real one_minus_r2 = 1 - square(rho);
     real log_c;
-    u1 = fmin(1 - 1e-10, fmax(1e-10, u1));
-    u2 = fmin(1 - 1e-10, fmax(1e-10, u2));
-    z1 = inv_Phi(u1);
-    z2 = inv_Phi(u2);
     log_c = -0.5 * log(one_minus_r2)
       - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;
     return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;

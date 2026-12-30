@@ -79,6 +79,7 @@ classdef TestDynrelTrtRecovery < PsyRATTestBase
                 'VariableNames', {'id', 'meas', 'time', 'dim1'});
 
             rel = localRunDynrelTrt(testCase, dataTbl, 'dynreltrt_1dim');
+            psyrat_assume_converged(testCase, rel, 'dynrel trt');
 
             % ---- posterior means ----
             gro = cell2mat(rel.out.gro_sds{1});        % draws x 2 (sigma_p, sigma_dp)

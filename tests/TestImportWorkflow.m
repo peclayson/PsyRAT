@@ -91,6 +91,102 @@ classdef TestImportWorkflow < PsyRATTestBase
             testCase.verifyEqual(p.ui_state.active_handoff_spec_id,spec.spec_id);
         end
 
+        function testHandoffExportKeepsImportedTrialOrder(testCase)
+            % The engine numbers each participant's trials by row, so the
+            % exported rows must keep the order in which the trials were
+            % imported. The export joins the scores to the trial table on
+            % trial_uid, a random identifier, and outerjoin returns its rows
+            % sorted by that key. The ids are set by hand here so that both
+            % runs are exact: ascending ids agree with the imported order by
+            % themselves (the control), and shuffled ids do not. The shuffle is
+            % not its own inverse, so a sort index applied the wrong way round
+            % fails too.
+            nTrials = 12;
+            failedTrial = 3;   % all NaN, so its score fails and it is left out
+            kept = setdiff((1:nTrials)',failedTrial);
+
+            % trial x channel x sample. Each trial is flat at its own score, so
+            % the score names the trial it came from. The scores do not rise
+            % with the trial number, so an export sorted by score fails too.
+            score = [7 2 11 5 12 1 9 4 10 3 8 6]';
+            sig = repmat(score,[1 1 5]);
+            sig(failedTrial,1,:) = NaN;
+
+            % Neither the participants nor the events are in alphabetical
+            % order, so an export sorted by its labels fails too.
+            subject = [repmat({'s2'},6,1); repmat({'s1'},6,1)];
+            event = repmat({'B';'A'},6,1);
+
+            ascending = compose('trial_%02d',(1:nTrials)');
+            idOrders = {'ascending ids',ascending; ...
+                'shuffled ids',ascending([5 9 1 12 3 7 11 2 8 4 10 6])};
+
+            for k = 1:size(idOrders,1)
+                p = psyrat_project_new('name','Trial Order Test');
+                p.canonical.has_single_trial = true;
+                p.canonical.single_trial.signals = sig;
+                p.canonical.single_trial.time_ms = (0:10:40);
+                p.canonical.single_trial.fs_hz = 100;
+                p.canonical.single_trial.amplitude_unit = 'uV';
+                p.canonical.single_trial.channel_labels = {'Cz'};
+                p.canonical.single_trial.data_hash = psyrat_hash_struct(struct('sig',sig));
+                p.canonical.trial_table = psyrat_build_trial_table(nTrials, ...
+                    'subject_id',subject,'event_id',event,'source_ref',{'synthetic'});
+                p.canonical.trial_table.trial_uid = idOrders{k,2};
+
+                spec = psyrat_scoring_spec_create('name','Window Mean', ...
+                    'method','time_window_mean_amplitude', ...
+                    'window_start_ms',0,'window_end_ms',40,'channel_selector',1);
+                p = psyrat_project_add_scoring_spec('project',p,'spec',spec);
+                [p, runRpt] = psyrat_project_score('project',p,'spec_id',spec.spec_id);
+                testCase.assertEqual(runRpt.n_failed,1);
+
+                tbl = psyrat_project_export_proc_table('project',p, ...
+                    'spec_id',spec.spec_id);
+
+                testCase.verifyEqual(tbl.meas,score(kept),idOrders{k,1});
+                testCase.verifyEqual(tbl.id,subject(kept),idOrders{k,1});
+                testCase.verifyEqual(tbl.event,event(kept),idOrders{k,1});
+            end
+        end
+
+        function testExportLeavesOutASessionValueThatIsTheSameEverywhere(testCase)
+            % G185. With EEG.session filled in for a study with one session the
+            % export added an occasion column with one level. The check that
+            % follows refused it, and its advice concerns a screen that no table
+            % reaches without an export.
+            subject = {'s1';'s1';'s2';'s2'};
+            [tbl, meta] = localExport(subject, 'occasion_id', {'1';'1';'1';'1'});
+            testCase.verifyEqual(tbl.Properties.VariableNames, {'id','meas'});
+            testCase.verifySubstring(meta.notification, 'session value ''1''');
+
+            [tbl, meta] = localExport(subject, 'occasion_id', {'1';'2';'1';'2'});
+            testCase.verifyEqual(tbl.time, {'1';'2';'1';'2'});
+            testCase.verifyFalse(contains(meta.notification, 'session'));
+            [tbl, meta] = localExport(subject);
+            testCase.verifyEqual(tbl.Properties.VariableNames, {'id','meas'});
+            testCase.verifyFalse(contains(meta.notification, 'session'));
+
+            % One value beside a blank still stops, so that the session can be
+            % filled in. So does a study whose second session was lost to
+            % scoring: dropping the column would hide the loss.
+            testCase.verifyError(@() localExport(subject, 'occasion_id', {'1';'';'1';'1'}), ...
+                'varargin:missingcells');
+            testCase.verifyError(@() localExport(subject, 'occasion_id', {'1';'1';'1';'2'}, 4), ...
+                'preflight:singleOccasionLevel');
+        end
+
+        function testExportKeepsAnEventThatOneGroupLacks(testCase)
+            % The table still holds every group and event of the project. Which of
+            % them are analyzed is chosen later, on the setup screen, and the
+            % check for a group without an event belongs there.
+            tbl = localExport({'s1';'s1';'s2';'s2'}, 'event_id', {'x';'y';'x';'x'}, ...
+                'group_id', {'A';'A';'B';'B'});
+            testCase.verifyEqual(height(tbl), 4);
+            report = psyrat_preflight_validate('datatable', tbl);
+            testCase.verifyEqual({report.errors.id}, {'preflight:groupWithoutEvent'});
+        end
+
         function testDefaultExportOfEarlierSpecAfterScoringAnotherSpec(testCase)
             % REGRESSION for finding G35. active_run_id is spec-agnostic
             % (scoring ANY spec overwrites it), and the export default used it
@@ -256,6 +352,50 @@ classdef TestImportWorkflow < PsyRATTestBase
             testCase.verifyTrue(p.canonical.has_average);
         end
 
+        function testHandoffExportKeepsImportOrderAcrossFiles(testCase)
+            % The same rule end to end, with the random ids that a real import
+            % assigns: one participant's trials come from two files, and the
+            % project is saved and loaded before the export. With 16 trials a
+            % random order agrees with the imported one about once in 2e13 runs.
+            nPerFile = 8;
+            p = psyrat_project_new('name','Import Order Test');
+            for f = 1:2
+                EPdata = struct();
+                EPdata.dataType = 'single_trial';
+                EPdata.Fs = 1000;
+                EPdata.timeNames = [0 1 2 3 4];
+                EPdata.chanNames = {'Fz';'Cz'};
+                EPdata.cellNames = repmat({'cond2';'cond1'},nPerFile/2,1);
+                EPdata.subNames = {'sub1'};
+                % chan x time x wave. Each trial is flat at its own number,
+                % counted across the two files.
+                trialNumber = (f-1)*nPerFile + (1:nPerFile);
+                EPdata.data = repmat(reshape(trialNumber,1,1,[]),[2 5 1]);
+
+                infile = [tempname '.mat'];
+                testCase.addTeardown(@() delete(infile));
+                save(infile,'EPdata','-v7');
+                p = psyrat_project_import_file('project',p,'file',infile);
+            end
+
+            spec = psyrat_scoring_spec_create('name','Window Mean', ...
+                'method','time_window_mean_amplitude', ...
+                'window_start_ms',0,'window_end_ms',4,'channel_selector',1);
+            p = psyrat_project_add_scoring_spec('project',p,'spec',spec);
+            p = psyrat_project_score('project',p,'spec_id',spec.spec_id);
+
+            projfile = [tempname '.psyratproj'];
+            testCase.addTeardown(@() delete(projfile));
+            psyrat_project_save('project',p,'file',projfile);
+            p = psyrat_project_load('file',projfile);
+
+            tbl = psyrat_project_export_proc_table('project',p, ...
+                'spec_id',spec.spec_id);
+
+            testCase.verifyEqual(tbl.meas,(1:2*nPerFile)');
+            testCase.verifyEqual(tbl.event,repmat({'cond2';'cond1'},nPerFile,1));
+        end
+
         function testImportErplabErpIsReferenceOnlyAndNotScoreable(testCase)
             % GAP-2 (.erp half): ERPLAB .erp ERPsets store AVERAGED waveforms
             % (channel x sample x bin), not single trials, so they are NOT
@@ -418,6 +558,34 @@ classdef TestImportWorkflow < PsyRATTestBase
             testCase.verifyEqual(r.latency_ms, 15, 'AbsTol', 1e-12);
         end
     end
+end
+
+function [tbl, meta] = localExport(subject, varargin)
+%Export of a small project with one trial per row of subject. varargin holds
+%columns of the trial table and, last and alone, the number of a trial whose
+%scoring fails.
+n = numel(subject);
+sig = repmat((1:n)', [1 1 5]);
+if mod(numel(varargin), 2)
+    sig(varargin{end}, 1, :) = NaN;
+    varargin(end) = [];
+end
+p = psyrat_project_new('name', 'Export Test');
+p.canonical.has_single_trial = true;
+p.canonical.single_trial.signals = sig;
+p.canonical.single_trial.time_ms = (0:10:40);
+p.canonical.single_trial.fs_hz = 100;
+p.canonical.single_trial.amplitude_unit = 'uV';
+p.canonical.single_trial.channel_labels = {'Cz'};
+p.canonical.single_trial.data_hash = psyrat_hash_struct(struct('sig', sig));
+p.canonical.trial_table = psyrat_build_trial_table(n, 'subject_id', subject, ...
+    'source_ref', {'synthetic'}, varargin{:});
+spec = psyrat_scoring_spec_create('name', 'Window Mean', ...
+    'method', 'time_window_mean_amplitude', ...
+    'window_start_ms', 0, 'window_end_ms', 40, 'channel_selector', 1);
+p = psyrat_project_add_scoring_spec('project', p, 'spec', spec);
+p = psyrat_project_score('project', p, 'spec_id', spec.spec_id);
+[tbl, meta] = psyrat_project_export_proc_table('project', p, 'spec_id', spec.spec_id);
 end
 
 function row = localScoreSingleChannel(times, vals, method, polarity, methodParams)

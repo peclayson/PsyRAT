@@ -6,6 +6,7 @@ classdef TestModernDiagnostics < PsyRATTestBase
             dirpath=fullfile(t.projectRoot(),'tests','fixtures','rank_diagnostics');
             expected=readtable(fullfile(dirpath,'posterior_binary_reference.csv'),'TextType','string');
             guards={'same_constant','different_constants','mixed_one_constant','nonfinite'};
+            t.assertEqual(height(expected),14,'posterior_binary_reference.csv row count');
             for k=1:height(expected)
                 name=char(expected.name(k));
                 fid=fopen(fullfile(dirpath,[name '.bin']),'rb','ieee-le');

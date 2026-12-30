@@ -18,8 +18,13 @@ classdef TestTrtSserrvarViewerRoute < PsyRATTestBase
             % Pin the ROOT CAUSE, so the regression is anchored to why the fix
             % is needed and not just to its symptom. Sending a trt_sserrvar REL
             % through the plain 'trt' branch must still fail -- the fix routes
-            % around this branch, it does not change it.
+            % around this branch, it does not change it. Since G135 a stored
+            % trt_sserrvar label is stopped earlier, at the key check, so the
+            % label is set to 'trt' here: the key then matches, the check
+            % passes, and the 'trt' branch runs on the subject-level
+            % components and dies on the missing sig_id field as before.
             pd = PsyRATTestDataFactory.makeTRTSSErrRelData();
+            pd.rel.analysis = 'trt';
             testCase.verifyError(@() psyrat_relsummary('psyrat_data', pd, ...
                 'analysis', 'trt', 'gcoeff', 1, 'reltype', 3, ...
                 'relcutoff', 0.7, 'meascutoff', 2, 'relcentmeas', 1, ...
@@ -44,6 +49,21 @@ classdef TestTrtSserrvarViewerRoute < PsyRATTestBase
 
             testCase.verifyGreaterThan(nAfter, nBefore, ...
                 'psyrat_relfigures(trt) on a trt_sserrvar file produced nothing.');
+        end
+
+        function testScriptedCallShowsTheParticipantTable(testCase)
+            % G161, G232: without psyrat_prefs the table per participant was
+            % skipped without a message, for one session and for several.
+            routes = {'makeTRTSSErrRelData', 'trt'; 'makeICSSErrRelDataMultiGroup', 'sing_sserr'};
+            for r = 1:2
+                close('all','force');
+                cleanup = onCleanup(@() close('all','force'));
+                psyrat_relfigures('psyrat_data', PsyRATTestDataFactory.(routes{r,1})(), ...
+                    'analysis', routes{r,2}, 'showoverallt', 0, 'showinct', 0);
+                tables = findall(groot, 'Type', 'uitable');
+                testCase.verifyNumElements(tables, 1, routes{r,2});
+                clear cleanup
+            end
         end
 
         function testSubjectLevelPlotsCarryTheTwoFacetReferenceLine(testCase)
@@ -120,7 +140,7 @@ classdef TestTrtSserrvarViewerRoute < PsyRATTestBase
         end
 
         function testViewerDisablesUnavailableOutputsForTrtSserrvar(testCase)
-            % The five group-level outputs cannot be produced for this design, so
+            % The six group-level outputs cannot be produced for this design, so
             % the viewer must not offer them. Plain 'trt' must be unaffected.
             prefs = localStartviewPrefs();
             rel = struct('analysis','trt','filename','synthetic', ...
@@ -137,10 +157,34 @@ classdef TestTrtSserrvarViewerRoute < PsyRATTestBase
             pd.rel.analysis = 'trt_sserrvar';
             close('all','force');
             psyrat_startview_trt('psyrat_prefs',prefs,'psyrat_data',pd);
-            testCase.verifyEqual(localNumDisabledCheckboxes(), 5, ...
-                ['trt_sserrvar should disable exactly the five group-level ' ...
+            testCase.verifyEqual(localNumDisabledCheckboxes(), 6, ...
+                ['trt_sserrvar should disable exactly the six group-level ' ...
                 'outputs (trials curve, ICC plot, between-person SD plot, ' ...
-                'cutoff table, overall table)']);
+                'cutoff table, overall table, variance table)']);
+        end
+
+        function testBadNumberOfOccasionsIsReplacedByTheObservedNumber(testCase)
+            % G230: the box kept '2.5' although the two observed occasions were used.
+            prefs = localStartviewPrefs();
+            rel = struct('analysis','trt','filename','synthetic', ...
+                'time',{{'o1','o2'}},'groups','none','events','none', ...
+                'nchains',2,'niter',1);
+            pd = struct('rel',rel,'proc',struct('measheader','meas'),'ver','0-test');
+            close('all','force');
+            psyrat_startview_trt('psyrat_prefs',prefs,'psyrat_data',pd);
+            btn = findall(groot,'Style','pushbutton');
+            btn = btn(arrayfun(@(b) any(contains(cellstr(b.String),'Generate')),btn));
+            cb = btn.Callback;
+            inputs = cb{find(strcmp('inputs',cb),1)+1};
+            inputs.noccmode.Value = 2;
+            inputs.relcutoff.String = 'none';   % stops the callback before the figures
+            cases = {'2.5','2'; '','2'; '3','3'};
+            for k = 1:size(cases,1)
+                inputs.nocc.String = cases{k,1};
+                printed = evalc('cb{1}(btn,[],cb{2:end})');
+                testCase.verifyEqual(inputs.nocc.String,cases{k,2});
+                testCase.verifyEqual(contains(printed,'number of occasions'),k == 1,printed);
+            end
         end
 
         function testViewerOffersCriterionButtonOnlyWhereItCanRun(testCase)

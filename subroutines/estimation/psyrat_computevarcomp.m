@@ -24,7 +24,11 @@ function RELout = psyrat_computevarcomp(varargin)
 % showgui - 1: Do not show a gui while computations are running, 2: show a
 %  gui while the computations are running (default: 1)
 % cmdstanoutdir - folder where CmdStan model/source/binary files are
-%  written (default: ~/Desktop/PsyRAT_CmdStan)
+%  written (default: ~/Desktop/PsyRAT_CmdStan). Each Gamma 21 marginal
+%  attempt uses its own subdirectory of this folder. Every other fit writes
+%  its data and its draws there under fixed names, so calls that run at the
+%  same time need different folders (psyrat_computevarcompwarp gives each run
+%  its own).
 % sserrvar - 1: Do not estimate single-subject error variances; 2: estimate
 %  single-subject error variances. Which design combinations are supported is
 %  decided by the analysis selector below (the if/elseif chain assigning
@@ -65,7 +69,19 @@ function RELout = psyrat_computevarcomp(varargin)
 %  context-aware DEFAULT, which is 2 (global) for that design and 1
 %  elsewhere. An explicit 2 outside that design is an error: global
 %  dispersion is a group-level estimand and cannot support subject-level
-%  reliability (case 8), which needs per-person dispersion.
+%  reliability (case 8), which needs per-person dispersion. Gamma 17 and 18 accept only 2.
+% gammascale - scale parameterization of the Gamma model (family='gamma'
+%  only). 1: log nu (dispersion); the conditional variance 2*mu^2/nu is
+%  coupled to the mean. 2: log sigma (residual SD), the location-scale form;
+%  the conditional variance is sigma^2, decoupled from the mean. The two
+%  settings fit DIFFERENT models, not two parameterizations of one fit, and
+%  their results are not comparable. Must be 1 or 2. Omit for the
+%  context-aware default: since 2026-08-07 that is 2 on the designs that
+%  support it and 1 elsewhere. An explicit 2 is an error under the Gaussian
+%  family, on a design outside the accept list, and on a concurrent
+%  difference design other than the modular cut-copula ones; the
+%  location-scale-only designs reject an explicit 1. The guards below, not
+%  this comment, are authoritative; help psyrat_run describes the option.
 % diffwpcov - 1: Set residual covariance to 0 when computing difference
 %  score reliability; 2: use estimated residual covariance
 % withinchain - 1: Do not use within-chain parallelization; 2: use
@@ -90,10 +106,14 @@ function RELout = psyrat_computevarcomp(varargin)
 %  (default: 1000). Ignored by CmdStan and HMC.
 % hmc_gradient - gradient method for the native HMC engine: 'auto' (default),
 %  'ad', or 'numer'. Ignored by CmdStan and fitlme.
-% adapt_delta - NUTS target acceptance rate; [] (default) keeps each model's
-%  per-analysis value, a scalar in (0,1) overrides it.
-% max_treedepth - NUTS maximum tree depth; [] (default) keeps CmdStan's
-%  default of 10, a positive integer overrides it.
+% adapt_delta - NUTS target acceptance rate; [] keeps the model default
+%  (.98 for analyses 5, 14, 24, 25 and 27; .99 for gamma analysis 10 with
+%  separate trials; .95 for gamma analyses 7, 8 and 10 with residual
+%  covariance and for 15 and 16; .92 for gamma analysis 18; manual Chapter 7
+%  lists all); a scalar in (0,1) overrides it.
+% max_treedepth - NUTS maximum tree depth; [] keeps the model default (12 on
+%  the gamma concurrent difference analyses 7, 8, 10 and 18 and Gamma LS
+%  analyses 15/16; CmdStan's default of 10 otherwise). A positive integer overrides it.
 % dodmap - DoD event labels in ERP order {ERP_1, ERP_2, ERP_3, ERP_4}
 %  required when diffest = 3.
 %
@@ -108,21 +128,21 @@ function RELout = psyrat_computevarcomp(varargin)
 %  data: compiled tables that were used to create data structures to pass
 %   to stan
 %  out: data output from stan and labels corresponding to order of data
-%   mu: person mean draws
+%   mu: population (grand) mean draws
 %   sig_u: between-person standard deviation draws (an SD, not a variance;
 %    the calculation layer squares SDs internally)
 %   sig_e: residual standard deviation draws (an SD, not a variance)
 %   sig_trl: trial main-effect standard deviation draws, for designs with a
 %    trial facet (this term is what separates absolute from relative error)
 %   labels: labels for the data. If either events or groups were processed
-%    then this the labeles for events or groups. If both events and groups
-%    were processed then this labels will be 'event_group' for each
-%    possible combination (e.g., 'Error_;_Controls' or 'Hits_;_Patients'
-%    event and group will be separated by _;_ to avoid using a common
-%    delimeter that could be used by a researcher to label an event)
+%    then these are the labels of the events or groups. If both were
+%    processed there is one label for each combination, joined by _;_ (a
+%    delimiter that a researcher is unlikely to use in a label). Analysis 4
+%    writes the event first ('Error_;_Controls'); the designs that are fitted
+%    group by group write the group first ('Controls_;_Error')
 %  conv: nest for convergence data
-%   data: convergence statistics with three columns (parameter, n_eff,
-%    r_hat)
+%   data: convergence table. Columns 1-3 are parameter, n_eff and r_hat;
+%    see documentation/diagnostic_output_contract.md for the other cells
 %  stan_in: compiled model syntax that was passed to Stan
 
 %For more information about how variance components were estimated please
@@ -288,13 +308,13 @@ if ~isempty(varargin)
     end
 
     %check whether max_treedepth (NUTS maximum tree depth) is specified. Empty
-    %([], the default) means "use CmdStan's default of 10"; a positive integer
-    %overrides it (opt-in). Applied centrally in psyrat_run_stan.
+    %([], the default) keeps the model's depth (12 on gamma concurrent 7/8/10/18
+    %and Gamma LS 15/16, else 10); a positive integer overrides it in psyrat_run_stan.
     ind = find(strcmp('max_treedepth',varargin),1);
     if ~isempty(ind)
         max_treedepth = varargin{ind+1};
     else
-        max_treedepth = []; %default: keep CmdStan default (10)
+        max_treedepth = []; %default: keep per-model depth (12 or CmdStan's 10)
     end
 
     %check whether an observation likelihood family is specified. 'gaussian'
@@ -485,7 +505,7 @@ if ~isempty(varargin)
     %diffest=2, diffrescor=2, sserrvar=1: analysis 7 one-facet and 10 two-facet),
     %which residual-dispersion parameterization the Gaussian-copula scaled-chi-square
     %model uses: 1 = per-person log-nu (the 4-D person block, Decision A, EXPERIMENTAL
-    %/ S11-hardened, does not converge in-repo); 2 = a single GLOBAL log-nu per event
+    %/ S11-hardened, slow with the earlier program); 2 = a single GLOBAL log-nu per event
     %(fixed dispersion, 2-D person mean block), matching the owner reference
     %model_fits_concurrent_theta_alpha_copula_chisq and converging for the group-level
     %estimand.
@@ -541,7 +561,7 @@ if ~isempty(varargin)
     %check whether the gamma scale parameterization is specified. This selects,
     %for the gamma DYNAMIC (dimension-conditional) designs, which quantity the
     %linear predictor and the person random effect sit on:
-    %  1 = log nu    (dispersion) - the DEFAULT, unchanged behavior. The
+    %  1 = log nu    (dispersion) - the default before 2026-08-07. The
     %      conditional variance is 2*mu^2/nu, which is MEAN-COUPLED, so a
     %      dimension slope b_nu blends a mean-level effect with a dispersion
     %      effect and cannot be read as a statement about precision alone.
@@ -638,19 +658,32 @@ if ~isempty(varargin)
     %location-scale variant would have to approximate one. The modular
     %cut-copula designs (analyses 19/20) answer that objection instead of
     %approximating: they compute the covariance by converged Gauss-Hermite
-    %quadrature (psyrat_gamma_copula_rescov) and LABEL the result a mean-matched
-    %diagnostic evaluated at each participant's expected component means, rather
-    %than claiming a facet-marginalized quantity. The estimand is stated, not
-    %assumed - which is what ruling E asked for.
+    %quadrature: averaged over the population for the group surface
+    %(psyrat_gamma_copula_rescov_popavg, G150), and evaluated at each participant's own expected
+    %component means for the per-participant table, which is labeled as such
+    %rather than claimed to be facet-marginalized. The estimand note in the
+    %dynamic viewer's export header and in psyrat_report states what each term
+    %averages over (G139).
     %
     %The carve-out is written as the exact 19/20 routing conjunction rather than
     %`analysis == 19 || analysis == 20`, because `analysis` has not been resolved
     %yet at this point in the option block. ssrescor ~= 2 keeps the per-subject-rho
-    %twins (21/22) barred: they have no reference implementation and no derived
-    %per-person copula conversion.
+    %twins (21/22) out of THIS carve-out: the modular cut-copula conversion
+    %assumes one residual correlation shared by all participants.
+    %
+    %The one-facet per-subject-rho design (analysis 21) has its own estimator
+    %(psyrat_gamma_ssrho_fit: Gamma margins, then a conditional hierarchy of
+    %participant correlations, then components by quadrature), defined on the
+    %direct residual SD, so its option combination is let through as well. The
+    %time column that separates it from its two-facet twin (analysis 22) is not
+    %known yet here: analysis 22 is refused with the same identifier further
+    %down, once the analysis number is resolved, and the scope of analysis 21 is
+    %checked there too.
     isModularCut = dynrel == 2 && diffest == 2 && sserrvar == 2 && ...
         diffrescor == 2 && ssrescor ~= 2;
-    if gammascale == 2 && diffrescor == 2 && diffest ~= 1 && ~isModularCut
+    isSubjectRho = dynrel == 2 && diffest == 2 && sserrvar == 2 && ...
+        diffrescor == 2 && ssrescor == 2;
+    if gammascale == 2 && diffrescor == 2 && diffest ~= 1 && ~isModularCut && ~isSubjectRho
         error('varargin:gammascale',... %Error code and associated error
             ['Input ''gammascale''=2 (log residual SD) is not available for the '...
             'CONCURRENT (correlated-residual) difference designs '...
@@ -849,7 +882,7 @@ if ~isempty(adapt_delta) && ~(isnumeric(adapt_delta) && isscalar(adapt_delta) ..
         && adapt_delta < 1)
     error('varargin:adapt_delta',... %Error code and associated error
         ['Input ''adapt_delta'' must be a scalar in the open interval (0,1). ' ...
-        'How to fix: pass ''adapt_delta'', 0.95 (or another value between 0 ' ...
+        'How to fix: pass ''adapt_delta'', 0.99 (or another value between 0 ' ...
         'and 1), or omit it to keep each model''s tuned default.']);
 end
 if ~isempty(max_treedepth) && ~(isnumeric(max_treedepth) && ...
@@ -1284,9 +1317,9 @@ end
 %It emits case 12's model unchanged - that model's person block is already 4-wide
 %with the two events' scale effects - and differs only in the downstream
 %per-participant conversion, the same relationship 8 has to 7.
-%The remaining dynamic difference variants - trial+occasion group-level (15) and
-%subject-level (16), the group-level concurrent variants (17/18) and the
-%per-subject-rho concurrent variants (21/22) - and the splits
+%Gamma LS dynamic two-facet differences (15/16) are implemented separately with
+%full shared-factor mean covariances and exact nested-trial D-study weights.
+%The two-facet per-subject-rho concurrent variant (22) and the splits
 %designs still need their own observed-scale
 %conversions derived and validated before they can be enabled, so reject them
 %here rather than silently running a Gaussian-shaped extraction on a Gamma fit.
@@ -1295,9 +1328,7 @@ end
 %workflow: stage-1 Stan fits the Gamma margins with no copula, and the residual
 %coupling is estimated afterwards and converted to the observed scale by
 %quadrature. That supplies exactly the "observed-scale conversion" this comment
-%requires; 17/18 and 21/22 do not have one (group-level has no per-person means
-%to evaluate the mean-matched map at, and per-subject rho has no derived
-%conversion at all). See the development cut-copula workflow note.
+%requires. Designs 17 and 18 use a joint paired likelihood with shared event shapes.
 %(NOTE: 12 and 15 are GROUP-level, not subject-level; an earlier version of this
 %comment mislabeled them.)
 %
@@ -1309,7 +1340,59 @@ end
 %psyrat_dod_composite. Location-scale only; the dedicated guard below rejects
 %gammascale=1 (a log-nu fit has no matching person-specific residual-SD
 %extraction). See development formula audit, section 25.
-if strcmp(family,'gamma') && ~any(analysis == [1 2 3 4 5 6 7 8 9 10 11 12 13 14 19 20 25 26 27 28 29])
+%
+%ONE-FACET PER-SUBJECT RHO (21) IS IN SCOPE through its own estimator,
+%psyrat_gamma_ssrho_fit: the Gamma margins of analysis 19 (the same Stan
+%program), then a participant-specific residual correlation estimated on
+%retained marginal draws, then participant-specific generalizability and
+%dependability by quadrature. It is location-scale only and admitted for a
+%narrow design scope; the dedicated guard further down checks both.
+%
+%Its two-facet twin (22) stays refused. Until analysis 21 was admitted, the
+%option-block check on 'gammascale' refused both twins when 'gammascale' was 2,
+%before the analysis number was known. That check now lets the per-subject-rho
+%option combination through, so the refusal of analysis 22 with an explicit
+%'gammascale',2 still has that identifier. The other scale settings retain
+%the family guard's identifier. Analysis 21 needs an explicit location-scale
+%setting. Analysis 20 defaults to location-scale and refuses explicit log-nu.
+%Selecting one occasion retains the time column, which preflight refuses as
+%a single occasion level. A config replay also restores the column.
+if strcmp(family,'gamma') && analysis == 22
+    scale21 = '';
+    scale20 = '';
+    if gammascale == 2
+        refusal_id = 'varargin:gammascale';
+        prefix = 'Input ''gammascale''=2 (log residual SD) is not available for the ';
+    else
+        refusal_id = 'varargin:familyunsupported';
+        prefix = 'PsyRAT cannot fit the ';
+        scale21 = [' In Preferences, set Gamma scale parameterization to '...
+            '"Location-scale (absolute residual SD)" (''gammascale'',2 in a script).'];
+        if gammascale_user_set
+            scale20 = [' and set Gamma scale parameterization in Preferences to '...
+                '"Automatic (recommended)" or "Location-scale (absolute residual SD)" '...
+                '(''gammascale'',[] or ''gammascale'',2 in a script)'];
+        end
+    end
+    error(refusal_id,...
+        [prefix 'trial + occasion two-facet dynamic CONCURRENT difference design '...
+        'with a participant-specific residual correlation (analysis 22) '...
+        'under the Gamma / scaled-chi-square family: no observed-scale '...
+        'conversion has been derived or validated for it. How to fix: '...
+        'analyze one occasion at a time with the one-facet design '...
+        '(analysis 21): use data that hold only that occasion''s rows, with '...
+        '"Occasion ID:" set to "(none)" in the GUI (''timecol'','''' passed '...
+        'to psyrat_run, which also clears a column that ''config'' restores) '...
+        'or with the ''time'' column removed from a table passed to '...
+        'psyrat_computevarcomp.' scale21 ...
+        ' Or set Residual correlation on Specify Inputs to "Population '...
+        '(shared)" (''ssrescor'',1 in a script) for the two-facet design '...
+        'with one residual correlation shared by all participants '...
+        '(analysis 20)' scale20 ', or use the Gaussian family with the gamma scale set '...
+        'back to Automatic ("Automatic (recommended)" in the GUI, '...
+        '''gammascale'',[] in a script).']);
+end
+if strcmp(family,'gamma') && ~any(analysis == [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 25 26 27 28 29])
     error('varargin:familyunsupported',... %Error code and associated error
         ['The Gamma / scaled-chi-square family is currently supported only '...
         'for the one-facet internal-consistency analyses, the crossed '...
@@ -1321,16 +1404,39 @@ if strcmp(family,'gamma') && ~any(analysis == [1 2 3 4 5 6 7 8 9 10 11 12 13 14 
         'two-facet dynamic/conditional (dimensional) reliability at the '...
         'group or subject level, the '...
         'one-facet group-level dynamic/conditional two-event difference score, '...
-        'its subject-level counterpart (which additionally requires '...
-        '''gammascale''=2), and the person-specific dynamic nonconcurrent '...
+        'its subject-level counterpart, the paired group models with shared '...
+        'shapes (17/18), the trial+occasion dynamic difference '...
+        'designs (15/16; these require '...
+        '''gammascale''=2), the paired subject-level dynamic difference scores '...
+        '(19/20), the one-facet subject-level dynamic concurrent '...
+        'difference score with a participant-specific residual correlation '...
+        '(21, ''gammascale''=2 only), and the person-specific dynamic nonconcurrent '...
         'difference-of-differences (28/29, ''gammascale''=2 only). '...
         'How to fix: use '...
         '''family'',''gamma'' with single-trial data (optionally with '...
         'groups/events, a second occasion for test-retest, subject-level error '...
         'variances, a difference score, or subject-level dimension columns for '...
-        'dynamic reliability), or use the Gaussian family for the '...
-        'trial+occasion difference dynamic, concurrent difference dynamic, '...
-        'or split designs.']);
+        'dynamic reliability), or use the Gaussian family for nonparallel '...
+        'splits.']);
+end
+
+if strcmp(family,'gamma') && ismember(analysis,[17 18])
+    %Positional pairing requires one observation per row. Matrix-valued
+    %variables would otherwise be silently flattened by linear indexing.
+    y = datatable.meas;
+    if ~isnumeric(y) || ~isreal(y) || ~iscolumn(y) || ...
+            numel(y)~=height(datatable) || any(~isfinite(y) | y<=0)
+        error('psyrat:pairedMeasurement', ...
+            'Use one finite, positive, real measurement per event row.');
+    end
+    %Keep the working directory and the init file on the same absolute path.
+    %The folder exists by now. Java counts '~/...' as relative, fileattrib does not.
+    outputFolder=java.io.File(cmdstan_model_dir);
+    if ~outputFolder.isAbsolute()
+        [~,outputFolder]=fileattrib(cmdstan_model_dir);
+        cmdstan_model_dir=outputFolder.Name;
+    end
+    REL.cmdstan_output_dir=cmdstan_model_dir;
 end
 
 %The LOCATION-SCALE gamma parameterization (gammascale=2) is derived and
@@ -1350,10 +1456,12 @@ end
 %S16 and section H (owner ruling H) of the
 %scale-submodel decision record.
 %
-%Analyses 1-5 remain correctly excluded, and NOT merely as unbuilt work: they are
-%single-mean designs in which every observed-scale component carries a common
-%exp(2*alpha) factor that divides out of every coefficient, so the
-%parameterization genuinely changes nothing reported. Analyses 6 and 25 differ
+%Analyses 1-5 have no location-scale form. They are single-mean designs in which
+%every observed-scale component carries a common exp(2*alpha) factor that divides
+%out of every coefficient, so in analyses 1-4 the choice would change little. In
+%analysis 5 it would change G and D: a participant's mean differs between
+%occasions, log-nu lets the residual SD follow it and location-scale does not
+%(manual, Section 15.4). Analyses 6 and 25 differ
 %because their per-participant residual is evaluated at that participant's OWN
 %log-mean while the numerator is a population quantity, so the participant's
 %amplitude does not cancel.
@@ -1411,11 +1519,10 @@ end
 %estimand.
 %
 %NOTE analysis 12 is the ONE-FACET dynamic difference. The same user-facing design
-%promotes to analysis 15 when a time/occasion column is present (see the dynrel
-%selector above), and gamma is barred from 15 by the family guard, so a
-%location-scale run with an occasion column is rejected there rather than here.
-%That gap predates this option and is recorded in the scale-submodel decision
-%record, section I.3.
+%promotes to analysis 15 when a time/occasion column is present. The new
+%15/16 Gamma arms support location-scale only and carry their own target stamp
+%and development-only disclosure; they do not inherit the older covariance
+%approximations of static analysis 10 or dynamic one-facet analysis 12.
 %
 %CONTEXT-AWARE DEFAULT (rulings 33-36, 2026-08-07). This is where the provisional
 %1 set at option-parse time becomes the real default, because it is the first
@@ -1426,7 +1533,9 @@ end
 %is the invariant worth preserving: the default resolves to location-scale exactly
 %where location-scale is supported, so the guard can never fire on a defaulted run
 %and every gammascale error a user sees is about a value they actually passed.
-%Keep the two lists in sync if either changes.
+%Keep the two lists in sync if either changes. (One design is outside this
+%rule on purpose: analysis 21 has no default resolution, and its scope guard
+%below asks for 'gammascale',2 by name when the option was omitted.)
 %
 %THREE CONDITIONS, none of them optional:
 %  - family must be 'gamma'. The analysis numbers below are NOT gamma-specific:
@@ -1478,9 +1587,13 @@ end
 %Analyses 28/29 (nonconcurrent dynamic DoD) need no escape: their routing gate
 %rejects diffrescor==2 outright, so the concurrent-exclusion conjunct always
 %holds for them and they join the accept list directly.
+%Analysis 21 (one-facet per-subject rho) is in both lists below so that the two
+%stay identical. It is concurrent and has NO escape, so the default resolution
+%never fires for it: an omitted 'gammascale' stays 1 and is refused by the
+%dedicated guard of analysis 21 further down, which asks for an explicit 2.
 isModularCutAnalysis = any(analysis == [19 20]);
 if ~gammascale_user_set && strcmp(family,'gamma') && (diffrescor ~= 2 || diffest == 1 || isModularCutAnalysis) && ...
-        any(analysis == [6 7 8 9 10 11 12 13 14 19 20 25 26 27 28 29])
+        any(analysis == [6 7 8 9 10 11 12 13 14 15 16 19 20 21 25 26 27 28 29])
     gammascale = 2;
     %re-stamp: REL.gammascale was set from the PROVISIONAL value well above, before
     %the analysis was known, so without this a saved result and its run-config
@@ -1491,7 +1604,7 @@ end
 
 %Reject anything else explicitly rather than emitting a log-nu model for a run the
 %user asked to be location-scale.
-if gammascale == 2 && ~any(analysis == [6 7 8 9 10 11 12 13 14 19 20 25 26 27 28 29])
+if gammascale == 2 && ~any(analysis == [6 7 8 9 10 11 12 13 14 15 16 19 20 21 25 26 27 28 29])
     error('varargin:gammascale',... %Error code and associated error
         ['Input ''gammascale''=2 (log residual SD) is currently supported for '...
         'the non-difference dynamic/conditional reliability designs - one-facet '...
@@ -1504,16 +1617,27 @@ if gammascale == 2 && ~any(analysis == [6 7 8 9 10 11 12 13 14 19 20 25 26 27 28
         '(analysis 10, with a time/occasion column) and the four-event '...
         'difference-of-differences (analysis 9) - and the one-facet dynamic '...
         'DIFFERENCE design at the group level (analysis 12) or the subject '...
-        'level (analysis 13, with ''sserrvar''=2), and the subject-level '...
+        'level (analysis 13, with ''sserrvar''=2), the '...
+        'two-facet dynamic differences (analyses 15/16), and the subject-level '...
         'dynamic CONCURRENT difference designs - one-facet (analysis 19) and '...
         'trial + occasion two-facet (analysis 20), both modular cut-copula - '...
+        'the one-facet variant with a participant-specific residual '...
+        'correlation (analysis 21), '...
         'and the person-specific dynamic NONCONCURRENT difference-of-'...
         'differences (analysis 28, or 29 with a time/occasion column). '...
         'How to fix: use one of '...
         'those designs, or omit ''gammascale'' for the log-nu dispersion model. '...
-        'Analyses 1-5 are excluded on the '...
-        'merits, because they are single-mean designs whose coefficients are '...
-        'unchanged by the parameterization.']);
+        'Analyses 1-5 have only the log-nu model. In analyses 1-4 the choice '...
+        'would change the coefficients little; in analysis 5 it would change '...
+        'G and D (manual, Section 15.4).']);
+end
+
+%The new two-facet dynamic differences have a direct log-SD derivation only.
+%See documentation/gamma_dynamic_twofacet_derivation.md, sections 1-5.
+if strcmp(family,'gamma') && any(analysis == [15 16]) && gammascale ~= 2
+    error('varargin:gammascale', ...
+        ['Gamma dynamic two-facet differences (analyses 15/16) require ' ...
+        'location-scale estimation. Omit ''gammascale'' or use 2.']);
 end
 
 %Analysis 13 is LOCATION-SCALE ONLY, and this guard is what makes that safe.
@@ -1557,8 +1681,7 @@ if strcmp(family,'gamma') && analysis == 13 && gammascale ~= 2
         'this run, or use the Gaussian family, or drop ''sserrvar''=2 for the '...
         'group-level dynamic difference score (analysis 12), which supports '...
         'both parameterizations. The log-nu dispersion model is not available '...
-        'for this design: its per-subject residual is not linear in the '...
-        'dispersion slope, so the per-participant conversion it would need has '...
+        'for this design: the per-participant conversion it would need has '...
         'not been derived.']);
 end
 
@@ -1610,6 +1733,116 @@ if strcmp(family,'gamma') && any(analysis == [28 29]) && gammascale ~= 2
         'designs: the per-participant projection is defined on a direct '...
         'residual SD, so the conversion a log-nu fit would need has not '...
         'been derived.']);
+end
+
+%The one-facet per-subject-rho Gamma design (analysis 21) is admitted for the
+%design shape its evidence covers, and this guard holds the shape and the
+%sampler settings there. It does not restrict the number of participants, of
+%trial pairs, of chains or of iterations, nor the priors: the stored result
+%says whether those matched the evaluated configuration. Its
+%estimator (psyrat_gamma_ssrho_fit) is a three-stage method whose marginal Stan
+%program, sampler settings, thinning, grids and single retry were fixed before
+%its feasibility study was scored, and that study had one visit, two events,
+%one participant-level dimension and no groups. Each refusal below names the
+%one thing outside that scope. None of them says the excluded configuration is
+%wrong, only that it has not been evaluated.
+%
+%  gammascale     The method is defined on the direct residual SD. Unlike
+%                 analyses 19/20 there is no default resolution to 2 for this
+%                 design (see the resolution block above), so the option must
+%                 be passed explicitly.
+%  group, dim2    Not part of the evaluated design.
+%  adapt_delta,   The marginal fit uses the fixed sampler settings of the
+%  max_treedepth  method (psyrat_gamma_ssrho_policy), including its one retry.
+%  withinchain    The threaded variant of the marginal program is a different
+%                 program text and has not been run through this method.
+%
+%Keyed on the ROUTED analysis number, like the guards above. A time/occasion
+%column routes to analysis 22, which is refused earlier. The engine guard
+%below still applies (CmdStan only).
+if strcmp(family,'gamma') && analysis == 21
+    if gammascale ~= 2
+        error('varargin:gammascale',... %Error code and associated error
+            ['The Gamma / scaled-chi-square one-facet dynamic CONCURRENT '...
+            'difference score with a participant-specific residual '...
+            'correlation (analysis 21) is supported only under the '...
+            'location-scale parameterization, which must be chosen '...
+            'explicitly for this design (''gammascale'' does not default '...
+            'to 2, and Automatic does not choose it). How to fix: in the '...
+            'GUI, open Preferences and set "Gamma scale parameterization" '...
+            'to "Location-scale (absolute residual SD)"; in a script, pass '...
+            '''gammascale'',2. Or use the Gaussian family.']);
+    end
+    %Each refusal names the GUI control as well as the script option, so a
+    %GUI user is sent to the setting that stops the run. The script advice is
+    %an explicit value ([], '' or, for 'withinchain', 1): psyrat_run fills an
+    %option a call leaves out from a 'config' sidecar, so leaving it out does
+    %not clear a recorded one.
+    gamma21_scope = ['The Gamma / scaled-chi-square one-facet dynamic '...
+        'CONCURRENT difference score with a participant-specific residual '...
+        'correlation (analysis 21) is available for one visit, two events, '...
+        'one participant-level dimension and no groups. Its method fixes the '...
+        'target acceptance, maximum tree depth and initialization radius of '...
+        'the marginal fit and runs without within-chain threading. '];
+    %These refusals are reached only with 'gammascale' 2, which stops a
+    %Gaussian run (the option block), so the Gaussian alternative resets the
+    %gamma scale as well.
+    gamma21_gaussian = ['Or use the Gaussian family with the gamma scale set '...
+        'back to Automatic ("Automatic (recommended)" in the GUI, '...
+        '''gammascale'',[] in a script).'];
+    %A group subset (the GUI's Select Groups, psyrat_run's 'whichgroups')
+    %removes rows and keeps the column, so one group is refused as well.
+    if ngroup > 0
+        error('varargin:gamma21scope',... %Error code and associated error
+            [gamma21_scope 'This request has a ''group'' column, which is '...
+            'refused even when it holds one group. How to fix: in the GUI, '...
+            'set "Group ID:" to "(none)" (choosing groups with "Select '...
+            'Groups" keeps the column); in a script, pass ''groupcol'','''' '...
+            'to psyrat_run, which also clears a column that ''config'' '...
+            'restores (choosing groups with ''whichgroups'' keeps the '...
+            'column), or remove the ''group'' column from a table passed to '...
+            'psyrat_computevarcomp. To analyze one group, use data that hold '...
+            'only its rows; the dimension is then standardized within that '...
+            'group. ' gamma21_gaussian]);
+    end
+    if ismember('dim2',datatable.Properties.VariableNames)
+        error('varargin:gamma21scope',... %Error code and associated error
+            [gamma21_scope 'This request has a second dimension column '...
+            '(''dim2''). How to fix: in the GUI, set "Dimension 2 '...
+            '(dynamic):" to "(none)"; in a script, pass ''dim2col'','''' to '...
+            'psyrat_run, which also clears a column that ''config'' '...
+            'restores, or remove the ''dim2'' column from a table passed to '...
+            'psyrat_computevarcomp. ' gamma21_gaussian]);
+    end
+    if ~isempty(adapt_delta)
+        P21 = psyrat_gamma_ssrho_policy();
+        error('varargin:gamma21scope',... %Error code and associated error
+            [gamma21_scope 'This request sets ''adapt_delta''. How to fix: '...
+            'in the GUI, open Preferences and clear "Adapt delta (blank = '...
+            'model default):"; in a script, pass ''adapt_delta'',[], which '...
+            'also clears a value that ''config'' restores. The marginal fit '...
+            'uses the target acceptance of its method (%.2f, and %.2f on its '...
+            'single retry).'],P21.sampler.adapt_delta, ...
+            P21.sampler.retry_adapt_delta);
+    end
+    if ~isempty(max_treedepth)
+        P21 = psyrat_gamma_ssrho_policy();
+        error('varargin:gamma21scope',... %Error code and associated error
+            [gamma21_scope 'This request sets ''max_treedepth''. How to '...
+            'fix: in the GUI, open Preferences and clear "Max tree depth '...
+            '(optional):"; in a script, pass ''max_treedepth'',[], which also '...
+            'clears a value that ''config'' restores. The marginal fit uses '...
+            'the maximum tree depth of its method (%d).'], ...
+            P21.sampler.max_depth);
+    end
+    if withinchain == 2
+        error('varargin:gamma21scope',... %Error code and associated error
+            [gamma21_scope 'This request turns on within-chain threading '...
+            '(''withinchain''=2). How to fix: in the GUI, open Preferences '...
+            'and set "Use within-chain parallelization" to "No"; in a script, '...
+            'pass ''withinchain'',1, which also clears a value that ''config'' '...
+            'restores.']);
+    end
 end
 
 %Parallel splits (splits==2) reuse the one-facet / test-retest analysis numbers
@@ -1839,11 +2072,15 @@ switch analysis
 
 
         %create cmdstan syntax (family selects the observation likelihood)
+        [priors,REL] = psyrat_gamma_prior_centers(priors,REL,datatable.meas);
         if strcmp(REL.family,'gamma')
             stan_in = psyrat_build_stan_single_chisq(priors,threading.enabled);
         else
             stan_in = psyrat_build_stan_single(priors,threading.enabled);
         end
+
+        %store cmdstan model syntax
+        REL.stan_in = stan_in;
 
         if threading.enabled
             grainsize = psyrat_reduce_sum_grainsize(length(datatable.id),...
@@ -1955,6 +2192,7 @@ switch analysis
 
 
         %create model syntax for cmdstan (family selects the observation likelihood)
+        [priors,REL] = psyrat_gamma_prior_centers(priors,REL,datatable.meas,datatable.group,groupnames);
         if strcmp(REL.family,'gamma')
             stan_in = psyrat_build_stan_facet_chisq(priors,ngroup,'G','g',threading.enabled);
         else
@@ -2131,6 +2369,7 @@ switch analysis
         %store the data
         REL.data = eventarray.data;
 
+        [priors,REL] = psyrat_gamma_prior_centers(priors,REL,datatable.meas,datatable.event,eventnames);
         if strcmp(REL.family,'gamma')
             stan_in = psyrat_build_stan_facet_chisq(priors,nevent,'E','E',threading.enabled);
         else
@@ -2374,6 +2613,7 @@ switch analysis
                 end
             end
 
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,eventarray.data{j}.meas,eventarray.data{j}.group,groupnames,eventnames(j));
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_facet_chisq(priors,ngroup,'G','g',threading.enabled);
             else
@@ -2573,7 +2813,7 @@ switch analysis
 
             %vectorized recoding for Stan index inputs
             warray.id2 = psyrat_seqid(warray.id);
-            warray.time2 = psyrat_map_labels(warray.time,timenames);
+            warray.time2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time);
 
             %interaction indexes used by the TRT model
@@ -2587,6 +2827,39 @@ switch analysis
         %put the compiled data into REL structure
         REL.data = datatable;
         REL.analysis = 'trt';
+
+        %G154: few-occasion notice for the test-retest occasion prior. The
+        %occasion main-effect SD (sig_occ) has as many levels as there are
+        %occasions (one degree of freedom at two occasions), so with few
+        %occasions its posterior can depend strongly on its half-Cauchy scale
+        %in priors.trt (see documentation/priors_and_sensitivity.md). The
+        %trial x occasion SD is NOT named: it has about trials x occasions
+        %levels, so the same argument does not apply to it. The same block
+        %sits in the static (case 5), subject-level (case 25) and nonparallel
+        %splits (case 24) test-retest paths. Other Gaussian designs that take
+        %an occasion-SD prior (the dynamic test-retest and the two-facet
+        %difference designs) do not print it. Printed once per call of this
+        %function, before the event/group loop, so several chunks show it
+        %once; an automatic rerun calls this function again and prints it
+        %again. It uses fprintf, not warning(), so warning-free tests are not
+        %tripped, and it prints unconditionally like the progress lines
+        %around it ('verbose' governs only the CmdStan iteration output).
+        %Gaussian family only: the gamma test-retest builders take their SD
+        %priors from priors.gamma. Skipped when the native fitlme engine is
+        %forced (engine 2), which uses no priors and issues its own
+        %few-occasion warning (PsyRAT:fitlmeTrtFewOccasions). Under the
+        %automatic engine choice the engine is not yet resolved here, so the
+        %text says that fitlme uses no prior. Message text only: no
+        %Stan model string and no numeric value is changed.
+        if ntime < 5 && ~strcmp(family,'gamma') && ~isequal(engine,2)
+            fprintf(['\nNote: this test-retest run has %d occasion level(s). ' ...
+                'The occasion SD (sig_occ) is estimated from that many ' ...
+                'levels, so with fewer than 5 its posterior can depend ' ...
+                'strongly on its prior, sig_occ ~ cauchy(0, %g) (the fitlme ' ...
+                'engine uses no prior). ' ...
+                'See documentation/priors_and_sensitivity.md.\n'], ...
+                ntime,priors.trt.sig_occ);
+        end
 
         if showgui == 2
 
@@ -2640,6 +2913,7 @@ switch analysis
             end
 
             %create cmdstan syntax (family selects the observation likelihood)
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,[],{},darray.names{i});
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_trt_chisq(priors,threading.enabled);
             else
@@ -2652,7 +2926,7 @@ switch analysis
             %blocks, which keep native_key = ''). Case 5 has BOTH native engines:
             %the auto-cascade prefers native HMC over native fitlme (see
             %psyrat_native_supported). native_extra carries priors.trt for the HMC
-            %log-posterior's half-Cauchy SD priors; the fitlme path (REML) ignores
+            %log-posterior's priors (mean and SDs); the fitlme path (REML) ignores
             %it. Inert under engine=cmdstan.
             native_key = 'trt';
             native_extra = struct('priors',struct('trt',priors.trt));
@@ -2975,6 +3249,7 @@ switch analysis
                 end
             end
 
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,[],{},darray.names{i});
             if strcmp(family,'gamma')
                 %scaled chi-square subject-level: same model as the one-facet
                 %gamma IC design (the person-varying log-nu already gives each
@@ -3224,7 +3499,7 @@ switch analysis
             %vectorized recoding for Stan index inputs (same crossed facets as
             %the static test-retest model, case 5)
             warray.id2 = psyrat_seqid(warray.id);
-            warray.time2 = psyrat_map_labels(warray.time,timenames);
+            warray.time2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time);
 
             %interaction indexes used by the TRT model
@@ -3238,6 +3513,19 @@ switch analysis
         %put the compiled data into REL structure
         REL.data = datatable;
         REL.analysis = 'trt_sserrvar';
+
+        %G154: few-occasion notice for the test-retest occasion prior. The
+        %reasoning is given once, at the first copy of this block (case 5,
+        %REL.analysis = 'trt'); this copy is identical in behavior.
+        if ntime < 5 && ~strcmp(family,'gamma') && ~isequal(engine,2)
+            fprintf(['\nNote: this test-retest run has %d occasion level(s). ' ...
+                'The occasion SD (sig_occ) is estimated from that many ' ...
+                'levels, so with fewer than 5 its posterior can depend ' ...
+                'strongly on its prior, sig_occ ~ cauchy(0, %g) (the fitlme ' ...
+                'engine uses no prior). ' ...
+                'See documentation/priors_and_sensitivity.md.\n'], ...
+                ntime,priors.trt.sig_occ);
+        end
 
         if showgui == 2
 
@@ -3290,6 +3578,7 @@ switch analysis
                 end
             end
 
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,[],{},darray.names{i});
             if strcmp(family,'gamma')
                 %scaled chi-square subject-level test-retest: same model as the
                 %crossed gamma TRT design (case 5) - the person-varying log-nu
@@ -3742,6 +4031,7 @@ switch analysis
                 end
             end
 
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
             stan_thread_args = {};
 
             if diffrescor == 2
@@ -3877,18 +4167,18 @@ switch analysis
             stan_control = struct;
             stan_control.delta = .90;
 
-            %init_r=0.5 (vs the CmdStan default 2) is needed ONLY for the concurrent
-            %copula gamma difference (diffrescor=2): per-person log-nu (Decision A)
-            %can otherwise seed nu~exp(15) at init, overflowing grad_reg_inc_gamma in
-            %the copula gamma_cdf. Every other family/concurrency path reaching this
-            %shared call (Gaussian concurrent/non-concurrent, gamma non-concurrent)
-            %OMITS 'init' so its seeded draws (and the frozen baselines) stay
-            %bit-reproducible with main.
+            %init_r=0.5 (vs the CmdStan default 2) is used ONLY for the concurrent
+            %copula gamma difference (diffrescor=2; both dispersion arms share it). With
+            %the earlier copula text, per-person log-nu (Decision A) could seed nu~exp(15)
+            %at init and overflow grad_reg_inc_gamma in its gamma_cdf. The current text
+            %has no gamma_cdf and was tested with init=0.5; the need was not rechecked.
+            %Every other family/concurrency path reaching this shared call OMITS 'init' so
+            %its seeded draws (and the frozen baselines) stay bit-reproducible with main.
             if strcmp(REL.family,'gamma') && diffrescor == 2
                 init_args = {'init', 0.5};
-                %S11 copula sampler hardening: the per-person log-nu funnel saturates
-                %the default max_treedepth (10) every iteration and does not mix at
-                %delta=.90 (observed R-hat~2.5, ESS~2). Match the owner-supplied
+                %S11 copula sampler hardening: with the earlier copula text the per-person
+                %log-nu fit reached the default max_treedepth (10) every iteration and did
+                %not mix at delta=.90 (observed R-hat~2.5, ESS~2). Match the owner-supplied
                 %reference regime (adapt_delta=0.95, max_treedepth=12). Scoped to the
                 %copula-gamma path ONLY (like init=0.5 above) so every other fit
                 %reaching this shared call keeps delta=.90 / tree depth 10 unchanged.
@@ -4195,6 +4485,7 @@ switch analysis
                 end
             end
 
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,eventnames,darray.names{i});
             stan_thread_args_local = {};
             if threading.enabled
                 grainsize = psyrat_reduce_sum_grainsize(height(darray.data{i}),...
@@ -4422,7 +4713,7 @@ switch analysis
 
             REL.out.elabels(:,end+1) = eventnames(:);
             REL.out.glabels(:,end+1) = groupnames(i);
-            REL.out.conv.data{end+1} = psyrat_storeconv(fit,4);
+            REL.out.conv.data{end+1} = psyrat_storeconv(fit,4,true);
             end
 
         end
@@ -4523,7 +4814,7 @@ switch analysis
         for da = 1:length(darray.names)
             warray = darray.data{da};
             warray.id2 = psyrat_seqid(warray.id);
-            warray.occ2 = psyrat_map_labels(warray.time,timenames);
+            warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time,warray.event);
             warray.tid2 = psyrat_stable_group_index(warray.id2,warray.trl2);
             warray.oid2 = psyrat_stable_group_index(warray.id2,warray.occ2);
@@ -4590,6 +4881,7 @@ switch analysis
                 %covariance (rescor).
                 pairdata = psyrat_build_diff_trt_pairs(darray.data{i},...
                     REL.diff_names{1},REL.diff_names{2});
+                [priors,REL] = psyrat_gamma_prior_centers(priors,REL,[pairdata.meas1;pairdata.meas2],repelem(REL.diff_names(:),numel(pairdata.meas1)),REL.diff_names,darray.names{i});
 
                 if threading.enabled
                     grainsize = psyrat_reduce_sum_grainsize(length(pairdata.meas1),...
@@ -4663,6 +4955,7 @@ switch analysis
                 end
             else
                 %non-concurrent: stack both conditions long with 0/1 indicators.
+                [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
                 meas1 = strcmp(darray.data{i}.event,REL.diff_names{1});
                 meas2 = strcmp(darray.data{i}.event,REL.diff_names{2});
 
@@ -4730,6 +5023,12 @@ switch analysis
                 end
             end
 
+            %the Gamma builders sample standardized effects next to a free intercept;
+            %this stage writes the same model in cell coordinates (see its help)
+            if strcmp(REL.family,'gamma')
+                stan_in = psyrat_gamma_trt_cellcoord(stan_in);
+            end
+
             %store the cmdstan syntax
             REL.stan_in{end+1} = stan_in;
 
@@ -4757,32 +5056,41 @@ switch analysis
             stan_control = struct;
             stan_control.delta = .90;
 
-            %init_r=0.5 (vs the CmdStan default 2) is needed ONLY for the concurrent
-            %copula gamma difference (diffrescor=2): per-person log-nu (Decision A)
-            %can otherwise seed nu~exp(15) at init, overflowing grad_reg_inc_gamma in
-            %the copula gamma_cdf. Every other family/concurrency path reaching this
-            %shared call (Gaussian concurrent/non-concurrent, gamma non-concurrent)
-            %OMITS 'init' so its seeded draws (and the frozen baselines) stay
-            %bit-reproducible with main.
+            %Gamma fits start within 0.1 of the origin of the cell coordinates, which
+            %psyrat_gamma_trt_cellcoord sets from the data. Gaussian fits OMIT 'init'
+            %(CmdStan default 2), so their seeded draws stay bit-reproducible with main.
+            init_args = {};
+            if strcmp(REL.family,'gamma')
+                init_args = {'init', 0.1};
+                %Target acceptance .99 for separate-trial events (.90 before); events from
+                %the same trials keep .95, set below. In 48 simulated data sets with two
+                %occasions (12 people x 8 trials and 24 x 12, no missing trials, one set of
+                %planted variances) at the default run length, 11 fits had a divergent
+                %transition at .90, 5 at .95 and none at .99. G and D agreed between the
+                %three within simulation error. At .99 a fit took 1.3 and 1.1 times as long
+                %as with the program before the cell coordinates (slowest chain, medians).
+                %SCIENTIFIC_FORMULA_AUDIT.md, section 29, has the later checks.
+                stan_control.delta = 0.99;
+            end
             if strcmp(REL.family,'gamma') && diffrescor == 2
-                init_args = {'init', 0.5};
-                %S11 copula sampler hardening: the per-person log-nu funnel saturates
-                %the default max_treedepth (10) every iteration and does not mix at
-                %delta=.90 (observed R-hat~2.5, ESS~2). Match the owner-supplied
-                %reference regime (adapt_delta=0.95, max_treedepth=12). Scoped to the
-                %copula-gamma path ONLY (like init=0.5 above) so every other fit
-                %reaching this shared call keeps delta=.90 / tree depth 10 unchanged.
+                %S11 copula sampler hardening. The received program needed these
+                %values: its per-person log-nu funnel saturated the default
+                %max_treedepth (10) every iteration and did not mix at delta=.90
+                %(observed R-hat~2.5, ESS~2). The cell coordinates of
+                %psyrat_gamma_trt_cellcoord remove that funnel. They were checked with
+                %the same owner-supplied values (adapt_delta=0.95, max_treedepth=12),
+                %which therefore stay. Scoped to the
+                %copula-gamma path ONLY: Gaussian fits reaching this shared call keep
+                %delta=.90 / tree depth 10, and separate-trial Gamma fits tree depth 10.
                 %PRECEDENCE: a user 'adapt_delta'/'max_treedepth' override wins over
                 %these values. psyrat_apply_sampler_overrides merges the user values
                 %into this same control struct inside psyrat_run_stan, overwriting
                 %max_treedepth and appending adapt_delta after delta (MatlabStan
                 %accepts both keys and applies them in field order). Deliberate -
                 %explicit user intent should win - but note a user who lowers
-                %adapt_delta here also relaxes the S11 hardening this design needs.
+                %adapt_delta here also leaves the settings the design was checked with.
                 stan_control.delta        = 0.95;
                 stan_control.max_treedepth = 12;
-            else
-                init_args = {};
             end
 
             fit = psyrat_run_stan(cmdstan_model_dir,...
@@ -4832,10 +5140,11 @@ switch analysis
                 %cross-cell covariances and assemble the same varcov arrays the
                 %Gaussian two-facet difference path reads, so psyrat_diffrel_trt is
                 %reused unchanged. NON-concurrent (psyrat_gamma_extract_diff_trt)
-                %uses the analytic conversion with the trial-indexed + residual
-                %cross-covs zeroed; CONCURRENT (psyrat_gamma_extract_diff_trt_copula)
-                %uses the reference full-MC projection, which recovers the now-
-                %nonzero trial-indexed AND residual cross-covariances.
+                %uses the analytic conversion with all six crossed cross-covs as
+                %estimated and the residual cross-cov 0 (owner ruling 2026-11-09,
+                %ledger S14); CONCURRENT (psyrat_gamma_extract_diff_trt_copula)
+                %uses the reference full-MC projection, which also recovers the
+                %nonzero residual cross-covariance.
                 if diffrescor == 2
                     %dispersion=2 uses the GLOBAL fixed-dispersion extractor (2-D
                     %person block, event-global nu); else the per-person log-nu
@@ -5088,6 +5397,7 @@ switch analysis
             %the log-nu dispersion (b_nu); the standata (NOBS/NSUB/NTRL/KDIM/id/
             %trl/Xdim_vec/meas) is identical to the Gaussian dynrel, so only the
             %builder and the downstream extraction differ.
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,[],{},darray.names{i});
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_dynrel_chisq(priors,...
                     threading.enabled,gammascale);
@@ -5632,6 +5942,7 @@ switch analysis
             %the standata (NOBS/meas/X/KDIM/Xdim_vec/NSUB/ID/NTRL/TRL/meas1/meas2)
             %is identical to the Gaussian dynamic difference, so only the builder
             %and the downstream extraction differ.
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_diffdynrel_chisq(priors,...
                     threading.enabled,gammascale);
@@ -5653,6 +5964,15 @@ switch analysis
             %columns are event 1 (diff_names{1}); even columns event 2.
             meas1 = strcmp(darray.data{i}.event,REL.diff_names{1});
             meas2 = strcmp(darray.data{i}.event,REL.diff_names{2});
+            %per-event median trial counts for this group (G148, G159), stored
+            %after the fit as one column of REL.out.ntrials_ev. Computed HERE,
+            %before sampling, because the helper refuses a group with no rows
+            %for an event, and that refusal should not cost a finished fit.
+            %It is given the masks that build X/Xdim rather than a second
+            %strcmp: those masks define which rows the model treats as each
+            %event (REL.diff_names is not label-normalized).
+            nev_group = psyrat_diff_event_counts(darray.data{i}.id2,...
+                {meas1, meas2},darray.names{i},REL.diff_names);
             z1 = darray.data{i}.Dim1_z;
             if ndim == 1
                 Xdim = [meas1.*z1, meas2.*z1];
@@ -5781,6 +6101,7 @@ switch analysis
                     REL.out.trl_varcov = {};
                     REL.out.dimz = {};
                     REL.out.ntrials = [];
+                    REL.out.ntrials_ev = []; %per-event counts (G148)
                     REL.out.elabels = {};
                     REL.out.glabels = {};
                     REL.out.conv.data = {};
@@ -5796,47 +6117,21 @@ switch analysis
             REL.out.ntrials(:,end+1) = round(...
                 median(accumarray(darray.data{i}.id2,1)) / nevent);
 
-            if strcmp(REL.family,'gamma')
-                %PER-EVENT median trial counts. The scalar above divides the total
-                %row count by nevent, which is the correct per-event n' only when
-                %the two events are equally replicated. Difference designs are
-                %routinely UNBALANCED (e.g. error vs correct trials), where the
-                %shared scalar reports a surface at the average of the two counts
-                %for both events. psyrat_diffrel already accepts a per-event
-                %obs = [n1 n2], so carry the exact counts for the gamma path.
-                %Stored alongside (not instead of) ntrials so the Gaussian scalar
-                %semantics are untouched.
-                %reuse the event masks already built for X/Xdim above rather than
-                %re-running strcmp: those masks define which rows the model treats
-                %as each event, so deriving n' from anything else could silently
-                %disagree with the fit (REL.diff_names is not label-normalized).
-                evmask = {meas1, meas2};
-                nev = zeros(nevent,1);
-                for ev = 1:nevent
-                    %count rows per subject WITHIN this event, over subjects who
-                    %actually contribute the event (accumarray zero-fills absent
-                    %ids, which would drag the median toward 0).
-                    cnt = accumarray(darray.data{i}.id2(evmask{ev}),1);
-                    cnt = cnt(cnt > 0);
-                    %an event with no rows in this group makes median([]) = NaN,
-                    %and the consumer's max(1,NaN) silently returns 1 (two-input
-                    %max omits NaN), so the surface would be reported at n' = 1
-                    %for that event with no warning. Fail loudly instead: the fit
-                    %itself is degenerate (a zero column in X leaves that event's
-                    %intercept unidentified).
-                    if isempty(cnt)
-                        error('varargin:diffeventrows',...
-                            ['WARNING: group ''%s'' has no rows for event ''%s'', so '...
-                            'its per-event trial count is undefined.\nHow to fix: '...
-                            'ensure every group contributes both difference-score '...
-                            'events, or drop the group before estimation.\n'],...
-                            char(string(darray.names{i})),...
-                            char(string(REL.diff_names{ev})));
-                    end
-                    nev(ev) = round(median(cnt));
-                end
-                REL.out.ntrials_ev(:,end+1) = nev;
-            end
+            %PER-EVENT median trial counts, for BOTH families (G148; before it,
+            %only the gamma arm stored them and the Gaussian surface used the
+            %scalar above for both events). The scalar divides the total row
+            %count by nevent, which is the correct per-event n' only when the
+            %two events are equally replicated. Difference designs are
+            %routinely UNBALANCED (e.g. error vs correct trials), where the
+            %shared scalar (half the median total row count) is the count of
+            %neither event and the surface was evaluated at it for both.
+            %psyrat_diffrel already accepts a per-event
+            %obs = [n1 n2], so carry the exact counts. Stored alongside (not
+            %instead of) ntrials, which keeps its meaning as the scalar
+            %reference count.
+            %nev_group was computed before the fit, from the event masks that
+            %built X/Xdim (see the note where it is assigned).
+            REL.out.ntrials_ev(:,end+1) = nev_group;
 
             measname = 'b'; %population cell means (per event)
             measvalue = fit.extract('pars',measname).(measname);
@@ -6064,6 +6359,7 @@ switch analysis
             %is 2-wide and psyrat_build_stan_diffdynrel_sserr widens it to 4 - which
             %is why the two families need different builders here. See
             %the scale-submodel decision record, section J.1.
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_diffdynrel_sserr_chisq(priors,...
                     threading.enabled,gammascale);
@@ -6088,6 +6384,15 @@ switch analysis
             %columns are event 1 (diff_names{1}); even columns event 2.
             meas1 = strcmp(darray.data{i}.event,REL.diff_names{1});
             meas2 = strcmp(darray.data{i}.event,REL.diff_names{2});
+            %per-event median trial counts for this group (G148, G159), stored
+            %after the fit as one column of REL.out.ntrials_ev. Computed HERE,
+            %before sampling, because the helper refuses a group with no rows
+            %for an event, and that refusal should not cost a finished fit.
+            %It is given the masks that build X/Xdim rather than a second
+            %strcmp: those masks define which rows the model treats as each
+            %event (REL.diff_names is not label-normalized).
+            nev_group = psyrat_diff_event_counts(darray.data{i}.id2,...
+                {meas1, meas2},darray.names{i},REL.diff_names);
             z1 = darray.data{i}.Dim1_z;
             if ndim == 1
                 Xdim = [meas1.*z1, meas2.*z1];
@@ -6175,6 +6480,7 @@ switch analysis
                     REL.out.ssinfo = {};
                     REL.out.dimz = {};
                     REL.out.ntrials = [];
+                    REL.out.ntrials_ev = []; %per-event counts (G159)
                     REL.out.elabels = {};
                     REL.out.glabels = {};
                     REL.out.conv.data = {};
@@ -6193,6 +6499,7 @@ switch analysis
                     REL.out.ssinfo = {};
                     REL.out.dimz = {};
                     REL.out.ntrials = [];
+                    REL.out.ntrials_ev = []; %per-event counts (G148)
                     REL.out.elabels = {};
                     REL.out.glabels = {};
                     REL.out.conv.data = {};
@@ -6207,6 +6514,15 @@ switch analysis
             %the same per-event divisor, so both difference cases agree.
             REL.out.ntrials(:,end+1) = round(...
                 median(accumarray(darray.data{i}.id2,1)) / nevent);
+
+            %PER-EVENT median trial counts for the typical-person reference
+            %surface, in both families (G148 Gaussian, G159 gamma), exactly as
+            %case 12 stores them: the scalar above is the per-event n' only
+            %under balanced replication. Same helper and same event masks as
+            %case 12; see the note there. The per-participant read-out is
+            %unaffected, because it uses each participant's own counts
+            %(ssinfo.trls1 / trls2). nev_group was computed before the fit.
+            REL.out.ntrials_ev(:,end+1) = nev_group;
 
             measname = 'b'; %population cell means (per event)
             measvalue = fit.extract('pars',measname).(measname);
@@ -6473,7 +6789,7 @@ switch analysis
             warray = darray.data{da};
             warray = sortrows(warray,{'id','time'});
             warray.id2 = psyrat_seqid(warray.id);
-            warray.time2 = psyrat_map_labels(warray.time,timenames);
+            warray.time2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time);
             warray.idxtrl = psyrat_stable_group_index(warray.id2,warray.trl2);
             warray.idxtim = psyrat_stable_group_index(warray.id2,warray.time2);
@@ -6525,6 +6841,7 @@ switch analysis
             %mean (b) and the log-nu dispersion (b_nu) - or, under gammascale = 2,
             %on the log residual SD (b_sigma); the standata (crossed facet indices
             %+ KDIM/Xdim_vec) is identical to the Gaussian dynrel_trt either way.
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,[],{},darray.names{i});
             if strcmp(REL.family,'gamma')
                 stan_in = psyrat_build_stan_dynrel_trt_chisq(priors,...
                     threading.enabled,gammascale);
@@ -7058,6 +7375,8 @@ switch analysis
         end
 
     case 15 %dynamic/conditional reliability of a trial + occasion two-facet
+        %Gamma15/16 use the SAME joint person location/log-SD likelihood;
+        %their difference is the population versus participant output target.
         %difference score, group-level (fixed-per-event residual), non-concurrent.
         %Mirrors case 12 (one-facet dynamic difference) for the dimension handling
         %and extraction, but uses the two-facet crossed structure (case 10): the
@@ -7146,12 +7465,33 @@ switch analysis
             warray = darray.data{da};
             warray = sortrows(warray,{'id','time','event'});
             warray.id2 = psyrat_seqid(warray.id);
-            warray.occ2 = psyrat_map_labels(warray.time,timenames);
+            if strcmp(REL.family,'gamma')
+                %Each independently fitted group may observe a subset of the
+                %global occasion labels. Stan indexes must be dense locally.
+                warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time,'stable'));
+            else
+                warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
+            end
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time,warray.event);
             warray.tid2 = psyrat_stable_group_index(warray.id2,warray.trl2);
             warray.oid2 = psyrat_stable_group_index(warray.id2,warray.occ2);
             warray.to2  = psyrat_stable_group_index(warray.trl2,warray.occ2);
+            if strcmp(REL.family,'gamma')
+                local_gamma_difftrt_shared_occasions(warray, REL.diff_names);
+                psyrat_gamma_difftrt_design_check(warray,ndim,REL.diff_names);
+            end
             darray.data{da} = warray;
+        end
+        %Gamma 15/16 only: the fit-time few-occasion note. It is printed from the
+        %fitted occasion counts of the strata (the numbers stored later in
+        %REL.out.nocc), with fprintf and not warning(), once per call of this
+        %function, so an automatic refit prints it again, as the Gaussian note
+        %above does. The function prints nothing when every stratum has five or
+        %more occasion levels, and it never raises. Written as a block, not on
+        %one line (see the note at the bounded wait below).
+        if strcmp(REL.family,'gamma')
+            psyrat_gamma_difftrt_fewocc_console( ...
+                cellfun(@(w) numel(unique(w.occ2)),darray.data),darray.names);
         end
 
         if showgui == 2
@@ -7184,7 +7524,11 @@ switch analysis
                 end
             end
 
+            if strcmp(REL.family,'gamma')
+                stan_in = psyrat_build_stan_diffdynrel_trt_chisq(priors,threading.enabled);
+            else
             stan_in = psyrat_build_stan_diffdynrel_trt(priors,threading.enabled);
+            end
             REL.stan_in{end+1} = stan_in;
 
             %opt the group-level two-facet dynamic difference design into native
@@ -7196,6 +7540,17 @@ switch analysis
             native_key = 'diff_dynrel_trt';
             native_extra = struct('priors', ...
                 struct('diff_trt',priors.diff_trt,'dynrel',priors.dynrel));
+
+            gamma_init_args = {};
+            if strcmp(REL.family,'gamma')
+                native_key = ''; %no Gaussian fallback for a Gamma fit
+                %Default radius 2 produces exp(U[-2,2]) SDs and extreme
+                %Gamma shapes in this crossed log model. A small randomized
+                %unconstrained radius starts chains near nonsingular blocks.
+                %This is initialization, not a prior or posterior constraint.
+                gamma_init_args = {'init',0.1};
+                REL.sampling_init_radius = 0.1;
+            end
 
             %event indicators and the event-by-dimension design (as case 12). Odd
             %Xdim columns are event 1 (diff_names{1}); even columns event 2.
@@ -7231,6 +7586,20 @@ switch analysis
                 'meas1', double(meas1),...
                 'meas2', double(meas2));
 
+            if strcmp(REL.family,'gamma')
+                %Ruling R2: data-derived intercept prior centers, appended
+                %after the shared literal so the Gaussian data are unchanged.
+                gamma_centers = psyrat_gamma_difftrt_centers( ...
+                    darray.data{i}.meas,meas1,meas2,priors.gamma);
+                data.mu_prior_center = gamma_centers.mu;
+                data.log_sigma_prior_center = gamma_centers.log_sigma;
+            else
+                %Median trials per participant and occasion, for each event
+                %(G214). Counted before the fit, as in analysis 12.
+                nev_group = psyrat_diff_event_counts(darray.data{i}.oid2,...
+                    {meas1, meas2},darray.names{i},REL.diff_names);
+            end
+
             if threading.enabled
                 nobs = height(darray.data{i});
                 data.grainsize = psyrat_reduce_sum_grainsize(nobs,...
@@ -7241,6 +7610,12 @@ switch analysis
             modelname = psyrat_modelname('cmdstan');
 
             stan_control = struct; stan_control.delta = .90;
+            if strcmp(REL.family,'gamma')
+                %Model-specific defaults; supported explicit user controls
+                %are merged later by psyrat_apply_sampler_overrides.
+                stan_control.delta = .95;
+                stan_control.max_treedepth = 12;
+            end
             fit = psyrat_run_stan(cmdstan_model_dir,...
                 'model_code', stan_in,...
                 'model_name', modelname,...
@@ -7255,7 +7630,18 @@ switch analysis
                 'control', stan_control,...
                 'seed', seed,...
                 'native', psyrat_nativespec(engine,native_key,bootstrap_reps,hmc_gradient,native_extra),...
-                stan_thread_args{:}, stan_user_ctrl_args{:});
+                gamma_init_args{:}, stan_thread_args{:}, stan_user_ctrl_args{:});
+            %Gamma 15/16 only. This wait returns as soon as every chain is loaded
+            %(fit.block() below then only checks the exit codes) and raises an error
+            %of its own on a failed chain or on the development-only wall-clock cap
+            %(without that cap, a chain that is alive but stalled still waits), so
+            %nothing is saved after a dead chain. The Gaussian arm does not call it.
+            %Written as a block, not on one line: TestRelOutFieldInit reads the
+            %if blocks of this file line by line to match each REL.out append with
+            %its initialization, and a one-line if misleads it.
+            if strcmp(REL.family,'gamma')
+                psyrat_gamma_difftrt_wait(fit);
+            end
             fit.block();
 
             if i == 1
@@ -7277,6 +7663,20 @@ switch analysis
                 REL.out.glabels = {};
                 REL.out.labels = {};
                 REL.out.conv.data = {};
+                if strcmp(REL.family,'gamma')
+                    gamma_fields = {'sd_id','L_id','cor_id','sd_trl','sd_occ', ...
+                        'sd_tid','sd_oid','sd_to','cor_t','cor_o','cor_pt', ...
+                        'cor_po','cor_ot','r_id'};
+                    for gf = gamma_fields
+                        REL.out.(gf{1}) = {};
+                    end
+                    REL.out.ntrials_ev = [];
+                    REL.out.mu_prior_center = [];
+                    REL.out.log_sigma_prior_center = [];
+                    [~, REL.out.gamma_difftrt_target] = psyrat_gamma_difftrt_target(REL);
+                else
+                    REL.out.ntrials_ev = []; %per-event counts (G214)
+                end
             end
 
             %per-event, per-facet trial n' for the default reference surface
@@ -7291,6 +7691,21 @@ switch analysis
             cellidx = psyrat_stable_group_index(darray.data{i}.oid2,eventnum);
             REL.out.ntrials(:,end+1) = median(accumarray(cellidx,1));
             REL.out.nocc(:,end+1) = length(unique(darray.data{i}.occ2));
+            if strcmp(REL.family,'gamma')
+                %Per-event trials per person/occasion, not pooled event rows.
+                ne = zeros(2,1);
+                for ev = 1:2
+                    rows = eventnum == ev;
+                    [~,~,cells] = unique(darray.data{i}.oid2(rows));
+                    ne(ev) = median(accumarray(cells,1));
+                end
+                REL.out.ntrials_ev(:,end+1) = ne;
+                REL.out.mu_prior_center(:,end+1) = gamma_centers.mu;
+                REL.out.log_sigma_prior_center(:,end+1) = gamma_centers.log_sigma;
+            else
+                REL.out.ntrials_ev(:,end+1) = nev_group;
+            end
+
 
             measname = 'b'; %population cell means (per event)
             measvalue = fit.extract('pars',measname).(measname);
@@ -7308,6 +7723,16 @@ switch analysis
             measvalue = fit.extract('pars',measname).(measname);
             REL.out.b_sigma_dim(:,end+1) = {num2cell(measvalue)};
 
+            if strcmp(REL.family,'gamma')
+                %Store raw log-scale draws. Observed components depend on z
+                %and are rebuilt by the new nonconcurrent calculators.
+                for gf = {'sd_id','L_id','cor_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to', ...
+                    'cor_t','cor_o','cor_pt','cor_po','cor_ot','r_id'}
+                    measname = gf{1};
+                    measvalue = fit.extract('pars',measname).(measname);
+                    REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
+                end
+            else
             %six crossed cross-condition variance-covariance matrices (map to the
             %psyrat_diffrel_trt inputs: id->bp, tid->bpi, oid->bpo, trl->bt,
             %occ->bo, to->boi).
@@ -7316,6 +7741,8 @@ switch analysis
                 measname = vc{1};
                 measvalue = fit.extract('pars',measname).(measname);
                 REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
+            end
+
             end
 
             %subject-level standardized design for the grid range (per group)
@@ -7331,7 +7758,19 @@ switch analysis
 
             REL.out.elabels(:,end+1) = REL.diff_names;
             REL.out.glabels(:,end+1) = groupnames(i);
+            if strcmp(REL.family,'gamma')
+                %Record, for this stratum, what the precision gate of analyses 15/16
+                %needs and what the permuted extracts above discard: the order of
+                %the draws by chain, the sampler diagnostics, the occasion effects
+                %and the design counts. The call only adds fields to REL.out and
+                %never throws (a failure becomes an explicit unavailable record).
+                %It must run inside the stratum loop, because the next stratum's
+                %fit overwrites the chain files in the CmdStan working folder.
+                REL.out = psyrat_gamma_difftrt_capture(REL.out,fit,i);
+                REL.out.conv.data{end+1} = psyrat_storeconv(fit,63);
+            else
             REL.out.conv.data{end+1} = psyrat_storeconv(fit,8);
+            end
         end
 
         REL.out.labels = darray.names;
@@ -7423,12 +7862,33 @@ switch analysis
             warray = darray.data{da};
             warray = sortrows(warray,{'id','time','event'});
             warray.id2 = psyrat_seqid(warray.id);
-            warray.occ2 = psyrat_map_labels(warray.time,timenames);
+            if strcmp(REL.family,'gamma')
+                %Each independently fitted group may observe a subset of the
+                %global occasion labels. Stan indexes must be dense locally.
+                warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time,'stable'));
+            else
+                warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
+            end
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time,warray.event);
             warray.tid2 = psyrat_stable_group_index(warray.id2,warray.trl2);
             warray.oid2 = psyrat_stable_group_index(warray.id2,warray.occ2);
             warray.to2  = psyrat_stable_group_index(warray.trl2,warray.occ2);
+            if strcmp(REL.family,'gamma')
+                local_gamma_difftrt_shared_occasions(warray, REL.diff_names);
+                psyrat_gamma_difftrt_design_check(warray,ndim,REL.diff_names);
+            end
             darray.data{da} = warray;
+        end
+        %Gamma 15/16 only: the fit-time few-occasion note. It is printed from the
+        %fitted occasion counts of the strata (the numbers stored later in
+        %REL.out.nocc), with fprintf and not warning(), once per call of this
+        %function, so an automatic refit prints it again, as the Gaussian note
+        %above does. The function prints nothing when every stratum has five or
+        %more occasion levels, and it never raises. Written as a block, not on
+        %one line (see the note at the bounded wait below).
+        if strcmp(REL.family,'gamma')
+            psyrat_gamma_difftrt_fewocc_console( ...
+                cellfun(@(w) numel(unique(w.occ2)),darray.data),darray.names);
         end
 
         if showgui == 2
@@ -7461,7 +7921,11 @@ switch analysis
                 end
             end
 
+            if strcmp(REL.family,'gamma')
+                stan_in = psyrat_build_stan_diffdynrel_trt_chisq(priors,threading.enabled);
+            else
             stan_in = psyrat_build_stan_diffdynrel_sserr_trt(priors,threading.enabled);
+            end
             REL.stan_in{end+1} = stan_in;
 
             %opt the subject-level two-facet dynamic difference design into native
@@ -7474,6 +7938,17 @@ switch analysis
             native_key = 'diff_dynrel_sserr_trt';
             native_extra = struct('priors', struct('diff',priors.diff, ...
                 'diff_trt',priors.diff_trt,'dynrel',priors.dynrel));
+
+            gamma_init_args = {};
+            if strcmp(REL.family,'gamma')
+                native_key = ''; %no Gaussian fallback for a Gamma fit
+                %Default radius 2 produces exp(U[-2,2]) SDs and extreme
+                %Gamma shapes in this crossed log model. A small randomized
+                %unconstrained radius starts chains near nonsingular blocks.
+                %This is initialization, not a prior or posterior constraint.
+                gamma_init_args = {'init',0.1};
+                REL.sampling_init_radius = 0.1;
+            end
 
             %event indicators and the event-by-dimension design (as case 15). Odd
             %Xdim columns are event 1 (diff_names{1}); even columns event 2.
@@ -7509,6 +7984,20 @@ switch analysis
                 'meas1', double(meas1),...
                 'meas2', double(meas2));
 
+            if strcmp(REL.family,'gamma')
+                %Ruling R2: data-derived intercept prior centers, appended
+                %after the shared literal so the Gaussian data are unchanged.
+                gamma_centers = psyrat_gamma_difftrt_centers( ...
+                    darray.data{i}.meas,meas1,meas2,priors.gamma);
+                data.mu_prior_center = gamma_centers.mu;
+                data.log_sigma_prior_center = gamma_centers.log_sigma;
+            else
+                %Median trials per participant and occasion, for each event
+                %(G214). Counted before the fit, as in analysis 12.
+                nev_group = psyrat_diff_event_counts(darray.data{i}.oid2,...
+                    {meas1, meas2},darray.names{i},REL.diff_names);
+            end
+
             if threading.enabled
                 nobs = height(darray.data{i});
                 data.grainsize = psyrat_reduce_sum_grainsize(nobs,...
@@ -7519,6 +8008,12 @@ switch analysis
             modelname = psyrat_modelname('cmdstan');
 
             stan_control = struct; stan_control.delta = .90;
+            if strcmp(REL.family,'gamma')
+                %Model-specific defaults; supported explicit user controls
+                %are merged later by psyrat_apply_sampler_overrides.
+                stan_control.delta = .95;
+                stan_control.max_treedepth = 12;
+            end
             fit = psyrat_run_stan(cmdstan_model_dir,...
                 'model_code', stan_in,...
                 'model_name', modelname,...
@@ -7533,7 +8028,18 @@ switch analysis
                 'control', stan_control,...
                 'seed', seed,...
                 'native', psyrat_nativespec(engine,native_key,bootstrap_reps,hmc_gradient,native_extra),...
-                stan_thread_args{:}, stan_user_ctrl_args{:});
+                gamma_init_args{:}, stan_thread_args{:}, stan_user_ctrl_args{:});
+            %Gamma 15/16 only. This wait returns as soon as every chain is loaded
+            %(fit.block() below then only checks the exit codes) and raises an error
+            %of its own on a failed chain or on the development-only wall-clock cap
+            %(without that cap, a chain that is alive but stalled still waits), so
+            %nothing is saved after a dead chain. The Gaussian arm does not call it.
+            %Written as a block, not on one line: TestRelOutFieldInit reads the
+            %if blocks of this file line by line to match each REL.out append with
+            %its initialization, and a one-line if misleads it.
+            if strcmp(REL.family,'gamma')
+                psyrat_gamma_difftrt_wait(fit);
+            end
             fit.block();
 
             if i == 1
@@ -7560,6 +8066,20 @@ switch analysis
                 REL.out.glabels = {};
                 REL.out.labels = {};
                 REL.out.conv.data = {};
+                if strcmp(REL.family,'gamma')
+                    gamma_fields = {'sd_id','L_id','cor_id','sd_trl','sd_occ', ...
+                        'sd_tid','sd_oid','sd_to','cor_t','cor_o','cor_pt', ...
+                        'cor_po','cor_ot','r_id'};
+                    for gf = gamma_fields
+                        REL.out.(gf{1}) = {};
+                    end
+                    REL.out.ntrials_ev = [];
+                    REL.out.mu_prior_center = [];
+                    REL.out.log_sigma_prior_center = [];
+                    [~, REL.out.gamma_difftrt_target] = psyrat_gamma_difftrt_target(REL);
+                else
+                    REL.out.ntrials_ev = []; %per-event counts (G214)
+                end
             end
 
             %per-event, per-facet trial n' for the default reference surface (the
@@ -7568,6 +8088,21 @@ switch analysis
             cellidx = psyrat_stable_group_index(darray.data{i}.oid2,eventnum);
             REL.out.ntrials(:,end+1) = median(accumarray(cellidx,1));
             REL.out.nocc(:,end+1) = length(unique(darray.data{i}.occ2));
+            if strcmp(REL.family,'gamma')
+                %Per-event trials per person/occasion, not pooled event rows.
+                ne = zeros(2,1);
+                for ev = 1:2
+                    rows = eventnum == ev;
+                    [~,~,cells] = unique(darray.data{i}.oid2(rows));
+                    ne(ev) = median(accumarray(cells,1));
+                end
+                REL.out.ntrials_ev(:,end+1) = ne;
+                REL.out.mu_prior_center(:,end+1) = gamma_centers.mu;
+                REL.out.log_sigma_prior_center(:,end+1) = gamma_centers.log_sigma;
+            else
+                REL.out.ntrials_ev(:,end+1) = nev_group;
+            end
+
 
             measname = 'b'; %population cell means (per event)
             measvalue = fit.extract('pars',measname).(measname);
@@ -7593,6 +8128,16 @@ switch analysis
             measvalue = fit.extract('pars',measname).(measname);
             REL.out.L_id(:,end+1) = {num2cell(measvalue)};
 
+            if strcmp(REL.family,'gamma')
+                %Store raw log-scale draws. Observed components depend on z
+                %and are rebuilt by the new nonconcurrent calculators.
+                for gf = {'cor_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to', ...
+                    'cor_t','cor_o','cor_pt','cor_po','cor_ot','r_id'}
+                    measname = gf{1};
+                    measvalue = fit.extract('pars',measname).(measname);
+                    REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
+                end
+            else
             %six crossed cross-condition variance-covariance matrices (map to the
             %psyrat_diffrel_trt inputs: id->bp, tid->bpi, oid->bpo, trl->bt,
             %occ->bo, to->boi).
@@ -7603,12 +8148,21 @@ switch analysis
                 REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
             end
 
+            end
+
             %per-subject z=0 log-residual draws (draws x NSUB x 2), split per event
             %and indexed by id2 (matches the ssinfo lookup below).
+            if strcmp(REL.family,'gamma')
+                scale_intercept = fit.extract('pars','b_sigma').b_sigma;
+                person_effect = fit.extract('pars','r_id').r_id;
+                REL.out.er_var_ss1(:,end+1) = {num2cell(scale_intercept(:,1) + person_effect(:,:,3))};
+                REL.out.er_var_ss2(:,end+1) = {num2cell(scale_intercept(:,2) + person_effect(:,:,4))};
+            else
             measname = 'er_var_ss';
             measvalue = fit.extract('pars',measname).(measname);
             REL.out.er_var_ss1(:,end+1) = {num2cell(measvalue(:,:,1))};
             REL.out.er_var_ss2(:,end+1) = {num2cell(measvalue(:,:,2))};
+            end
 
             %subject-level standardized design for the grid range (per group)
             if ndim == 1
@@ -7629,7 +8183,19 @@ switch analysis
 
             REL.out.elabels(:,end+1) = REL.diff_names;
             REL.out.glabels(:,end+1) = groupnames(i);
+            if strcmp(REL.family,'gamma')
+                %Record, for this stratum, what the precision gate of analyses 15/16
+                %needs and what the permuted extracts above discard: the order of
+                %the draws by chain, the sampler diagnostics, the occasion effects
+                %and the design counts. The call only adds fields to REL.out and
+                %never throws (a failure becomes an explicit unavailable record).
+                %It must run inside the stratum loop, because the next stratum's
+                %fit overwrites the chain files in the CmdStan working folder.
+                REL.out = psyrat_gamma_difftrt_capture(REL.out,fit,i);
+                REL.out.conv.data{end+1} = psyrat_storeconv(fit,64);
+            else
             REL.out.conv.data{end+1} = psyrat_storeconv(fit,9);
+            end
         end
 
         REL.out.labels = darray.names;
@@ -7643,6 +8209,10 @@ switch analysis
 
         fprintf('\nPreparing data for analysis...\n');
 
+        gamma17 = strcmp(family,'gamma');
+        if gamma17 && dispersion ~= 2
+            error('varargin:dispersion','Gamma design 17 requires shared event-specific shape (dispersion=2).');
+        end
         if nevent ~= 2
             dlg = {'Dynamic difference-score reliability requires exactly two event types.';...
                 'How to fix: choose exactly two events.'};
@@ -7739,7 +8309,14 @@ switch analysis
             str = ['Working on group ' num2str(i) ' of ' num2str(ndchunks)];
             fprintf(strcat('\n\n',str,'\n\n'));
 
-            stan_in = psyrat_build_stan_diffdynrel_rescor(priors,threading.enabled);
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
+            if gamma17
+                diagCode = 117;
+                stan_in = psyrat_build_stan_diff_copula_fixnu_chisq(priors,threading.enabled,true);
+            else
+                diagCode = 10;
+                stan_in = psyrat_build_stan_diffdynrel_rescor(priors,threading.enabled);
+            end
             REL.stan_in{end+1} = stan_in;
 
             %opt the concurrent one-facet group-level dynamic difference design
@@ -7776,14 +8353,19 @@ switch analysis
                 'NTRL', length(unique(pairdata.TRL)),...
                 'TRL', pairdata.TRL);
 
+            modelname = psyrat_modelname('cmdstan');
+            initArgs = {};
+            if gamma17
+                initArgs = {'init',psyrat_gamma_shared_init(data,priors, ...
+                    fullfile(cmdstan_model_dir,[modelname '-init.json']))};
+            end
+
             if threading.enabled
                 nobs = length(pairdata.meas1);
                 data.grainsize = psyrat_reduce_sum_grainsize(nobs,...
                     nchains,threading.threads_per_chain);
                 data.seq = (1:nobs)';
             end
-
-            modelname = psyrat_modelname('cmdstan');
 
             stan_control = struct; stan_control.delta = .90;
             fit = psyrat_run_stan(cmdstan_model_dir,...
@@ -7800,19 +8382,21 @@ switch analysis
                 'control', stan_control,...
                 'seed', seed,...
                 'native', psyrat_nativespec(engine,native_key,bootstrap_reps,hmc_gradient,native_extra),...
-                stan_thread_args{:}, stan_user_ctrl_args{:});
+                initArgs{:}, stan_thread_args{:}, stan_user_ctrl_args{:});
             fit.block();
 
             if i == 1
-                REL.out = [];
-                REL.out.b = {};
-                REL.out.b_sigma = {};
-                REL.out.b_dim = {};
-                REL.out.b_sigma_dim = {};
-                REL.out.id_varcov = {};
-                REL.out.trl_varcov = {};
-                REL.out.rescor = {};
-                REL.out.err_varcov = {};
+                REL.out = struct();
+                if ~gamma17
+                    REL.out.b = {};
+                    REL.out.b_sigma = {};
+                    REL.out.b_dim = {};
+                    REL.out.b_sigma_dim = {};
+                    REL.out.id_varcov = {};
+                    REL.out.trl_varcov = {};
+                    REL.out.rescor = {};
+                    REL.out.err_varcov = {};
+                end
                 REL.out.dimz = {};
                 REL.out.ntrials = [];
                 REL.out.elabels = {};
@@ -7823,43 +8407,49 @@ switch analysis
             %n' = median concurrent pairs per subject (trial count)
             REL.out.ntrials(:,end+1) = median(accumarray(pairdata.ID,1));
 
-            measname = 'b';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.b(:,end+1) = {num2cell(measvalue)};
+            if gamma17
+                REL.out = psyrat_extract_shared_gamma(fit,REL.out,i, ...
+                    {'b','b_nu','sd_id','sd_trl','cor_id','cor_i','rho_e'});
+            else
+                measname = 'b';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.b(:,end+1) = {num2cell(measvalue)};
 
-            measname = 'b_sigma';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.b_sigma(:,end+1) = {num2cell(measvalue)};
+                measname = 'b_sigma';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.b_sigma(:,end+1) = {num2cell(measvalue)};
 
-            %interleave the per-event dimension slopes into the KDIM odd=event1 /
-            %even=event2 layout the surface calc (psyrat_rel_diffdynrel) expects.
-            bd1 = fit.extract('pars','b_dim1').b_dim1;
-            bd2 = fit.extract('pars','b_dim2').b_dim2;
-            bdim = zeros(size(bd1,1),2*size(bd1,2));
-            bdim(:,1:2:end) = bd1; bdim(:,2:2:end) = bd2;
-            REL.out.b_dim(:,end+1) = {num2cell(bdim)};
+                %interleave the per-event dimension slopes into the KDIM odd=event1 /
+                %even=event2 layout the surface calc (psyrat_rel_diffdynrel) expects.
+                bd1 = fit.extract('pars','b_dim1').b_dim1;
+                bd2 = fit.extract('pars','b_dim2').b_dim2;
+                bdim = zeros(size(bd1,1),2*size(bd1,2));
+                bdim(:,1:2:end) = bd1; bdim(:,2:2:end) = bd2;
+                REL.out.b_dim(:,end+1) = {num2cell(bdim)};
 
-            bsd1 = fit.extract('pars','b_sigma_dim1').b_sigma_dim1;
-            bsd2 = fit.extract('pars','b_sigma_dim2').b_sigma_dim2;
-            bsdim = zeros(size(bsd1,1),2*size(bsd1,2));
-            bsdim(:,1:2:end) = bsd1; bsdim(:,2:2:end) = bsd2;
-            REL.out.b_sigma_dim(:,end+1) = {num2cell(bsdim)};
+                bsd1 = fit.extract('pars','b_sigma_dim1').b_sigma_dim1;
+                bsd2 = fit.extract('pars','b_sigma_dim2').b_sigma_dim2;
+                bsdim = zeros(size(bsd1,1),2*size(bsd1,2));
+                bsdim(:,1:2:end) = bsd1; bsdim(:,2:2:end) = bsd2;
+                REL.out.b_sigma_dim(:,end+1) = {num2cell(bsdim)};
 
-            measname = 'id_varcov';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.id_varcov(:,end+1) = {num2cell(measvalue)};
+                measname = 'id_varcov';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.id_varcov(:,end+1) = {num2cell(measvalue)};
 
-            measname = 'trl_varcov';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.trl_varcov(:,end+1) = {num2cell(measvalue)};
+                measname = 'trl_varcov';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.trl_varcov(:,end+1) = {num2cell(measvalue)};
 
-            measname = 'rescor'; %estimated residual correlation (event 1, event 2)
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.rescor(:,end+1) = {num2cell(measvalue)};
+                measname = 'rescor'; %estimated residual correlation (event 1, event 2)
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.rescor(:,end+1) = {num2cell(measvalue)};
 
-            measname = 'err_varcov'; %residual covariance at z = 0
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.err_varcov(:,end+1) = {num2cell(measvalue)};
+                measname = 'err_varcov'; %residual covariance at z = 0
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.err_varcov(:,end+1) = {num2cell(measvalue)};
+
+            end
 
             if ndim == 1
                 just_t = unique(table(darray.data{i}.id, darray.data{i}.Dim1_z),...
@@ -7873,7 +8463,7 @@ switch analysis
 
             REL.out.elabels(:,end+1) = REL.diff_names;
             REL.out.glabels(:,end+1) = groupnames(i);
-            REL.out.conv.data{end+1} = psyrat_storeconv(fit,10);
+            REL.out.conv.data{end+1} = psyrat_storeconv(fit,diagCode);
         end
 
         REL.out.labels = darray.names;
@@ -7887,6 +8477,10 @@ switch analysis
 
         fprintf('\nPreparing data for analysis...\n');
 
+        gamma18 = strcmp(family,'gamma');
+        if gamma18 && dispersion~=2
+            error('varargin:dispersion','Gamma design 18 requires shared event-specific shape (dispersion=2).');
+        end
         if nevent ~= 2
             dlg = {'Dynamic difference-score reliability requires exactly two event types.';...
                 'How to fix: choose exactly two events.'};
@@ -7961,6 +8555,21 @@ switch analysis
             warray.id2 = psyrat_seqid(warray.id);
             warray.occ2 = psyrat_map_labels(warray.time,timenames);
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time,warray.event);
+            if gamma18
+                %Every trial needs both scores. Checked for all groups before
+                %the first one is sampled.
+                [cellno,cellid,cellvisit] = findgroups(warray.id,warray.time);
+                isfirst = strcmp(warray.event,REL.diff_names{1});
+                nfirst = accumarray(cellno,isfirst); nsecond = accumarray(cellno,~isfirst);
+                bad = find(nfirst~=nsecond,1);
+                if ~isempty(bad)
+                    error('psyrat:gamma18Pairs',...
+                        ['Gamma 18 requires complete event pairs within each person and visit. ',...
+                        'Participant %s has %d scores of %s and %d of %s at visit %s.'],...
+                        char(string(cellid(bad))),nfirst(bad),char(REL.diff_names{1}),...
+                        nsecond(bad),char(REL.diff_names{2}),char(string(cellvisit(bad))));
+                end
+            end
             darray.data{da} = warray;
         end
 
@@ -7983,7 +8592,15 @@ switch analysis
             str = ['Working on group ' num2str(i) ' of ' num2str(ndchunks)];
             fprintf(strcat('\n\n',str,'\n\n'));
 
-            stan_in = psyrat_build_stan_diffdynrel_trt_rescor(priors,threading.enabled);
+            [priors,REL] = psyrat_gamma_prior_centers(priors,REL,darray.data{i}.meas,darray.data{i}.event,REL.diff_names,darray.names{i});
+            if gamma18
+                diagCode = 118;
+                stan_in = psyrat_build_stan_diff_trt_copula_fixnu_chisq(priors,threading.enabled,true);
+                stan_in = psyrat_gamma_trt_cellcoord(stan_in); %same model, cell coordinates
+            else
+                diagCode = 11;
+                stan_in = psyrat_build_stan_diffdynrel_trt_rescor(priors,threading.enabled);
+            end
             REL.stan_in{end+1} = stan_in;
 
             %opt the concurrent two-facet group-level dynamic difference design
@@ -8001,6 +8618,12 @@ switch analysis
             pairdata = psyrat_build_diffdynrel_trt_pairs(darray.data{i},...
                 REL.diff_names{1},REL.diff_names{2});
 
+            if gamma18
+                paired = [pairdata.meas1(:);pairdata.meas2(:)];
+                if any(~isfinite(paired) | paired<=0)
+                    error('psyrat:gamma18Scores','Gamma 18 requires finite positive paired scores.');
+                end
+            end
             z1 = pairdata.z1;
             if ndim == 1
                 Xdim = z1;
@@ -8037,7 +8660,13 @@ switch analysis
 
             modelname = psyrat_modelname('cmdstan');
 
+            initArgs = {};
             stan_control = struct; stan_control.delta = .90;
+            if gamma18
+                initArgs = {'init',0.1}; %near the origin of the cell coordinates, as in case 10
+                stan_control.delta = .92;
+                stan_control.max_treedepth = 12;
+            end
             fit = psyrat_run_stan(cmdstan_model_dir,...
                 'model_code', stan_in,...
                 'model_name', modelname,...
@@ -8052,23 +8681,25 @@ switch analysis
                 'control', stan_control,...
                 'seed', seed,...
                 'native', psyrat_nativespec(engine,native_key,bootstrap_reps,hmc_gradient,native_extra),...
-                stan_thread_args{:}, stan_user_ctrl_args{:});
+                initArgs{:}, stan_thread_args{:}, stan_user_ctrl_args{:});
             fit.block();
 
             if i == 1
-                REL.out = [];
-                REL.out.b = {};
-                REL.out.b_sigma = {};
-                REL.out.b_dim = {};
-                REL.out.b_sigma_dim = {};
-                REL.out.id_varcov = {};
-                REL.out.trl_varcov = {};
-                REL.out.occ_varcov = {};
-                REL.out.tid_varcov = {};
-                REL.out.oid_varcov = {};
-                REL.out.to_varcov = {};
-                REL.out.rescor = {};
-                REL.out.err_varcov = {};
+                REL.out = struct();
+                if ~gamma18
+                    REL.out.b = {};
+                    REL.out.b_sigma = {};
+                    REL.out.b_dim = {};
+                    REL.out.b_sigma_dim = {};
+                    REL.out.id_varcov = {};
+                    REL.out.trl_varcov = {};
+                    REL.out.occ_varcov = {};
+                    REL.out.tid_varcov = {};
+                    REL.out.oid_varcov = {};
+                    REL.out.to_varcov = {};
+                    REL.out.rescor = {};
+                    REL.out.err_varcov = {};
+                end
                 REL.out.dimz = {};
                 REL.out.ntrials = [];
                 REL.out.nocc = [];
@@ -8082,41 +8713,47 @@ switch analysis
                 psyrat_stable_group_index(pairdata.ID,pairdata.OCC),1));
             REL.out.nocc(:,end+1) = length(unique(pairdata.OCC));
 
-            measname = 'b';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.b(:,end+1) = {num2cell(measvalue)};
-
-            measname = 'b_sigma';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.b_sigma(:,end+1) = {num2cell(measvalue)};
-
-            %interleave per-event dimension slopes into the KDIM odd=event1/even=event2
-            bd1 = fit.extract('pars','b_dim1').b_dim1;
-            bd2 = fit.extract('pars','b_dim2').b_dim2;
-            bdim = zeros(size(bd1,1),2*size(bd1,2));
-            bdim(:,1:2:end) = bd1; bdim(:,2:2:end) = bd2;
-            REL.out.b_dim(:,end+1) = {num2cell(bdim)};
-
-            bsd1 = fit.extract('pars','b_sigma_dim1').b_sigma_dim1;
-            bsd2 = fit.extract('pars','b_sigma_dim2').b_sigma_dim2;
-            bsdim = zeros(size(bsd1,1),2*size(bsd1,2));
-            bsdim(:,1:2:end) = bsd1; bsdim(:,2:2:end) = bsd2;
-            REL.out.b_sigma_dim(:,end+1) = {num2cell(bsdim)};
-
-            for vc = {'id_varcov','trl_varcov','occ_varcov',...
-                    'tid_varcov','oid_varcov','to_varcov'}
-                measname = vc{1};
+            if gamma18
+                REL.out = psyrat_extract_shared_gamma(fit,REL.out,i, ...
+                    {'b','b_nu','sd_id','sd_trl','sd_occ','sd_tid','sd_oid','sd_to', ...
+                     'cor_p','cor_t','cor_o','cor_pt','cor_po','cor_ot','rho_e'});
+            else
+                measname = 'b';
                 measvalue = fit.extract('pars',measname).(measname);
-                REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
+                REL.out.b(:,end+1) = {num2cell(measvalue)};
+
+                measname = 'b_sigma';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.b_sigma(:,end+1) = {num2cell(measvalue)};
+
+                %interleave per-event dimension slopes into the KDIM odd=event1/even=event2
+                bd1 = fit.extract('pars','b_dim1').b_dim1;
+                bd2 = fit.extract('pars','b_dim2').b_dim2;
+                bdim = zeros(size(bd1,1),2*size(bd1,2));
+                bdim(:,1:2:end) = bd1; bdim(:,2:2:end) = bd2;
+                REL.out.b_dim(:,end+1) = {num2cell(bdim)};
+
+                bsd1 = fit.extract('pars','b_sigma_dim1').b_sigma_dim1;
+                bsd2 = fit.extract('pars','b_sigma_dim2').b_sigma_dim2;
+                bsdim = zeros(size(bsd1,1),2*size(bsd1,2));
+                bsdim(:,1:2:end) = bsd1; bsdim(:,2:2:end) = bsd2;
+                REL.out.b_sigma_dim(:,end+1) = {num2cell(bsdim)};
+
+                for vc = {'id_varcov','trl_varcov','occ_varcov',...
+                        'tid_varcov','oid_varcov','to_varcov'}
+                    measname = vc{1};
+                    measvalue = fit.extract('pars',measname).(measname);
+                    REL.out.(measname)(:,end+1) = {num2cell(measvalue)};
+                end
+
+                measname = 'rescor';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.rescor(:,end+1) = {num2cell(measvalue)};
+
+                measname = 'err_varcov';
+                measvalue = fit.extract('pars',measname).(measname);
+                REL.out.err_varcov(:,end+1) = {num2cell(measvalue)};
             end
-
-            measname = 'rescor';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.rescor(:,end+1) = {num2cell(measvalue)};
-
-            measname = 'err_varcov';
-            measvalue = fit.extract('pars',measname).(measname);
-            REL.out.err_varcov(:,end+1) = {num2cell(measvalue)};
 
             if ndim == 1
                 just_t = unique(table(darray.data{i}.id, darray.data{i}.Dim1_z),...
@@ -8130,7 +8767,7 @@ switch analysis
 
             REL.out.elabels(:,end+1) = REL.diff_names;
             REL.out.glabels(:,end+1) = groupnames(i);
-            REL.out.conv.data{end+1} = psyrat_storeconv(fit,11);
+            REL.out.conv.data{end+1} = psyrat_storeconv(fit,diagCode);
         end
 
         REL.out.labels = darray.names;
@@ -8301,8 +8938,8 @@ switch analysis
                 %fitted intercepts are deviations: the log per-event grand mean
                 %for the location, and that plus 0.5*log(2/nu_center) for the log
                 %residual SD, which places the centre at the reference dispersion
-                %(nu = 18 by default) exactly as priors.gamma.sigma_center does
-                %for the fixed-centre designs. Deriving it from nu_center rather
+                %(nu = 18 by default) exactly as psyrat_gamma_prior_centers does
+                %for the other designs. Deriving it from nu_center rather
                 %than hardcoding 18 keeps one source of truth for that convention.
                 mu_offset = log([mean(pairdata.meas1) mean(pairdata.meas2)]);
                 log_sigma_offset = mu_offset + ...
@@ -8507,7 +9144,7 @@ switch analysis
                 %design (the flagged seed-policy increment).
                 REL.out.copula{end+1} = psyrat_gamma_cut_copula_stage(...
                     cutdraws,cutdata,seed + (i - 1),...
-                    'verbose',double(verbosity > 1));
+                    'verbose',double(verbosity));
             else
                 measname = 'b';
                 measvalue = fit.extract('pars',measname).(measname);
@@ -8943,7 +9580,7 @@ switch analysis
                 %changed at this commit, by design.
                 REL.out.copula{end+1} = psyrat_gamma_cut_copula_stage(...
                     cutdraws,cutdata,seed + (i - 1),...
-                    'verbose',double(verbosity > 1));
+                    'verbose',double(verbosity));
             else
                 measname = 'b';
                 measvalue = fit.extract('pars',measname).(measname);
@@ -9011,6 +9648,15 @@ switch analysis
         %per-participant reliability table (each subject's own residual SD AND own
         %residual correlation) and the typical-person reference surface (which uses
         %the population-average correlation, mean(rho)).
+        %
+        %That describes the GAUSSIAN family. Under the Gamma family the same
+        %routed design is estimated by a different method (psyrat_gamma_ssrho_fit:
+        %Gamma margins, then participant correlations on retained marginal
+        %draws, then components by quadrature); see the Gamma block at the top
+        %of the stratum loop below. It reports the per-participant table and
+        %two population rows for the residual correlation (location and
+        %spread, with the calibrated decision about the spread), and no
+        %typical-person surface.
 
         fprintf('\nPreparing data for analysis...\n');
 
@@ -9108,6 +9754,137 @@ switch analysis
 
             str = ['Working on group ' num2str(i) ' of ' num2str(ndchunks)];
             fprintf(strcat('\n\n',str,'\n\n'));
+
+            %GAMMA FAMILY: a different estimator, not a different likelihood in
+            %the same model. The per-subject-rho Stan program built below has no
+            %Gamma form. Gamma analysis 21 runs the three-stage method of
+            %psyrat_gamma_ssrho_fit instead: (1) the Gamma margins of analysis
+            %19, fitted with no residual coupling; (2) participant-specific
+            %residual correlations estimated on retained marginal draws; (3)
+            %participant-specific generalizability and dependability by
+            %quadrature. Everything it reports is stored in REL.out.ssrho, one
+            %record per stratum, and the Gaussian slots filled further down are
+            %deliberately absent, as in the Gamma arm of case 19. The block is
+            %self-contained and ends in `continue`.
+            %
+            %Shared with Gamma analysis 19 on purpose: the marginal program
+            %(the same builder), the paired data, and the data-derived centring
+            %of both submodels. NOT shared: the sampler settings. They come
+            %from the method's policy through the attempt record `att`
+            %(initialization radius, output precision, adapt delta, tree depth
+            %and the single retry), not from the per-analysis defaults or the
+            %user overrides, which the admission guard refuses for this design.
+            if strcmp(REL.family,'gamma')
+                %Always the unthreaded program: that text is the one the method
+                %was evaluated with (the admission guard refuses 'withinchain'=2
+                %so that a request for threading is not silently ignored).
+                stan_in = psyrat_build_stan_diffdynrel_sserr_margins_chisq(...
+                    priors,false);
+                REL.stan_in{end+1} = stan_in;
+
+                pairdata = psyrat_build_diffdynrel_pairs(darray.data{i},...
+                    REL.diff_names{1},REL.diff_names{2});
+
+                %one dimension only (the admission guard refuses dim2), so the
+                %dimension design matrix is the standardized moderator itself
+                data = struct(...
+                    'NOBS', length(pairdata.meas1), ...
+                    'meas1', pairdata.meas1,...
+                    'meas2', pairdata.meas2,...
+                    'KDIM', 1,...
+                    'Xdim_vec', pairdata.z1(:),...
+                    'NSUB', length(unique(pairdata.ID)),...
+                    'ID', pairdata.ID,...
+                    'NTRL', length(unique(pairdata.TRL)),...
+                    'TRL', pairdata.TRL);
+
+                %data-derived centring, exactly as in the Gamma arm of case 19
+                mu_offset = log([mean(pairdata.meas1) mean(pairdata.meas2)]);
+                log_sigma_offset = mu_offset + ...
+                    0.5*(log(2) - priors.gamma.nu_center);
+                data.mu_offset = mu_offset(:);
+                data.log_sigma_offset = log_sigma_offset(:);
+
+                modelname = psyrat_modelname('cmdstan');
+
+                %The estimator decides how often the marginal model is fitted
+                %and with which settings, so it is handed a function that runs
+                %ONE fit for one attempt record and returns the chain files.
+                %The native key is empty: there is no native port of this model
+                %(the Gamma family is pinned to CmdStan upstream regardless).
+                runfit = @(att) local_gamma_ssrho_runfit(att,cmdstan_model_dir,...
+                    stan_in,modelname,data,refresh_slow,verbosity,...
+                    psyrat_nativespec(engine,'',bootstrap_reps,hmc_gradient,struct()));
+
+                %Whether this fit matches the configuration the method was
+                %evaluated in is recorded with the result. Two parts of that
+                %are known only here. DEFAULT PRIORS means the marginal program
+                %equals the one built from the default priors and the centring
+                %constant nu_center (which enters through the data, not the
+                %program text) is the default. THREADED is false by
+                %construction, see above.
+                dflt_priors = psyrat_default_priors;
+                ssrho_spec = struct('seed',seed,'chains',nchains,...
+                    'warmup',nwarmup,'saved',nsampling,'verbose',true);
+                ssrho_spec.context = struct(...
+                    'default_priors', isequal(stan_in,...
+                    psyrat_build_stan_diffdynrel_sserr_margins_chisq(dflt_priors,false)) && ...
+                    isequal(priors.gamma.nu_center,dflt_priors.gamma.nu_center),...
+                    'threaded', false);
+
+                %A request the method cannot run (too few chains or saved
+                %iterations) is refused here, before any fit. A fit that runs
+                %but fails its checks is NOT an error: it comes back as a
+                %record whose status says which stage failed.
+                [ssrho,ssrho_last] = psyrat_gamma_ssrho_fit(runfit,data,ssrho_spec);
+                fit = ssrho_last.fit;
+
+                if i == 1
+                    %Initialize exactly the slots this arm fills (MATLAB cannot
+                    %grow a field that does not exist; TestRelOutFieldInit).
+                    REL.out = [];
+                    REL.out.ssrho = {};
+                    REL.out.ssinfo = {};
+                    REL.out.dimz = {};
+                    REL.out.ntrials = [];
+                    REL.out.elabels = {};
+                    REL.out.glabels = {};
+                    REL.out.conv.data = {};
+                end
+
+                REL.out.ssrho{end+1} = ssrho;
+                REL.out.ntrials(:,end+1) = median(accumarray(pairdata.ID,1));
+
+                just_t = unique(table(darray.data{i}.id, darray.data{i}.Dim1_z),...
+                    'rows');
+                REL.out.dimz(:,end+1) = {just_t{:,2}};
+
+                %per-subject lookup aligned to id2 (= the paired ID = the
+                %participant columns of REL.out.ssrho{i}.rho)
+                REL.out.ssinfo{end+1} = local_diffdynrel_ssinfo(darray.data{i},...
+                    REL.diff_names,ndim);
+
+                REL.out.elabels(:,end+1) = REL.diff_names;
+                REL.out.glabels(:,end+1) = groupnames(i);
+
+                %The generic convergence table of the LAST marginal fit (the
+                %retry when one was made), for the early workflow checks. It is
+                %not the verdict on this design: whether a result exists is
+                %REL.out.ssrho{i}.status, decided by the method's own checks.
+                %Code 65: the parameter list of this design's marginal fit.
+                %A chain of that fit that exited with an error code leaves no
+                %complete output to summarize; the placeholder row marks the
+                %table unavailable, with the reason.
+                if isempty(ssrho_last.failure)
+                    REL.out.conv.data{end+1} = psyrat_storeconv(fit,65);
+                else
+                    convinfo = psyrat_diagnostic_metadata({});
+                    convinfo.degradation_reason = ssrho_last.failure;
+                    REL.out.conv.data{end+1} = psyrat_diagnostic_table(...
+                        cell(0,6),convinfo,{},struct(),cell(0,1));
+                end
+                continue
+            end
 
             stan_in = psyrat_build_stan_diffdynrel_sserr_rho(priors,threading.enabled);
             REL.stan_in{end+1} = stan_in;
@@ -9621,6 +10398,9 @@ switch analysis
         %create cmdstan syntax
         stan_in = psyrat_build_stan_splits_iins(priors,threading.enabled);
 
+        %store cmdstan model syntax
+        REL.stan_in = stan_in;
+
         if threading.enabled
             grainsize = psyrat_reduce_sum_grainsize(length(datatable.id),...
                 nchains,threading.threads_per_chain);
@@ -9771,7 +10551,7 @@ switch analysis
 
             %vectorized recoding for Stan index inputs
             warray.id2 = psyrat_seqid(warray.id);
-            warray.time2 = psyrat_map_labels(warray.time,timenames);
+            warray.time2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             %within-(id,occasion) split index (the crossed split facet)
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time);
 
@@ -9788,6 +10568,19 @@ switch analysis
         %put the compiled data into REL structure
         REL.data = datatable;
         REL.analysis = 'trt_splits';
+
+        %G154: few-occasion notice for the test-retest occasion prior. The
+        %reasoning is given once, at the first copy of this block (case 5,
+        %REL.analysis = 'trt'); this copy is identical in behavior.
+        if ntime < 5 && ~strcmp(family,'gamma') && ~isequal(engine,2)
+            fprintf(['\nNote: this test-retest run has %d occasion level(s). ' ...
+                'The occasion SD (sig_occ) is estimated from that many ' ...
+                'levels, so with fewer than 5 its posterior can depend ' ...
+                'strongly on its prior, sig_occ ~ cauchy(0, %g) (the fitlme ' ...
+                'engine uses no prior). ' ...
+                'See documentation/priors_and_sensitivity.md.\n'], ...
+                ntime,priors.trt.sig_occ);
+        end
 
         if showgui == 2
 
@@ -10545,7 +11338,7 @@ switch analysis
             warray = darray.data{da};
             warray = sortrows(warray,{'id','time','event'});
             warray.id2 = psyrat_seqid(warray.id);
-            warray.occ2 = psyrat_map_labels(warray.time,timenames);
+            warray.occ2 = psyrat_map_labels(warray.time,unique(warray.time(:))); %visits of this group or event
             warray.trl2 = psyrat_withinrunindex(warray.id,warray.time,warray.event);
             warray.tid2 = psyrat_stable_group_index(warray.id2,warray.trl2);
             warray.oid2 = psyrat_stable_group_index(warray.id2,warray.occ2);
@@ -10854,6 +11647,10 @@ if ~isempty(bootstrap_fits)
         'bootstrap_draw_indices','bootstrap_records','bootstrap_fail_ids'});
     if numel(bootstrap_fits)>1; m = rmfield(m,stale); end
     m.fits = bootstrap_fits;
+    m.coefficient_point_estimator = 'original_reml';
+    if strcmp(REL.analysis,'trt_splits')
+        m.case24_observed_sem_interval = 'generalized_pivotal_01_96';
+    end
     m.bootstrap_reps = sum([bootstrap_fits.bootstrap_reps]);
     m.bootstrap_ok = sum([bootstrap_fits.bootstrap_ok]);
     m.bootstrap_failed = sum([bootstrap_fits.bootstrap_failed]);
@@ -11404,9 +12201,9 @@ function REL = psyrat_compute_diff_sserr_chisq(REL,groupnames,ngroup,...
 %  meas1/meas2 responses (psyrat_build_stan_diff_copula_chisq), the same model the
 %  group-level concurrent difference (case 7) uses. The subject-level residual adds
 %  the per-person copula residual cross-covariance
-%  (psyrat_gamma_extract_diff_copula_sserr), which folds into wp_cov_ss. Needs
-%  init=0.5 (per-person log-nu can overflow grad_reg_inc_gamma at the default init
-%  radius), exactly as case 7.
+%  (psyrat_gamma_extract_diff_copula_sserr), which folds into wp_cov_ss. Uses
+%  init=0.5 exactly as case 7 (per-person log-nu overflowed grad_reg_inc_gamma at
+%  the default init radius with the earlier gamma_cdf copula text).
 %
 %Both paths assemble the same subject-level REL.out fields the Gaussian case-8 path
 %produces, so psyrat_relsummary_sing_diff_sserr -> psyrat_ssrel_diff runs unchanged.
@@ -11482,6 +12279,7 @@ for i = 1:ndchunks
     id_matches = unique(table(warray.id,warray.id2,...
         'VariableNames',{'id','id2'}),'rows','stable');
 
+    [priors,REL] = psyrat_gamma_prior_centers(priors,REL,warray.meas,warray.event,REL.diff_names,darray.names{i});
     concurrent = (diffrescor == 2);
 
     if concurrent
@@ -11564,16 +12362,16 @@ for i = 1:ndchunks
     stan_control = struct;
     stan_control.delta = .90;
 
-    %init_r=0.5 (vs the CmdStan default 2) is needed ONLY for the concurrent copula
-    %fit: per-person log-nu can otherwise seed nu~exp(15) at init, overflowing
-    %grad_reg_inc_gamma in the copula gamma_cdf (same rationale as case 7). The
-    %non-concurrent stacked model OMITS 'init' so its seeded draws stay
-    %bit-reproducible with main.
+    %init_r=0.5 (vs the CmdStan default 2) is used ONLY for the concurrent copula
+    %fit: per-person log-nu could seed nu~exp(15) at init, which overflowed
+    %grad_reg_inc_gamma in the earlier copula text's gamma_cdf (same rationale and
+    %status as case 7). The non-concurrent stacked model OMITS 'init' so its seeded
+    %draws stay bit-reproducible with main.
     if concurrent
         init_args = {'init', 0.5};
-        %S11 copula sampler hardening (same rationale as case 7/10): the per-person
-        %log-nu funnel saturates the default max_treedepth (10) and will not mix at
-        %delta=.90. Match the reference regime (adapt_delta=0.95, max_treedepth=12),
+        %S11 copula sampler hardening (same rationale as case 7/10): with the earlier
+        %copula text the per-person log-nu fit reached the default max_treedepth (10) and
+        %did not mix at delta=.90. Match the reference regime (adapt_delta=0.95, max_treedepth=12),
         %scoped to the concurrent copula path ONLY so the non-concurrent stacked fit
         %keeps delta=.90 / tree depth 10 unchanged.
         %PRECEDENCE: a user 'adapt_delta'/'max_treedepth' override wins over these
@@ -11666,12 +12464,11 @@ for i = 1:ndchunks
     %serves both concurrencies (no branch needed) and the concurrent path reduces
     %exactly to the non-concurrent one at rho_e = 0.
     %
-    %b_sigma is deliberately NOT used here. It is the TYPICAL-subject (u=v=0)
-    %reference the per-subject table is compared against (psyrat_relsummary feeds
-    %it as wp_pop), and under the log link the typical subject is the MEDIAN, not
-    %the mean, person - so exp(2*b_sigma) understates the population residual
-    %variance. Mixing that typical-subject er_var with this subject-averaged
-    %wp_cov downstream is the same pairing the Gaussian case-8 path already uses.
+    %b_sigma is deliberately NOT used here. It describes the TYPICAL subject
+    %(u=v=0), and under the log link the typical subject is the MEDIAN, not the
+    %mean, person - so exp(2*b_sigma) understates the population residual
+    %variance. A group coefficient takes the variances AND the covariance from
+    %this block, so that both describe the average over subjects (G200).
     %PSD holds by Cauchy-Schwarz: |mean_s c_s| <= mean_s sqrt(v1_s*v2_s) <=
     %sqrt(mean_s v1_s * mean_s v2_s).
     err_varcov = zeros(size(gd.b_sigma,1),2,2);
@@ -11911,8 +12708,8 @@ function stan_in = psyrat_build_stan_single_chisq(priors,threaded,gammascale)
 %Only the SUBJECT-LEVEL caller (analysis 6, via psyrat_build_stan_sserr_chisq)
 %can reach gammascale = 2 today: the scope guard rejects it for analyses 1-4,
 %where the design has a single mean, every observed-scale component carries a
-%common exp(2*alpha) factor, and the parameterization therefore changes no
-%reported coefficient. Analysis 6 differs because its per-participant residual is
+%common exp(2*alpha) factor, and the parameterization would therefore change the
+%reported coefficients little. Analysis 6 differs because its per-participant residual is
 %evaluated at that participant's OWN log-mean while the numerator is a population
 %quantity, so the participant's amplitude does not cancel (S16).
 p = priors.gamma;
@@ -12136,7 +12933,7 @@ function stan_in = psyrat_build_stan_sserr_chisq(priors,threaded,gammascale)
 %Under gammascale = 2 the emitted Stan is NO LONGER identical to the analysis-1
 %golden, because analyses 1-4 have no location-scale variant (single-mean
 %designs, where the mean cancels out of every coefficient and the
-%parameterization changes nothing). The delegation identity that
+%parameterization would change little). The delegation identity that
 %TestStanModelSnapshots pins therefore holds for gammascale = 1 only, which is
 %why the location-scale goldens are registered as their own scenarios rather than
 %added to that test's pair list.
@@ -13027,6 +13824,16 @@ end
 stan_in{end+1,1} = '}';
 end
 
+function text = psyrat_gamma_center_text(center)
+%The prior center of a vector of intercepts as Stan text: one number when all
+%centers are equal, a vector with one number per intercept otherwise.
+if all(center == center(1))
+    text = sprintf('%g',center(1));
+else
+    text = ['[' strjoin(compose('%g',center(:)'),', ') ']'''];
+end
+end
+
 function stan_in = psyrat_build_stan_facet_chisq(priors,n,s,lab,threaded)
 %Gamma / scaled-chi-square single-facet internal-consistency model with one
 %block per facet level (analysis 2 grouped and analysis 3 event, family='gamma').
@@ -13130,7 +13937,7 @@ for i=1:n
     stan_in{end+1,1} = sprintf('  gro_effs_stndzd_%s%d[1] ~ std_normal();',s,i);
     stan_in{end+1,1} = sprintf('  gro_effs_stndzd_%s%d[2] ~ std_normal();',s,i);
     stan_in{end+1,1} = sprintf('  trl_raw_%s%d ~ std_normal();',s,i);
-    stan_in{end+1,1} = sprintf('  Intercept_%s%d ~ normal(%g, %g);',s,i,p.mu_center,p.mu_sd);
+    stan_in{end+1,1} = sprintf('  Intercept_%s%d ~ normal(%g, %g);',s,i,p.mu_center(min(i,end)),p.mu_sd);
     stan_in{end+1,1} = sprintf('  Intercept_nu_%s%d ~ normal(%g, %g);',s,i,p.nu_center,p.nu_sd);
     stan_in{end+1,1} = sprintf('  gro_sds_%s%d[1] ~ student_t(3, 0, %g);',s,i,p.sig_u);
     stan_in{end+1,1} = sprintf('  gro_sds_%s%d[2] ~ student_t(3, 0, %g);',s,i,p.sig_nu);
@@ -13173,7 +13980,7 @@ end
 
 function lines = psyrat_trt_prior_lines(trt)
 %Population-level prior lines for the test-retest variance-components model.
-lines = {
+lines = {sprintf('  pop_int ~ normal(mean(meas),%g);',trt.mu)
     sprintf('  sig_id ~ cauchy(0,%g);',trt.sig_id)
     sprintf('  sig_occ ~ cauchy(0,%g);',trt.sig_occ)
     sprintf('  sig_trl ~ cauchy(0,%g);',trt.sig_trl)
@@ -13357,9 +14164,8 @@ function stan_in = psyrat_build_stan_trt_chisq(priors,threaded,gammascale)
 %  2 = log sigma (residual SD)  - location-scale; nu is DERIVED per observation
 %      as 2*(mu/sigma)^2 so Var(Y|mu,sigma) = sigma^2 exactly.
 %Only the SUBJECT-LEVEL caller (analysis 25, via psyrat_build_stan_trt_sserr_chisq)
-%can reach gammascale = 2: the scope guard rejects it for analysis 5, which has a
-%single mean and whose coefficients the parameterization therefore leaves
-%unchanged.
+%can reach gammascale = 2: the scope guard rejects it for analysis 5, which has
+%no location-scale form (it would change G and D there; manual, Section 15.4).
 p = priors.gamma;
 if nargin < 3 || isempty(gammascale)
     gammascale = 1; %default: the established log-nu dispersion model
@@ -15306,8 +16112,8 @@ if gammascale == 2
         '// priors including all constants'
         'to_vector(z_id) ~ std_normal();'
         'to_vector(z_trl) ~ std_normal();'
-        sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
-        sprintf('b_sigma ~ normal(%g, %g);',p.sigma_center,p.sigma_sd)
+        sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
+        sprintf('b_sigma ~ normal(%s, %g);',psyrat_gamma_center_text(p.sigma_center),p.sigma_sd)
         sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
         sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
         sprintf('sd_id[3] ~ student_t(3, 0, %g);',p.sig_sd)
@@ -15348,7 +16154,7 @@ mid = {
     '// priors including all constants'
     'to_vector(z_id) ~ std_normal();'
     'to_vector(z_trl) ~ std_normal();'
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
@@ -15570,8 +16376,8 @@ if gammascale == 2
         '// priors including all constants'
         'to_vector(z_id) ~ std_normal();'
         'to_vector(z_trl) ~ std_normal();'
-        sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
-        sprintf('b_sigma ~ normal(%g, %g);',p.sigma_center,p.sigma_sd)
+        sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
+        sprintf('b_sigma ~ normal(%s, %g);',psyrat_gamma_center_text(p.sigma_center),p.sigma_sd)
         sprintf('b_dim ~ normal(0, %g);',p.b)
         sprintf('b_sigma_dim ~ normal(0, %g);',p.b_sigma)
         sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
@@ -15617,7 +16423,7 @@ mid = {
     '// priors including all constants'
     'to_vector(z_id) ~ std_normal();'
     'to_vector(z_trl) ~ std_normal();'
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('b_dim ~ normal(0, %g);',p.b)
     sprintf('b_nu_dim ~ normal(0, %g);',p.b_nu)
@@ -15947,9 +16753,9 @@ function out = psyrat_gamma_extract_diff_sserr_ls(fit)
 %     the stored value was b_sigma[e] + w_{p,e} - the conditional variance
 %     ALONE; that behavior and its design-dependent magnitude are finding S17
 %     (scale-submodel decision record, section J.6). The pooling is the
-%     DIAGONAL only: the cross-event mean-surface half is the per-person
-%     instance of S14, separately owner-decided ("leave at zero"), so
-%     wp_cov_ss stays 0.
+%     DIAGONAL only: the cross-event mean-surface half is part of the error
+%     covariance, which is zero when the events are not measured together
+%     (S14, owner ruling of 2026-11-09), so wp_cov_ss stays 0.
 %
 %TWO TERMS FROM THE LOG-NU TWIN ARE STILL ABSENT, BOTH DELIBERATELY. The twin
 %computes (since S20, 2026-09-05, with the pooled population person x trial term
@@ -15981,7 +16787,8 @@ function out = psyrat_gamma_extract_diff_sserr_ls(fit)
 %log-SD enters K_e as a mean-surface quantity. It still never scales the
 %conditional-variance term.
 %
-%RESIDUAL COVARIANCE IS STRUCTURALLY ZERO, not merely assumed. Correlating the two
+%THE ERROR COVARIANCE OF THE TWO EVENTS IS ZERO, because they were not measured
+%together (owner ruling 2026-11-09, ledger S14). Correlating the two
 %events' person scale effects w_{p,1} and w_{p,2} through L_id correlates the
 %residual VARIANCES across events, not the residuals themselves:
 %E[e1*e2] = E[E[e1|p]*E[e2|p]] = 0. So the ruling-H difference residual
@@ -16055,6 +16862,95 @@ out.wp_cov_ss  = zeros(nd,NSUB);   % non-concurrent: no within-person residual c
 out.gamma_disp.is_diff_sserr = true;
 end
 
+function lines = psyrat_gamma_copula_tail_lines()
+%Stan functions-block text of the Gaussian-copula log density used by the two
+%builders of concurrent (diffrescor = 2) gamma analysis 7:
+%psyrat_build_stan_diff_copula_chisq (participant-specific dispersion) and
+%psyrat_build_stan_diff_copula_fixnu_chisq (common dispersion). Concurrent gamma
+%analysis 8 uses it through the first, and the two concurrent analysis 10
+%builders (psyrat_build_stan_diff_trt_copula_chisq and _fixnu_chisq) use it too.
+%The goldens pin this text byte for byte.
+%
+%The copula density and its Gamma marginals are those of the earlier text, and so
+%are the clamp bounds in exact arithmetic; the normal scores are computed
+%differently. The earlier text took inv_Phi of gamma_cdf clamped to
+%[1e-10, 1 - 1e-10]. gamma18_normal_score, with x = rate * y, computes the lower
+%tail by a series when x < shape + 1 (taking the complement when that tail
+%exceeds one half) and the upper tail by a continued fraction otherwise; it
+%floors the smaller tail at 1e-10 and returns the signed normal score. It calls
+%reject() if its series or continued fraction has not converged within 10,000
+%terms.
+%
+%Why: with CmdStan 2.38.0 and 2.40.0, compiled checks found the gradient through
+%gamma_cdf inexact, grossly so below the mean once the shape exceeds about 10,
+%and with 2.40.0 also not finite for the mean from a shape of about 140. Reading
+%and emulating the Stan Math source place the first error in the shape
+%derivative. exp(gamma_lcdf) was also rejected (2.38.0): its gradient was not a
+%number at upper-tail test points with rate * y of 709 or more and shapes of 12
+%or more, and it missed the tolerance at two points near the lower clamp. With
+%this score the copula log density matched an independent high-precision
+%reference in value and gradient at 112 test points with both versions, serial
+%and threaded (69 points set in advance, 43 added after a review).
+%
+%The Stan function name and its reject message ("Gamma 18") are kept so that
+%this text is identical to the text that was tested.
+lines = {
+    '  real gamma18_normal_score(real a, real x) {'
+    '    real log_factor;'
+    '    if (x == 0) return inv_Phi(1e-10);'
+    '    if (is_inf(x)) return -inv_Phi(1e-10);'
+    '    log_factor = a * log(x) - x - lgamma(a);'
+    '    if (x < a + 1) {'
+    '      real term = 1;'
+    '      real series = 1;'
+    '      for (j in 1:10000) {'
+    '        term *= x / (a + j);'
+    '        series += term;'
+    '        if (term <= 1e-14 * series) {'
+    '          real log_p = log_factor - log(a) + log(series);'
+    '          if (log_p <= -log(2.0)) return inv_Phi(fmax(1e-10, exp(log_p)));'
+    '          return -inv_Phi(fmax(1e-10, -expm1(log_p)));'
+    '        }'
+    '      }'
+    '    } else {'
+    '      real b = x + 1 - a;'
+    '      real c = 1e100;'
+    '      real d = inv(b);'
+    '      real fraction = d;'
+    '      for (j in 1:10000) {'
+    '        real coeff = j * (a - j);'
+    '        real step;'
+    '        b += 2;'
+    '        d = inv(b + coeff * d);'
+    '        c = b + coeff / c;'
+    '        step = d * c;'
+    '        fraction *= step;'
+    '        if (abs(step - 1) <= 1e-14 && (j >= 64 || abs(sin(pi() * a)) > 1e-6))'
+    '          return -inv_Phi(fmax(1e-10, exp(log_factor + log(fraction))));'
+    '      }'
+    '    }'
+    '    reject("Gamma 18 CDF did not converge at shape ", a, " and argument ", x);'
+    '  }'
+    '  real biv_scaled_chisq_copula_log_density(real y1, real y2,'
+    '    real mu1, real mu2, real nu1, real nu2, real rho) {'
+    '    if (y1 <= 0 || y2 <= 0) {'
+    '      return negative_infinity();'
+    '    }'
+    '    real shape1 = 0.5 * nu1;'
+    '    real shape2 = 0.5 * nu2;'
+    '    real rate1 = 0.5 * nu1 / mu1;'
+    '    real rate2 = 0.5 * nu2 / mu2;'
+    '    real z1 = gamma18_normal_score(shape1, rate1 * y1);'
+    '    real z2 = gamma18_normal_score(shape2, rate2 * y2);'
+    '    real one_minus_r2 = 1 - square(rho);'
+    '    real log_c;'
+    '    log_c = -0.5 * log(one_minus_r2)'
+    '      - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;'
+    '    return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;'
+    '  }'
+    };
+end
+
 function stan_in = psyrat_build_stan_diff_copula_chisq(priors,threaded)
 %Two-event one-facet CONCURRENT difference-score model for the Gamma / scaled-
 %chi-square family (analysis 7, family='gamma', diffrescor=2). The concurrent
@@ -16084,31 +16980,9 @@ function stan_in = psyrat_build_stan_diff_copula_chisq(priors,threaded)
 %Carlo projection downstream in psyrat_gamma_extract_diff_copula. This builder
 %only exposes rho_e (plus cor_p/cor_i) for that extraction.
 p = priors.gamma;
-copula_fun = {
-    '  real biv_scaled_chisq_copula_log_density(real y1, real y2,'
-    '    real mu1, real mu2, real nu1, real nu2, real rho) {'
-    '    if (y1 <= 0 || y2 <= 0) {'
-    '      return negative_infinity();'
-    '    }'
-    '    real shape1 = 0.5 * nu1;'
-    '    real shape2 = 0.5 * nu2;'
-    '    real rate1 = 0.5 * nu1 / mu1;'
-    '    real rate2 = 0.5 * nu2 / mu2;'
-    '    real u1 = gamma_cdf(y1 | shape1, rate1);'
-    '    real u2 = gamma_cdf(y2 | shape2, rate2);'
-    '    real z1;'
-    '    real z2;'
-    '    real one_minus_r2 = 1 - square(rho);'
-    '    real log_c;'
-    '    u1 = fmin(1 - 1e-10, fmax(1e-10, u1));'
-    '    u2 = fmin(1 - 1e-10, fmax(1e-10, u2));'
-    '    z1 = inv_Phi(u1);'
-    '    z2 = inv_Phi(u2);'
-    '    log_c = -0.5 * log(one_minus_r2)'
-    '      - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;'
-    '    return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;'
-    '  }'
-    };
+%The copula density text comes from psyrat_gamma_copula_tail_lines, which also
+%explains why its normal scores do not use gamma_cdf.
+copula_fun = psyrat_gamma_copula_tail_lines();
 if threaded
     head = [{'functions {'}; copula_fun; {
         '  real partial_log_lik(array[] int seq_slice, int start, int end,'
@@ -16191,7 +17065,7 @@ mid = {
     '// priors including all constants'
     'to_vector(z_id) ~ std_normal();'
     'to_vector(z_trl) ~ std_normal();'
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
@@ -16216,7 +17090,7 @@ genquant = {
 stan_in = [head; mid; likelihood; {'}'}; genquant];
 end
 
-function stan_in = psyrat_build_stan_diff_copula_fixnu_chisq(priors,threaded)
+function stan_in = psyrat_build_stan_diff_copula_fixnu_chisq(priors,threaded,dynamic)
 %Two-event one-facet CONCURRENT difference-score model for the Gamma / scaled-chi-
 %square family with GLOBAL fixed dispersion (analysis 7, family='gamma',
 %diffrescor=2, dispersion=2). The GLOBAL-nu sibling of
@@ -16235,33 +17109,19 @@ function stan_in = psyrat_build_stan_diff_copula_fixnu_chisq(priors,threaded)
 %projection in psyrat_gamma_extract_diff_copula_fixnu; this builder only exposes
 %rho_e (plus cor_p/cor_i) for that extraction. Because there is no per-person log-nu
 %funnel, the S11 identifiability hardening (sig_nu_copula) is not needed and is not
-%emitted.
+%emitted. Design 17 additionally models event means and log-nu as functions
+%of one moderator or two moderators plus their interaction.
+if nargin < 3; dynamic = false; end
 p = priors.gamma;
-copula_fun = {
-    '  real biv_scaled_chisq_copula_log_density(real y1, real y2,'
-    '    real mu1, real mu2, real nu1, real nu2, real rho) {'
-    '    if (y1 <= 0 || y2 <= 0) {'
-    '      return negative_infinity();'
-    '    }'
-    '    real shape1 = 0.5 * nu1;'
-    '    real shape2 = 0.5 * nu2;'
-    '    real rate1 = 0.5 * nu1 / mu1;'
-    '    real rate2 = 0.5 * nu2 / mu2;'
-    '    real u1 = gamma_cdf(y1 | shape1, rate1);'
-    '    real u2 = gamma_cdf(y2 | shape2, rate2);'
-    '    real z1;'
-    '    real z2;'
-    '    real one_minus_r2 = 1 - square(rho);'
-    '    real log_c;'
-    '    u1 = fmin(1 - 1e-10, fmax(1e-10, u1));'
-    '    u2 = fmin(1 - 1e-10, fmax(1e-10, u2));'
-    '    z1 = inv_Phi(u1);'
-    '    z2 = inv_Phi(u2);'
-    '    log_c = -0.5 * log(one_minus_r2)'
-    '      - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;'
-    '    return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;'
-    '  }'
-    };
+%The copula density text comes from psyrat_gamma_copula_tail_lines, which also
+%explains why its normal scores do not use gamma_cdf.
+copula_fun = psyrat_gamma_copula_tail_lines();
+dim_data = {}; dim_parameters = {}; dim_priors = {}; dim_predictor = {};
+if dynamic
+    %Design 17 keeps the copula text its goldens pin.
+    [copula_fun,dim_data,dim_parameters,dim_priors,dim_predictor] = ...
+        psyrat_shared_gamma_stan_parts(p,true);
+end
 if threaded
     head = [{'functions {'}; copula_fun; {
         '  real partial_log_lik(array[] int seq_slice, int start, int end,'
@@ -16285,6 +17145,7 @@ if threaded
         'array[NOBS] int<lower=1> ID;  // grouping indicator per observation'
         'int<lower=1> NTRL;  // number of grouping levels'
         'array[NOBS] int<lower=1> TRL;  // grouping indicator per observation'
+        }; dim_data(:); {
         '}'
         }];
     likelihood = {'target += reduce_sum(partial_log_lik, seq, grainsize, meas1, meas2, mu1, mu2, nu1, nu2, rho_e);'};
@@ -16299,6 +17160,7 @@ else
         'array[NOBS] int<lower=1> ID;  // grouping indicator per observation'
         'int<lower=1> NTRL;  // number of grouping levels'
         'array[NOBS] int<lower=1> TRL;  // grouping indicator per observation'
+        }; dim_data(:); {
         '}'
         }];
     likelihood = {
@@ -16308,8 +17170,9 @@ else
         };
 end
 
-mid = {
+mid = [{
     'parameters {'
+    }; dim_parameters(:); {
     'vector[2] b;  // per-event log-mean intercepts'
     'vector[2] b_nu;  // per-event GLOBAL log-nu intercepts (fixed dispersion)'
     'vector<lower=0>[2] sd_id;  // person mean SDs: [mean_1, mean_2]'
@@ -16337,14 +17200,16 @@ mid = {
     '  nu1[n] = b_nu[1];'
     '  nu2[n] = b_nu[2];'
     '}'
+    }; dim_predictor(:); {
     'mu1 = exp(mu1);'
     'mu2 = exp(mu2);'
     'nu1 = exp(nu1);'
     'nu2 = exp(nu2);'
     '// priors including all constants'
+    }; dim_priors(:); {
     'to_vector(z_id) ~ std_normal();'
     'to_vector(z_trl) ~ std_normal();'
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_trl ~ student_t(3, 0, %g);',p.sig_trl)
@@ -16352,7 +17217,7 @@ mid = {
     sprintf('L_trl ~ lkj_corr_cholesky(%g);',p.lkj)
     sprintf('rho_e ~ normal(0, %g);',p.rescor_sd)
     '// likelihood including all constants'
-    };
+    }];
 
 genquant = {
     'generated quantities {'
@@ -16473,9 +17338,9 @@ for d = 1:nd
     % Concurrent observation pair through the Gaussian copula: event-1 uniforms
     % from Za; event-2 uniforms from the rho-coupled latent normal.
     r  = rho_e(d);
-    %Clamp the copula uniforms off the open-interval endpoints, exactly as the
-    %Stan copula model does (psyrat_build_stan_diff_copula_chisq clamps its
-    %gamma_cdf output to [1e-10, 1-1e-10]). normcdf saturates to exactly 1 in
+    %Clamp the copula uniforms off the open-interval endpoints, to the bounds the
+    %Stan copula model implies in exact arithmetic (psyrat_gamma_copula_tail_lines
+    %floors the smaller tail at 1e-10: [1e-10, 1-1e-10]). normcdf saturates to exactly 1 in
     %double precision once |z| >= ~8.293, and gaminv(1,.,.) = Inf, which would
     %propagate as Inf/NaN through the projection. A no-op for every realization
     %that does not hit the endpoint, so seeded output is unchanged.
@@ -16495,13 +17360,14 @@ for d = 1:nd
     va  = psyrat_vc_onefacet(alpha);
     vdd = psyrat_vc_onefacet(delta);
 
-    % Per-event diagonals (clipped >= 0; residual >= eps for the log-SD), and the
+    % Per-event diagonals (clipped >= 0; residual >= eps times the squared mean score,
+    % for the log-SD), and the
     % cross-covariance PINNED so the difference component equals the (clipped) MC
     % vc_delta value: pt + pa - 2*cp = max(vc_delta,0). This preserves the exact
     % reliability-from-vc_delta identity even under MC-noise clipping.
     pt = max(vt.p,0);    pa = max(va.p,0);
     it = max(vt.i,0);    ia = max(va.i,0);
-    et = max(vt.pi_e,eps); ea = max(va.pi_e,eps);
+    et = max(vt.pi_e,eps*mean(theta(:))^2); ea = max(va.pi_e,eps*mean(alpha(:))^2);
     cp = (pt + pa - max(vdd.p,0))    ./ 2;
     ci = (it + ia - max(vdd.i,0))    ./ 2;
     ce = (et + ea - max(vdd.pi_e,0)) ./ 2;
@@ -16620,7 +17486,7 @@ for d = 1:nd
     nu2 = exp(b_nu(d,2));
 
     % Concurrent observation pair through the Gaussian copula (clamped off endpoints,
-    % exactly as the Stan copula model clamps its gamma_cdf output).
+    % to [1e-10, 1-1e-10], the bounds the Stan copula model implies in exact arithmetic).
     r  = rho_e(d);
     Ua = min(1 - 1e-10, max(1e-10, normcdf(Za)));
     Ub = min(1 - 1e-10, max(1e-10, ...
@@ -16638,11 +17504,11 @@ for d = 1:nd
     va  = psyrat_vc_onefacet(alpha);
     vdd = psyrat_vc_onefacet(delta);
 
-    % Per-event diagonals (clipped >= 0; residual >= eps), cross-cov PINNED so the
+    % Per-event diagonals (clipped as above), cross-cov PINNED so the
     % difference component equals the (clipped) MC vc_delta value.
     pt = max(vt.p,0);    pa = max(va.p,0);
     it = max(vt.i,0);    ia = max(va.i,0);
-    et = max(vt.pi_e,eps); ea = max(va.pi_e,eps);
+    et = max(vt.pi_e,eps*mean(theta(:))^2); ea = max(va.pi_e,eps*mean(alpha(:))^2);
     cp = (pt + pa - max(vdd.p,0))    ./ 2;
     ci = (it + ia - max(vdd.i,0))    ./ 2;
     ce = (et + ea - max(vdd.pi_e,0)) ./ 2;
@@ -16708,8 +17574,8 @@ function out = psyrat_gamma_extract_diff_copula_sserr(fit, seed)
 %       interaction - a between-person quantity that vanishes once we condition on one
 %       person (owner decision 2026-07-14). Since S20 the pooled DIAGONAL above carries
 %       that population term per event; its cross-event half stays out of wp_cov_ss by
-%       the S14 ruling ("leave at zero"), so this sentence describes the
-%       cross-covariance only.
+%       the 2026-07-20 decision (S14, still open for concurrent events), so this
+%       sentence describes the cross-covariance only.
 %
 %wp_cov_ss has no closed form (bivariate Gaussian-copula Gamma), so it is Monte-Carlo
 %estimated, but ONLY the dimensionless per-person copula correlation needs MC. A
@@ -16786,9 +17652,9 @@ for d = 1:nd
     r  = rho_e(d);
     Za = randn(rs, M_mc, 1);
     Zb = randn(rs, M_mc, 1);
-    %Clamp the copula uniforms off the open-interval endpoints, exactly as the
-    %Stan copula model does (psyrat_build_stan_diff_copula_chisq clamps its
-    %gamma_cdf output to [1e-10, 1-1e-10]). normcdf saturates to exactly 1 in
+    %Clamp the copula uniforms off the open-interval endpoints, to the bounds the
+    %Stan copula model implies in exact arithmetic (psyrat_gamma_copula_tail_lines
+    %floors the smaller tail at 1e-10: [1e-10, 1-1e-10]). normcdf saturates to exactly 1 in
     %double precision once |z| >= ~8.293, and gaminv(1,.,.) = Inf, which would
     %propagate as Inf/NaN through the projection. A no-op for every realization
     %that does not hit the endpoint, so seeded output is unchanged.
@@ -16875,8 +17741,8 @@ function stan_in = psyrat_build_stan_diff_trt_chisq(priors,threaded,gammascale)
 %are 2-D cross-condition blocks on the mean. Generated quantities expose the six
 %cross-event correlations (cor_p/cor_o/cor_t/cor_po/cor_pt/cor_ot); the
 %log->observed-scale conversion (per-cell components + cross-cell covariances,
-%with the non-concurrent zeroing of the trial-indexed and residual cross-covs) is
-%applied downstream in psyrat_gamma_extract_diff_trt.
+%with the non-concurrent zeroing of the residual cross-cov) is applied downstream
+%in psyrat_gamma_extract_diff_trt.
 %
 %gammascale (optional, default 1) selects the scale submodel, exactly as in
 %psyrat_build_stan_diff_chisq (the one-facet sibling; read that builder's note
@@ -17108,8 +17974,8 @@ end
 %argument above.
 if gammascale == 2
     priors_fixed = {
-        sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
-        sprintf('b_sigma ~ normal(%g, %g);',p.sigma_center,p.sigma_sd)
+        sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
+        sprintf('b_sigma ~ normal(%s, %g);',psyrat_gamma_center_text(p.sigma_center),p.sigma_sd)
         sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
         sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
         sprintf('sd_id[3] ~ student_t(3, 0, %g);',p.sig_sd)
@@ -17118,7 +17984,7 @@ if gammascale == 2
         };
 else
 priors_fixed = {
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
@@ -17153,17 +18019,110 @@ genq{end+1,1} = '}';
 stan_in = [head; mid; likelihood; {'}'}; genq];
 end
 
+function stan_in = psyrat_build_stan_diffdynrel_trt_chisq(priors,threaded)
+%Gamma LS analyses 15/16: identical likelihood, distinct marginal/subject targets.
+%Shared ordinal trial effects and shared occasion effects match Gaussian15/16.
+%Independent observations do NOT remove mean-induced POT cross covariance.
+%Derivation: documentation/gamma_dynamic_twofacet_derivation.md, sections 1-5.
+tail_scale = priors.gamma.dynamic_trt_tail_scale;
+if ~isnumeric(tail_scale) || ~isreal(tail_scale) || ~isscalar(tail_scale) || ...
+        ~isfinite(tail_scale) || tail_scale <= 0
+    error('varargin:gammaDiffTrtPrior', ...
+        'priors.gamma.dynamic_trt_tail_scale must be a finite positive scalar.');
+end
+%Ruling R2: the intercept prior centers are data for these analyses, so the two
+%fixed-center fields are not read. Neutral values keep the shared static builder
+%valid whatever was stored in them; they are replaced below.
+priors.gamma.mu_center = 0; priors.gamma.sigma_center = 0;
+stan_in = psyrat_build_stan_diff_trt_chisq(priors,threaded,2);
+stan_in = psyrat_gamma_difftrt_occ_prior(priors.gamma,stan_in); %ruling R1: occasion-SD core, analyses 15/16 only
+ix = find(strcmp(stan_in,'parameters {'));
+assert(isscalar(ix),'psyrat:gammaDiffTrtBuilder','Static Gamma parameter block changed.');
+stan_in = [stan_in(1:ix-1); {
+    'transformed data {'
+    'matrix[NOBS, KDIM] Xdim = to_matrix(Xdim_vec, NOBS, KDIM);'
+    '}'
+    }; stan_in(ix); {
+    'vector[KDIM] b_dim;  // event-crossed log-mean dimension coefficients'
+    'vector[KDIM] b_sigma_dim;  // event-crossed log-SD dimension coefficients'
+    }; stan_in(ix+1:end)];
+ix = find(strcmp(stan_in,'matrix[NOBS, 2] X;  // population-level (cell) design matrix'));
+assert(isscalar(ix),'psyrat:gammaDiffTrtBuilder','Static Gamma design block changed.');
+stan_in = [stan_in(1:ix); {
+    'int<lower=1> KDIM;'
+    'vector[NOBS * KDIM] Xdim_vec;  // column-major event-by-dimension design'
+    'vector[2] mu_prior_center;  // data-derived prior center of each event log-mean intercept'
+    'vector[2] log_sigma_prior_center;  // data-derived prior center of each event log residual-SD intercept'
+    }; stan_in(ix+1:end)];
+old = {'vector[NOBS] mu = X * b;', 'vector[NOBS] sigma = X * b_sigma;'};
+new = {'vector[NOBS] mu = X * b + Xdim * b_dim;', ...
+       'vector[NOBS] sigma = X * b_sigma + Xdim * b_sigma_dim;'};
+for k = 1:2
+    ix = find(strcmp(stan_in,old{k}));
+    assert(isscalar(ix),'psyrat:gammaDiffTrtBuilder','Static Gamma predictor changed.');
+    stan_in{ix} = new{k};
+end
+ix = find(strcmp(stan_in,'// likelihood including all constants'));
+assert(isscalar(ix),'psyrat:gammaDiffTrtBuilder','Static Gamma likelihood marker changed.');
+stan_in = [stan_in(1:ix-1); {
+    sprintf('b_dim ~ normal(0, %g);',priors.gamma.b)
+    sprintf('b_sigma_dim ~ normal(0, %g);',priors.gamma.b_sigma)
+    }; stan_in(ix:end)];
+%Half-t core times exp(-(SD/c)^4), independently for all 14 log-scale SDs.
+%The normalizing constants depend only on fixed supplied hyperparameters.
+%This tail is scientifically necessary for finite observed-scale posterior
+%moments; it is NOT a tuning change to any earlier model. See the derivation.
+ix = find(strcmp(stan_in,'// likelihood including all constants'));
+tail_prior = cell(6,1);
+blocks = {'id','trl','occ','tid','oid','to'};
+for k = 1:numel(blocks)
+    tail_prior{k} = sprintf('target += -dot_self(square(sd_%s / %.17g)); // proper quartic SD tail', ...
+        blocks{k},tail_scale);
+end
+stan_in = [stan_in(1:ix-1); tail_prior; stan_in(ix:end)];
+%Ruling R2: the prior centers of the intercepts are data. The static builder wrote
+%the neutral values set above.
+centers = {'b ~ normal(0, ', 'b ~ normal(mu_prior_center, '; ...
+    'b_sigma ~ normal(0, ', 'b_sigma ~ normal(log_sigma_prior_center, '};
+for k = 1:2
+    ix = find(startsWith(stan_in,centers{k,1}));
+    assert(isscalar(ix),'psyrat:gammaDiffTrtBuilder','Static Gamma intercept priors changed.');
+    stan_in{ix} = strrep(stan_in{ix},centers{k,1},centers{k,2});
+end
+%This is the model of analyses 15 and 16, stated with standardized effects. The
+%stage rewrites it in the cell coordinates of analysis 10: same priors, likelihood
+%and reported quantities, other sampled coordinates and another start of a chain.
+stan_in = psyrat_gamma_trt_cellcoord(stan_in);
+end
+
+function local_gamma_difftrt_shared_occasions(tbl,events)
+%The initial exact D-study projection uses the same occasion set per event.
+%Long-format observations and unequal numbers of trials remain supported.
+for person = unique(tbl.id2)'
+    a = unique(tbl.occ2(tbl.id2 == person & strcmp(tbl.event,events{1})));
+    b = unique(tbl.occ2(tbl.id2 == person & strcmp(tbl.event,events{2})));
+    if isempty(a) || ~isequal(a,b)
+        error('varargin:gammaDiffTrtOccasions', ...
+            ['Gamma dynamic two-facet differences require both events at the ' ...
+            'same occasions for each participant. Trial counts may differ.']);
+    end
+end
+end
+
 function out = psyrat_gamma_extract_diff_trt(fit)
 %Extract a two-facet (test-retest) two-event gamma joint fit and assemble the
 %OBSERVED-score-scale difference-score inputs psyrat_diffrel_trt expects. Per
 %cell, the log-scale (per-event alpha, the six crossed SDs, population nu, and the
 %person dispersion s_v/cov_pv) are converted to observed-scale variance components
 %with the MARGINAL observation term (estimand #2, psyrat_gamma_varcomps_trt); the
-%cross-cell covariances come from psyrat_gamma_crosscov_trt. The reference's
-%non-concurrent policy is applied: the person and occasion cross-covariances
-%(cov_p, cov_o, cov_po) are used; the trial-indexed (cov_t, cov_pt, cov_ot) and
-%residual cross-covariances are set to 0 (trials are not matched across
-%conditions and the observations are independent). Returns per-draw arrays:
+%cross-cell covariances come from psyrat_gamma_crosscov_trt. Non-concurrent
+%policy (owner ruling 2026-11-09, ledger S14): all six crossed cross-covariances
+%(cov_p, cov_o, cov_po, cov_t, cov_pt, cov_ot) are used as estimated; only the
+%residual (P x O x T + dispersion) cross-covariance is 0, because that is the
+%error covariance and the events are not measured concurrently. The trial and
+%trial x occasion terms reach absolute error only, inside psyrat_diffrel_trt.
+%Until 2026-11-09 the three trial-indexed terms were also set to 0, following
+%the reference's policy. Returns per-draw arrays:
 %   id_varcov/occ_varcov/trl_varcov/tid_varcov/oid_varcov/to_varcov [ndraws x 2 x 2]
 %   b_sigma [ndraws x 2] with exp(b_sigma).^2 = sigma_pio_e2 (residual)
 %   b       [ndraws x 2] per-event log-mean (provenance)
@@ -17214,17 +18173,16 @@ cc = psyrat_gamma_crosscov_trt(a_f, sd_id(:,1), sd_occ(:,1), sd_trl(:,1), ...
     cor_p, cor_o, cor_t, cor_po, cor_pt, cor_ot);
 
 nd = numel(a_f);
-z = zeros(nd,1);
 
-%Non-concurrent policy: person + occasion cross-covs kept; trial-indexed cross-
-%covs zeroed; residual cross-cov 0 (carried downstream as er_cov = 0).
+%Non-concurrent policy: all six crossed cross-covs kept as estimated; residual
+%cross-cov 0 (carried downstream as er_cov = 0).
 out = struct();
 out.id_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_p2,  vc_s.sigma_p2,  cc.cov_p);  % person
 out.occ_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_o2,  vc_s.sigma_o2,  cc.cov_o);  % occasion
 out.oid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_po2, vc_s.sigma_po2, cc.cov_po); % person x occasion
-out.trl_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_t2,  vc_s.sigma_t2,  z);         % trial (zeroed)
-out.tid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_pt2, vc_s.sigma_pt2, z);         % person x trial (zeroed)
-out.to_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_ot2, vc_s.sigma_ot2, z);         % trial x occasion (zeroed)
+out.trl_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_t2,  vc_s.sigma_t2,  cc.cov_t);  % trial
+out.tid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_pt2, vc_s.sigma_pt2, cc.cov_pt); % person x trial
+out.to_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_ot2, vc_s.sigma_ot2, cc.cov_ot); % trial x occasion
 
 %Residual: psyrat_diffrel_trt reads er_var as a log-scale SD [nd x 2] and squares
 %it (exp(er_var).^2 = sigma_pio_e2), matching the case-7 encoding.
@@ -17319,20 +18277,21 @@ cc = psyrat_gamma_crosscov_trt(a_f, sd_id(:,1), sd_occ(:,1), sd_trl(:,1), ...
     cor_p, cor_o, cor_t, cor_po, cor_pt, cor_ot);
 
 nd = numel(a_f);
-z = zeros(nd,1);
 
-%Non-concurrent policy, identical to the log-nu twin: person + occasion cross-
-%covs kept; trial-indexed cross-covs zeroed; residual cross-cov 0. Under this
-%parameterization the residual zero is structural rather than assumed -
-%correlating the person SCALE effects across events correlates the residual
-%VARIANCES, not the residuals themselves.
+%Non-concurrent policy, identical to the log-nu twin (owner ruling 2026-11-09,
+%ledger S14): all six crossed cross-covs kept as estimated; residual cross-cov
+%0. That zero is the ruling's nonconcurrent error covariance. Only its
+%conditional observation part is structurally 0 under this parameterization
+%(correlating the person SCALE effects across events correlates the residual
+%VARIANCES, not the residuals); the mean-surface P x O x T remainder
+%(cc.cov_res) is generally nonzero and is set to 0 by the ruling.
 out = struct();
 out.id_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_p2,  vc_s.sigma_p2,  cc.cov_p);  % person
 out.occ_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_o2,  vc_s.sigma_o2,  cc.cov_o);  % occasion
 out.oid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_po2, vc_s.sigma_po2, cc.cov_po); % person x occasion
-out.trl_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_t2,  vc_s.sigma_t2,  z);         % trial (zeroed)
-out.tid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_pt2, vc_s.sigma_pt2, z);         % person x trial (zeroed)
-out.to_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_ot2, vc_s.sigma_ot2, z);         % trial x occasion (zeroed)
+out.trl_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_t2,  vc_s.sigma_t2,  cc.cov_t);  % trial
+out.tid_varcov = local_gamma_diff_trt_varcov(nd, vc_f.sigma_pt2, vc_s.sigma_pt2, cc.cov_pt); % person x trial
+out.to_varcov  = local_gamma_diff_trt_varcov(nd, vc_f.sigma_ot2, vc_s.sigma_ot2, cc.cov_ot); % trial x occasion
 
 %Residual: psyrat_diffrel_trt reads er_var as a log-scale SD [nd x 2] and squares
 %it (exp(er_var).^2 = sigma_res2), matching the log-nu twin's encoding. NOTE the
@@ -17383,8 +18342,8 @@ function stan_in = psyrat_build_stan_diff_trt_copula_chisq(priors,threaded)
 %(..._fully_fixed.R, stan_code_twofacet). Person-varying log-nu is KEPT (Decision
 %A) for consistency with the non-concurrent case 10. The copula marginals are
 %unchanged scaled chi-square, so the concurrency enters ONLY through rho_e; the
-%observed-scale components (including the now-nonzero trial-indexed AND residual
-%cross-covariances) are recovered downstream by Monte-Carlo projection in
+%observed-scale components (including the residual cross-covariance, which is 0
+%in the non-concurrent case) are recovered downstream by Monte-Carlo projection in
 %psyrat_gamma_extract_diff_trt_copula.
 p = priors.gamma;
 
@@ -17400,31 +18359,9 @@ f2 = {
     };
 nf = size(f2,1);
 
-copula_fun = {
-    '  real biv_scaled_chisq_copula_log_density(real y1, real y2,'
-    '    real mu1, real mu2, real nu1, real nu2, real rho) {'
-    '    if (y1 <= 0 || y2 <= 0) {'
-    '      return negative_infinity();'
-    '    }'
-    '    real shape1 = 0.5 * nu1;'
-    '    real shape2 = 0.5 * nu2;'
-    '    real rate1 = 0.5 * nu1 / mu1;'
-    '    real rate2 = 0.5 * nu2 / mu2;'
-    '    real u1 = gamma_cdf(y1 | shape1, rate1);'
-    '    real u2 = gamma_cdf(y2 | shape2, rate2);'
-    '    real z1;'
-    '    real z2;'
-    '    real one_minus_r2 = 1 - square(rho);'
-    '    real log_c;'
-    '    u1 = fmin(1 - 1e-10, fmax(1e-10, u1));'
-    '    u2 = fmin(1 - 1e-10, fmax(1e-10, u2));'
-    '    z1 = inv_Phi(u1);'
-    '    z2 = inv_Phi(u2);'
-    '    log_c = -0.5 * log(one_minus_r2)'
-    '      - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;'
-    '    return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;'
-    '  }'
-    };
+%The copula density text comes from psyrat_gamma_copula_tail_lines, which also
+%explains why its normal scores do not use gamma_cdf.
+copula_fun = psyrat_gamma_copula_tail_lines();
 
 %data-block crossed-index declarations (person + the five 2-D factors)
 data_idx = {
@@ -17535,7 +18472,7 @@ for k = 1:nf
     model_top{end+1,1} = sprintf('to_vector(z_%s) ~ std_normal();',f2{k,1}); %#ok<AGROW>
 end
 priors_fixed = {
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id[1] ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_id[2] ~ student_t(3, 0, %g);',p.sig_u)
@@ -17570,7 +18507,7 @@ genq{end+1,1} = '}';
 stan_in = [head; mid; likelihood; {'}'}; genq];
 end
 
-function stan_in = psyrat_build_stan_diff_trt_copula_fixnu_chisq(priors,threaded)
+function stan_in = psyrat_build_stan_diff_trt_copula_fixnu_chisq(priors,threaded,dynamic)
 %Two-facet (test-retest) two-event CONCURRENT difference-score model for the Gamma /
 %scaled-chi-square family with GLOBAL fixed dispersion (analysis 10, family='gamma',
 %diffrescor=2, dispersion=2). The GLOBAL-nu sibling of
@@ -17583,11 +18520,12 @@ function stan_in = psyrat_build_stan_diff_trt_copula_fixnu_chisq(priors,threaded
 %This reverts "Decision A" for the GROUP-LEVEL two-facet path: it reproduces the
 %owner reference model_fits_concurrent_theta_alpha_copula_chisq (..._fully_fixed.R,
 %stan_code_twofacet) with global nu per event. The observed-scale components
-%(including the now-nonzero trial-indexed AND residual cross-covariances) are
-%recovered downstream by Monte-Carlo projection in
+%(including the residual cross-covariance, which is 0 in the non-concurrent case)
+%are recovered downstream by Monte-Carlo projection in
 %psyrat_gamma_extract_diff_trt_copula_fixnu. Global dispersion is a group-level
 %estimand and does not support subject-level reliability. No per-person log-nu funnel
 %means the S11 sig_nu_copula prior is not needed and is not emitted.
+if nargin < 3; dynamic = false; end
 p = priors.gamma;
 
 %The five non-person crossed factors, each a 2-D cross-condition block on the log
@@ -17602,31 +18540,21 @@ f2 = {
     };
 nf = size(f2,1);
 
-copula_fun = {
-    '  real biv_scaled_chisq_copula_log_density(real y1, real y2,'
-    '    real mu1, real mu2, real nu1, real nu2, real rho) {'
-    '    if (y1 <= 0 || y2 <= 0) {'
-    '      return negative_infinity();'
-    '    }'
-    '    real shape1 = 0.5 * nu1;'
-    '    real shape2 = 0.5 * nu2;'
-    '    real rate1 = 0.5 * nu1 / mu1;'
-    '    real rate2 = 0.5 * nu2 / mu2;'
-    '    real u1 = gamma_cdf(y1 | shape1, rate1);'
-    '    real u2 = gamma_cdf(y2 | shape2, rate2);'
-    '    real z1;'
-    '    real z2;'
-    '    real one_minus_r2 = 1 - square(rho);'
-    '    real log_c;'
-    '    u1 = fmin(1 - 1e-10, fmax(1e-10, u1));'
-    '    u2 = fmin(1 - 1e-10, fmax(1e-10, u2));'
-    '    z1 = inv_Phi(u1);'
-    '    z2 = inv_Phi(u2);'
-    '    log_c = -0.5 * log(one_minus_r2)'
-    '      - 0.5 * (square(rho) * (square(z1) + square(z2)) - 2 * rho * z1 * z2) / one_minus_r2;'
-    '    return gamma_lpdf(y1 | shape1, rate1) + gamma_lpdf(y2 | shape2, rate2) + log_c;'
-    '  }'
-    };
+%The copula density text comes from psyrat_gamma_copula_tail_lines, which also
+%explains why its normal scores do not use gamma_cdf.
+copula_fun = psyrat_gamma_copula_tail_lines();
+dim_data = {}; dim_parameters = {}; dim_priors = {}; dim_predictor = {};
+if dynamic
+    % exp(2*s^2) must be integrable for each emitted half-normal prior.
+    widths = [p.sig_u f2{:,6}];
+    emitted = arrayfun(@(v)str2double(sprintf('%g',v)),widths);
+    if any(~isfinite(emitted) | emitted<=0 | emitted>=0.5)
+        error('psyrat:gamma18PriorScale', ...
+            'Gamma 18 requires all six emitted log-SD prior scales strictly between 0 and 0.5 for raw variance means.');
+    end
+    [copula_fun,dim_data,dim_parameters,dim_priors,dim_predictor] = ...
+        psyrat_shared_gamma_stan_parts(p,true,true);
+end
 
 %data-block crossed-index declarations (person + the five 2-D factors)
 data_idx = {
@@ -17657,7 +18585,7 @@ if threaded
         'array[NOBS] int<lower=1,upper=NOBS> seq;'
         'vector[NOBS] meas1;  // response variable for event 1'
         'vector[NOBS] meas2;  // response variable for event 2'
-        }; data_idx; {'}'}];
+        }; data_idx; dim_data(:); {'}'}];
     likelihood = {'target += reduce_sum(partial_log_lik, seq, grainsize, meas1, meas2, mu1, mu2, nu1, nu2, rho_e);'};
 else
     head = [{'functions {'}; copula_fun; {
@@ -17666,7 +18594,7 @@ else
         'int<lower=1> NOBS;  // number of paired observations'
         'vector[NOBS] meas1;  // response variable for event 1'
         'vector[NOBS] meas2;  // response variable for event 2'
-        }; data_idx; {'}'}];
+        }; data_idx; dim_data(:); {'}'}];
     likelihood = {
         'for (n in 1:NOBS) {'
         '  target += biv_scaled_chisq_copula_log_density(meas1[n], meas2[n], mu1[n], mu2[n], nu1[n], nu2[n], rho_e);'
@@ -17675,14 +18603,13 @@ else
 end
 
 %parameters: person 2-D mean block + the five 2-D factor blocks + global b_nu + rho_e
-param = {
-    'parameters {'
+param = [{'parameters {'}; dim_parameters(:); {
     'vector[2] b;  // per-event log-mean intercepts'
     'vector[2] b_nu;  // per-event GLOBAL log-nu intercepts (fixed dispersion)'
     'vector<lower=0>[2] sd_id;  // person mean SDs: [mean_1, mean_2]'
     'matrix[2, NSUB] z_id;  // standardized person effects'
     'cholesky_factor_corr[2] L_id;  // cross-event person-mean correlation'
-    };
+    }];
 for k = 1:nf
     param{end+1,1} = sprintf('vector<lower=0>[2] sd_%s;  // %s SD (per condition)',f2{k,1},f2{k,5}); %#ok<AGROW>
     param{end+1,1} = sprintf('matrix[2, %s] z_%s;  // %s standardized effects',f2{k,2},f2{k,1},f2{k,5}); %#ok<AGROW>
@@ -17725,7 +18652,7 @@ end
 model_top = [model_top; {
     '  nu1[n] = b_nu[1];'
     '  nu2[n] = b_nu[2];'
-    '}'
+    '}'}; dim_predictor(:); {
     'mu1 = exp(mu1);'
     'mu2 = exp(mu2);'
     'nu1 = exp(nu1);'
@@ -17737,7 +18664,7 @@ for k = 1:nf
     model_top{end+1,1} = sprintf('to_vector(z_%s) ~ std_normal();',f2{k,1}); %#ok<AGROW>
 end
 priors_fixed = {
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('L_id ~ lkj_corr_cholesky(%g);',p.lkj)
@@ -17749,7 +18676,15 @@ for k = 1:nf
 end
 prior_rho = {sprintf('rho_e ~ normal(0, %g);',p.rescor_sd)};
 
-mid = [param; tpar; model_top; priors_fixed; prior_fac; prior_rho; ...
+if dynamic
+    % Two observed visits give little information about the population visit SD.
+    % At the default scale (.35), the half-normal has finite exp(2*SD^2) mean.
+    priors_fixed{3} = sprintf('sd_id ~ normal(0, %g);',p.sig_u);
+    for k=1:nf
+        prior_fac{2*k-1} = sprintf('sd_%s ~ normal(0, %g);',f2{k,1},f2{k,6});
+    end
+end
+mid = [param; tpar; model_top; dim_priors(:); priors_fixed; prior_fac; prior_rho; ...
     {'// likelihood including all constants'}];
 
 %generated quantities: the person 2-D corr + the six cross-event correlations
@@ -17777,10 +18712,11 @@ function out = psyrat_gamma_extract_diff_trt_copula(fit, seed)
 %The two-facet analog of psyrat_gamma_extract_diff_copula: the observed-scale
 %components AND ALL cross-event covariances come from the reference's FULL Monte-
 %Carlo projection (owner decision 2026-07-13). Unlike the non-concurrent two-facet
-%extraction (psyrat_gamma_extract_diff_trt, which zeroes the trial-indexed and
-%residual cross-covariances), the CONCURRENT design shares the (person, occasion,
-%trial-position) cell across conditions, so the trial (bt), person x trial (bpi),
-%trial x occasion (boi) AND residual (pio_e) cross-covariances are all nonzero;
+%extraction (psyrat_gamma_extract_diff_trt, which zeroes the residual
+%cross-covariance), the CONCURRENT design shares the (person, occasion,
+%trial-position) cell across conditions, so its residual (pio_e) cross-covariance
+%is nonzero as well as the trial (bt), person x trial (bpi) and trial x occasion
+%(boi) ones;
 %the MC projection recovers them directly by ANOVA-decomposing the simulated
 %theta, alpha, delta into the seven two-facet components (p, i, o, pi, po, io,
 %pio_e). Feeding these per-event components + cross-covs into psyrat_diffrel_trt
@@ -17793,12 +18729,13 @@ function out = psyrat_gamma_extract_diff_trt_copula(fit, seed)
 %subsampled to bound cost). Returns id/trl/occ/tid/oid/to_varcov + b_sigma +
 %err_varcov (residual cross-cov -> er_cov) + rescor + provenance.
 
-%MC design size. The ANOVA component estimators are unbiased, so the posterior
-%MEAN of each component recovers the exact value at ANY design size (validated to
-%1-3% against the analytic psyrat_gamma_varcomps_trt/psyrat_gamma_crosscov_trt);
+%MC design size. For given parameters the ANOVA component estimators are unbiased
+%at ANY design size, before negative values are set to zero (validated to 1-3%
+%against the analytic psyrat_gamma_varcomps_trt/psyrat_gamma_crosscov_trt);
 %larger sizes only tighten the per-draw noise (and hence the CI). nsim_o must be
 %comfortably > 2 because the occasion facet has the fewest levels and is the
-%noisiest component.
+%noisiest component. G and D are ratios of the components and are not recovered
+%exactly (SCIENTIFIC_FORMULA_AUDIT.md, section 29).
 nsim_p = 150;   % simulated persons  per draw
 nsim_i = 40;    % simulated trials   per draw
 nsim_o = 8;     % simulated occasions per draw (>=2 required by vc_twofacet)
@@ -17882,7 +18819,8 @@ for d = 1:nd
     compPI(d,:) = localPinComp(vt.pi,   va.pi,   vd.pi);
     compPO(d,:) = localPinComp(vt.po,   va.po,   vd.po);
     compIO(d,:) = localPinComp(vt.io,   va.io,   vd.io);
-    compE(d,:)  = localPinComp(vt.pio_e,va.pio_e,vd.pio_e,true);   % residual: floor at eps
+    compE(d,:)  = localPinComp(vt.pio_e,va.pio_e,vd.pio_e, ...   % residual: above zero
+        eps*[mean(theta(:)) mean(alpha(:))].^2);
 end
 
 % map to REL.out fields (id->bp, trl->bt, occ->bo, tid->bpi, oid->bpo, to->boi)
@@ -18005,7 +18943,8 @@ for d = 1:nd
     compPI(d,:) = localPinComp(vt.pi,   va.pi,   vd.pi);
     compPO(d,:) = localPinComp(vt.po,   va.po,   vd.po);
     compIO(d,:) = localPinComp(vt.io,   va.io,   vd.io);
-    compE(d,:)  = localPinComp(vt.pio_e,va.pio_e,vd.pio_e,true);   % residual: floor at eps
+    compE(d,:)  = localPinComp(vt.pio_e,va.pio_e,vd.pio_e, ...   % residual: above zero
+        eps*[mean(theta(:)) mean(alpha(:))].^2);
 end
 
 % map to REL.out fields (id->bp, trl->bt, occ->bo, tid->bpi, oid->bpo, to->boi)
@@ -18029,17 +18968,14 @@ out.gamma_disp = struct('s_v', zeros(nd,2), 'cov_pv', zeros(nd,2), ...
     'disp_factor', ones(nd,2), 'is_diff_copula', true, 'is_global_nu', true);
 end
 
-function comp = localPinComp(vf, va, vd, isResid)
+function comp = localPinComp(vf, va, vd, low)
 %Assemble a [event1 event2 crosscov] triple with the difference component PINNED
 %to max(vc_delta,0): comp1 + comp2 - 2*crosscov = max(vd,0). Preserves the exact
-%reliability-from-vc_delta identity under MC-noise clipping. Residual variances are
-%floored at eps (the downstream log-SD encoding needs them strictly positive).
-if nargin < 4, isResid = false; end
-if isResid
-    c1 = max(vf,eps); c2 = max(va,eps);
-else
-    c1 = max(vf,0); c2 = max(va,0);
-end
+%reliability-from-vc_delta identity under MC-noise clipping. LOW: lower limits of the
+%two events. The downstream log-SD encoding needs residual variances above zero, so
+%theirs is eps times the squared mean score, which is the same limit in every unit.
+if nargin < 4, low = [0 0]; end
+c1 = max(vf,low(1)); c2 = max(va,low(2));
 cc = (c1 + c2 - max(vd,0)) ./ 2;
 comp = [c1, c2, cc];
 end
@@ -19039,7 +19975,7 @@ function stan_in = psyrat_build_stan_dodiff(priors,threaded)
 %and log-residual-SDs with subject (id) and trial random effects on both, over
 %the four fixed cells. Prior scales come from priors.dod (exposed 2026-09-05,
 %owner ruling; the defaults reproduce the brms-style constants this builder
-%used to hard-code, so the emitted text is unchanged at the defaults). The
+%used to hard-code, except b_cell, which was 10 before 0.1.2-beta). The
 %student-t degrees of freedom (10) are structural and stay fixed. 'threaded'
 %selects the within-chain reduce_sum form.
 if threaded
@@ -19316,8 +20252,8 @@ if gammascale == 2
         '// priors including all constants'
         'to_vector(z_id) ~ std_normal();'
         'to_vector(z_trl) ~ std_normal();'
-        sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
-        sprintf('b_sigma ~ normal(%g, %g);',p.sigma_center,p.sigma_sd)
+        sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
+        sprintf('b_sigma ~ normal(%s, %g);',psyrat_gamma_center_text(p.sigma_center),p.sigma_sd)
         sprintf('sd_id[1:4] ~ student_t(3, 0, %g);',p.sig_u)
         sprintf('sd_id[5:8] ~ student_t(3, 0, %g);',p.sig_sd)
         sprintf('sd_trl ~ student_t(3, 0, %g);',p.sig_trl)
@@ -19356,7 +20292,7 @@ mid = {
     '// priors including all constants'
     'to_vector(z_id) ~ std_normal();'
     'to_vector(z_trl) ~ std_normal();'
-    sprintf('b ~ normal(%g, %g);',p.mu_center,p.mu_sd)
+    sprintf('b ~ normal(%s, %g);',psyrat_gamma_center_text(p.mu_center),p.mu_sd)
     sprintf('b_nu ~ normal(%g, %g);',p.nu_center,p.nu_sd)
     sprintf('sd_id[1:4] ~ student_t(3, 0, %g);',p.sig_u)
     sprintf('sd_id[5:8] ~ student_t(3, 0, %g);',p.sig_nu)
@@ -22359,6 +23295,102 @@ stan_in = [head; tdata; mid; prior_lines; dim_prior; ...
     {'// likelihood including all constants'}; likelihood; {'}'}; genquant];
 end
 
+function out = local_gamma_ssrho_runfit(att,cmdstan_model_dir,stan_in,modelname,data,refresh,verbosity,nativespec)
+%One marginal fit of Gamma analysis 21, for psyrat_gamma_ssrho_fit.
+%
+%att is the attempt record of the estimator (see psyrat_gamma_ssrho_fit): the
+%number of chains, warmup and saved iterations, the seed, and the sampler
+%settings its policy fixes (target acceptance, tree-depth limit,
+%initialization radius, significant figures of the output files). Every one
+%of them is passed to the sampler from att, so the first attempt and the
+%retry differ only in what the estimator put there. No thread arguments and
+%no user sampler overrides are passed: the admission guard of analysis 21
+%refuses both.
+%
+%Returns a struct with
+%  files      - the chain output files, in chain order (none when failure is
+%               set). The files belong to this attempt alone and are read
+%               before control returns to the estimation wrapper.
+%  fit        - the fit object, for the convergence table of the caller.
+%  exit_codes - the exit code of each chain process (empty for a fit object
+%               that has no chain processes).
+%  failure    - '' or the text of psyrat_gamma_ssrho_wait that names a chain
+%               process that exited with an error code of its own; the
+%               estimator counts that attempt as failed. A chain stopped from
+%               outside, or one whose draws are never loaded, raises an error
+%               in psyrat_gamma_ssrho_wait instead.
+root = java.io.File(cmdstan_model_dir);
+if ~root.isAbsolute()
+    root = java.io.File(fullfile(pwd,cmdstan_model_dir));
+end
+cmdstan_model_dir = char(root.getAbsolutePath());
+[~,token] = fileparts(tempname(cmdstan_model_dir));
+workspace = fullfile(cmdstan_model_dir,sprintf('gamma21_a%02d_%s',att.number,token));
+%java.io.File.mkdir returns false if this name is already occupied. MATLAB
+%mkdir treats an existing folder as success, which would share its files.
+attemptdir = java.io.File(workspace);
+if ~attemptdir.mkdir()
+    error('psyrat_gamma_ssrho:attemptDirectory', ...
+        'Could not create a new Gamma 21 attempt directory at "%s". Check folder permissions and try again.',workspace);
+end
+[ok,attrib] = fileattrib(workspace);
+if ~ok || ~attrib.UserRead || ~attrib.UserWrite
+    %MatlabStan otherwise silently falls back to the shared MATLAB tempdir.
+    error('psyrat_gamma_ssrho:attemptDirectory', ...
+        'Gamma 21 needs a readable and writable attempt directory: "%s".',workspace);
+end
+workspace = attrib.Name;
+stan_control = struct('delta',att.delta,'max_depth',att.max_depth);
+fit = psyrat_run_stan(workspace,...
+    'model_code', stan_in,...
+    'model_name', modelname,...
+    'working_dir', workspace,...
+    'data', data,...
+    'iter', att.saved,...
+    'warmup', att.warmup,...
+    'chains', att.chains,...
+    'refresh', refresh,...
+    'verbose', verbosity,...
+    'file_overwrite', true,...
+    'control', stan_control,...
+    'seed', att.seed,...
+    'init', att.init,...
+    'sig_figs', att.sig_figs,...
+    'gamma21_build_guard', true,...
+    'native', nativespec);
+stop_chains = onCleanup(@() local_gamma_ssrho_stop_running(fit)); %#ok<NASGU>
+%Every chain process ends before any file is read. An error code of a chain
+%is returned here as a failed attempt; block() alone would stop the run.
+[exit_codes,failure] = psyrat_gamma_ssrho_wait(fit);
+files = {};
+if isempty(failure)
+    fit.block();
+    files = fit.output_file;
+    if iscell(files) && any(~strcmp(cellfun(@fileparts,files,'UniformOutput',false),workspace))
+        error('psyrat_gamma_ssrho:attemptFiles', ...
+            'Gamma 21 received a chain file outside its attempt directory: "%s".',workspace);
+    end
+end
+out = struct('files',{files},'fit',fit,'exit_codes',exit_codes,'failure',failure);
+end
+
+function local_gamma_ssrho_stop_running(fit)
+%On a MATLAB interruption during the wait, stop the processes of this fit.
+if ~isa(fit,'StanFit')
+    return
+end
+for c = 1:numel(fit.processes)
+    try
+        proc = fit.processes(c);
+        if proc.running
+            proc.stop();
+        end
+    catch err
+        warning('psyrat_gamma_ssrho:stopChain','Could not stop a Gamma 21 chain: %s',err.message);
+    end
+end
+end
+
 function fit = psyrat_run_stan(cmdstan_model_dir,varargin)
 %Test-only snapshot hook (W6 byte-identical safety net). When the
 %PSYRAT_EMIT_MODEL_FILE environment variable is set, write the generated Stan
@@ -22383,6 +23415,10 @@ end
 %independent and ignore these knobs). Runs after the snapshot hook so the
 %emitted Stan model text is never affected.
 varargin = psyrat_apply_sampler_overrides(varargin);
+[guard_gamma21,~] = psyrat_get_namevalue(varargin,'gamma21_build_guard');
+if guard_gamma21
+    varargin = psyrat_remove_namevalue(varargin,'gamma21_build_guard');
+end
 
 %Engine dispatch (native fallback). A 'native' spec - built at the call site by
 %psyrat_nativespec - carries the requested engine (0 auto / 1 cmdstan / 2 fitlme
@@ -22417,41 +23453,32 @@ if has_native
     fprintf('\nModel is being run in cmdstan\n');
 end
 
-%Preflight: the generated Stan models require CmdStan >= 2.26 (array[N] T
-%declaration syntax). Fail fast with a clear message rather than letting
-%CmdStan emit a cryptic compile error. Fail-open if the version is unknown.
-psyrat_require_min_cmdstan('2.26.0','error');
+% Bind preflight and estimation to the same canonical installation before
+% moving to the model working directory. An explicit fit override must agree.
+[~,stan_home] = psyrat_require_min_cmdstan([], 'error');
+stan_args = psyrat_pin_stan_home(varargin,stan_home);
+% Retain this function handle across the change of MATLAB's current folder.
+% An output directory must never supply a different Stan entry point.
+checkBundle = @psyrat_cmdstan_bundle_active;
 origdir = cd(cmdstan_model_dir);
 cleanObj = onCleanup(@() cd(origdir)); %#ok<NASGU>
-psyrat_repair_mstan_stan_home_file(false);
-varargin = psyrat_inject_stan_home(varargin);
-stan_args = varargin;
-fit = [];
-last_err = [];
+[active,detail] = checkBundle();
+if ~active
+    error('PsyRAT:cmdstanProvider','%s',detail);
+end
 
-for attempt = 1:2
-    try
+try
+    if guard_gamma21
+        fit = local_gamma21_run_stan(stan_args);
+    else
         fit = stan(stan_args{:});
-        return;
-    catch err
-        last_err = err;
-        if attempt == 1 && strcmp(err.identifier,'StanModel:stan_home:InputFormat')
-            retry_args = psyrat_inject_stan_home(stan_args,true);
-            if ~isequal(retry_args,stan_args)
-                stan_args = retry_args;
-                continue;
-            end
-        end
-        if attempt == 1 && psyrat_is_mstan_stan_home_parse_error(err)
-            psyrat_repair_mstan_stan_home_file(true);
-            continue;
-        end
-        break;
     end
+    return;
+catch last_err
 end
 
 [has_tpc,tpc_value] = psyrat_get_namevalue(stan_args,'threads_per_chain');
-if has_tpc && psyrat_is_unrecognized_arg_error(last_err,'threads_per_chain')
+if ~guard_gamma21 && has_tpc && psyrat_is_unrecognized_arg_error(last_err,'threads_per_chain')
     args_num_threads = psyrat_remove_namevalue(stan_args,'threads_per_chain');
     args_num_threads = [args_num_threads, {'num_threads',tpc_value}];
     try
@@ -22477,14 +23504,19 @@ if has_tpc && psyrat_is_unrecognized_arg_error(last_err,'threads_per_chain')
     end
 end
 
-if isempty(last_err)
-    error('stan:failed_without_exception',... %Error code and associated error
-        ['Stan execution failed without returning a fit and without an ',...
-        'exception object. How to fix: rerun and verify CmdStan/MatlabStan ',...
-        'installation and write permissions for the CmdStan output folder.']);
+rethrow(last_err);
 end
 
-rethrow(last_err);
+function fit = local_gamma21_run_stan(stan_args)
+%Bind the lock and the build to one installation. Stan() waits for Make and
+%starts sampling asynchronously, so this lease ends before the chain wait.
+idx = find(strcmpi(stan_args(1:2:end),'stan_home'),1);
+if isempty(idx)
+    error('psyrat_gamma_ssrho:cmdstanHome', ...
+        'Gamma 21 could not resolve its CmdStan installation. Set STAN_HOME to the CmdStan root and rerun.');
+end
+[lease,stan_args{2*idx}] = psyrat_gamma_ssrho_build_lock(stan_args{2*idx}); %#ok<ASGLU>
+fit = stan(stan_args{:});
 end
 
 function psyrat_write_emitted_model(emit_model_file,run_args)
@@ -22518,6 +23550,39 @@ end
 emit_native_file = getenv('PSYRAT_EMIT_NATIVE_FILE');
 if ~isempty(emit_native_file)
     psyrat_write_emitted_native_key(emit_native_file,run_args);
+end
+
+%Optional test-only data sidecar captures the actual Stan input to verify
+%design indices and moderator-column ordering before any fit is attempted.
+emit_data_file = getenv('PSYRAT_EMIT_DATA_FILE');
+if ~isempty(emit_data_file)
+    for k = 1:2:numel(run_args)
+        if ischar(run_args{k}) && strcmp(run_args{k},'data')
+            stan_data = run_args{k+1}; %#ok<NASGU>
+            save(emit_data_file,'stan_data');
+            break;
+        end
+    end
+end
+
+%Unit 9 (renewal battery): optional test-only sidecar of the arguments this
+%call would hand to the sampler, after the user's sampler overrides are
+%folded in exactly as below (psyrat_apply_sampler_overrides), without the
+%model code and the data (emitted above), the native spec, and the model
+%name and working folder (they name a per-run temporary folder). Inert
+%unless PSYRAT_EMIT_ARGS_FILE is set; the emitted model bytes are untouched.
+emit_args_file = getenv('PSYRAT_EMIT_ARGS_FILE');
+if ~isempty(emit_args_file)
+    folded = psyrat_apply_sampler_overrides(run_args);
+    drop = {'model_code','data','native','model_name','working_dir','gamma21_build_guard'};
+    keep = true(1,numel(folded));
+    for k = 1:2:numel(folded) - 1
+        if ischar(folded{k}) && any(strcmp(folded{k},drop))
+            keep([k k+1]) = false;
+        end
+    end
+    sampler_args = folded(keep); %#ok<NASGU>
+    save(emit_args_file,'sampler_args');
 end
 
 fid = fopen(emit_model_file,'w');
@@ -22562,410 +23627,21 @@ closeFid = onCleanup(@() fclose(fid)); %#ok<NASGU>
 fprintf(fid,'%s',native_key);
 end
 
-function psyrat_repair_mstan_stan_home_file(force_rewrite)
-%Repair malformed +mstan/stan_home.m produced by fixed-line rewrites.
-
-if nargin < 1 || isempty(force_rewrite)
-    force_rewrite = false;
-end
-
-stanmodel_path = which('StanModel.m');
-if isempty(stanmodel_path)
+function args = psyrat_pin_stan_home(args,home)
+idx = find(strcmpi(args(1:2:end),'stan_home'));
+if isempty(idx)
+    args = [args, {'stan_home',home}];
     return;
 end
-
-msdir = fileparts(stanmodel_path);
-stanhomefile = fullfile(msdir,'+mstan','stan_home.m');
-if exist(stanhomefile,'file') ~= 2
-    return;
+if numel(idx) ~= 1
+    error('PsyRAT:cmdstanVersion','Only one CmdStan home may be supplied.');
 end
-
-try
-    txt = fileread(stanhomefile);
-catch
-    return;
+candidate = mstan.cmdstan_pin(args{2*idx});
+if ~strcmp(candidate,home)
+    error('PsyRAT:cmdstanVersion', ...
+        'The supplied CmdStan home must agree with the selected pinned installation: %s.',home);
 end
-
-% Known corruption signature: envnames block references envnames{i}
-% without the surrounding for-loop.
-is_corrupt_envloop = contains(txt,'envnames = {') && ...
-    contains(txt,'envnames{i}') && ...
-    ~contains(txt,'for i = 1:length(envnames)');
-
-if ~force_rewrite && ~is_corrupt_envloop
-    return;
-end
-
-% Deliberately NO pinned-path preservation (adversarial wave, 2026-08-29).
-% An earlier template extracted any "d = '<path>';" line from the corrupted
-% file and emitted it as the top-priority candidate. Three things were wrong
-% with that: (1) the only writer of such a line is
-% psyrat_set_stanhome_default (psyrat_installdependents), whose pin is INERT
-% dead code in the canonical resolver (d is unconditionally overwritten), so
-% the "preservation" resurrected a stale install-time path ABOVE the
-% environment variables the design says must win; (2) the pinned rows were
-% the template's only interpolated rows, written as bare space-separated
-% tokens inside the cell literal, so the cell could not be constructed at
-% all (three-element rows against one-element rows -- the template had never
-% executed); (3) the strrep backslash-doubling on the pin predated the
-% %s-argument writer and would have emitted a broken Windows path. The
-% emitted file now matches the bundled +mstan/stan_home.m order exactly,
-% with no interpolation anywhere in the literal.
-
-new_lines = { ...
-    'function d = stan_home()'
-    '% Resolve CmdStan root directory for MatlabStan.'
-    ''
-    'd = '''';'
-    'cands = {};'
-    ''
-    'envnames = {''PSYRAT_TEST_CMDSTAN_PATH'',''STAN_HOME'',''CMDSTAN_HOME'',''CMDSTAN''};'
-    'for i = 1:length(envnames)'
-    '    v = strtrim(getenv(envnames{i}));'
-    '    if ~isempty(v)'
-    '        cands{end+1} = v; %#ok<AGROW>'
-    '    end'
-    'end'
-    ''
-    '% G43: managed home installs BEFORE the which()/path fallbacks, matching'
-    '% the bundled +mstan/stan_home.m order (env > home globs > MATLAB path);'
-    '% an earlier template emitted the which() blocks first, contradicting it.'
-    'homeDir = char(java.lang.System.getProperty(''user.home''));'
-    'if ~isempty(homeDir)'
-    '    dirPats = { ...'
-    '        fullfile(homeDir,''Documents'',''MATLAB'',''PsyRATDependents'',''cmdstan-*'') ...'
-    '        fullfile(homeDir,''Documents'',''PsyRATDependents'',''cmdstan-*'') ...'
-    '        fullfile(homeDir,''MATLAB'',''PsyRATDependents'',''cmdstan-*'') ...'
-    '        fullfile(homeDir,''cmdstan-*'') ...'
-    '        };'
-    '    for p = 1:length(dirPats)'
-    '        dd = dir(dirPats{p});'
-    '        dd = dd([dd.isdir]);'
-    '        dd = local_sort_by_cmdstan_version(dd);'
-    '        for j = 1:length(dd)'
-    '            cands{end+1} = fullfile(dd(j).folder,dd(j).name); %#ok<AGROW>'
-    '        end'
-    '    end'
-    'end'
-    ''
-    'v = which(''runCmdStanTests.py'');'
-    'if ~isempty(v)'
-    '    cands{end+1} = v; %#ok<AGROW>'
-    'end'
-    ''
-    'v = which(''stanc'');'
-    'if ~isempty(v)'
-    '    cands{end+1} = v; %#ok<AGROW>'
-    'end'
-    ''
-    'v = which(''makefile'');'
-    'if ~isempty(v)'
-    '    cands{end+1} = v; %#ok<AGROW>'
-    'end'
-    ''
-    'pth = strsplit(path,pathsep);'
-    'for i = 1:length(pth)'
-    '    cand = fullfile(pth{i},''runCmdStanTests.py'');'
-    '    if exist(cand,''file'') == 2'
-    '        cands{end+1} = cand; %#ok<AGROW>'
-    '    end'
-    'end'
-    ''
-    'normcands = cell(size(cands));'
-    'for i = 1:length(cands)'
-    '    normcands{i} = local_normalize_cmdstan_home(cands{i});'
-    'end'
-    'normcands = normcands(~cellfun(@isempty,normcands));'
-    'if ~isempty(normcands)'
-    '    [~,ia] = unique(normcands,''stable'');'
-    '    normcands = normcands(sort(ia));'
-    'end'
-    ''
-    'for i = 1:length(normcands)'
-    '    if local_is_cmdstan_home(normcands{i})'
-    '        d = normcands{i};'
-    '        return;'
-    '    end'
-    'end'
-    'end'
-    ''
-    'function tf = local_is_cmdstan_home(p)'
-    'tf = exist(fullfile(p,''makefile''),''file'') == 2 && ...'
-    '    exist(fullfile(p,''bin''),''dir'') == 7;'
-    'end'
-    ''
-    'function dd = local_sort_by_cmdstan_version(dd)'
-    '% Newest parseable cmdstan-X.Y.Z first; unparseable names after, in'
-    '% their original dir() order (G43).'
-    'ver = nan(numel(dd),3);'
-    'for k = 1:numel(dd)'
-    '    tok = regexp(dd(k).name,''^cmdstan-(\d+)\.(\d+)\.(\d+)$'',''tokens'',''once'');'
-    '    if ~isempty(tok)'
-    '        ver(k,:) = cellfun(@str2double,tok);'
-    '    end'
-    'end'
-    'parseable = find(~any(isnan(ver),2));'
-    'unparseable = find(any(isnan(ver),2));'
-    '[~,ord] = sortrows(ver(parseable,:),[-1 -2 -3]);'
-    'dd = [dd(parseable(ord)); dd(unparseable)];'
-    'end'
-    ''
-    'function p = local_normalize_cmdstan_home(p)'
-    'if isstring(p)'
-    '    p = char(p);'
-    'end'
-    'if isempty(p) || ~ischar(p)'
-    '    p = '''';'
-    '    return;'
-    'end'
-    'p = strtrim(p);'
-    'if isempty(p)'
-    '    return;'
-    'end'
-    ''
-    'if exist(p,''file'') == 2'
-    '    [pp,nm,ex] = fileparts(p);'
-    '    token = lower([nm ex]);'
-    '    if strcmp(token,''runcmdstantests.py'')'
-    '        p = pp;'
-    '    elseif strcmp(token,''stanc'') || strcmp(token,''stanc.exe'')'
-    '        p = fileparts(pp);'
-    '    elseif strcmp(token,''makefile'')'
-    '        p = pp;'
-    '    else'
-    '        p = pp;'
-    '    end'
-    'elseif exist(p,''dir'') == 7'
-    '    [pp,nm] = fileparts(p);'
-    '    if strcmpi(nm,''bin'') && exist(fullfile(pp,''makefile''),''file'') == 2'
-    '        p = pp;'
-    '    end'
-    'else'
-    '    p = '''';'
-    'end'
-    'end' ...
-    };
-
-fid = fopen(stanhomefile,'w');
-if fid == -1
-    return;
-end
-for i = 1:length(new_lines)
-    fprintf(fid,'%s\n',new_lines{i});
-end
-fclose(fid);
-end
-
-function tf = psyrat_is_mstan_stan_home_parse_error(err)
-tf = false;
-if nargin < 1 || isempty(err)
-    return;
-end
-try
-    msg = lower(err.message);
-catch
-    return;
-end
-tf = ~isempty(strfind(msg,'error using mstan.stan_home')); %#ok<STREMP>
-end
-
-function varargs_out = psyrat_inject_stan_home(varargs_in,force_replace)
-if nargin < 2
-    force_replace = false;
-end
-varargs_out = varargs_in;
-
-if mod(length(varargs_out),2) ~= 0
-    return;
-end
-
-argnames = varargs_out(1:2:end);
-stan_idx = find(strcmpi(argnames,'stan_home'),1);
-if ~isempty(stan_idx) && ~force_replace
-    stan_val = varargs_out{stan_idx*2};
-    if psyrat_is_cmdstan_home(stan_val)
-        return;
-    end
-end
-
-stan_home = psyrat_find_cmdstan_home;
-if isempty(stan_home)
-    return;
-end
-
-if isempty(stan_idx)
-    varargs_out = [varargs_out {'stan_home', stan_home}];
-else
-    varargs_out{stan_idx*2} = stan_home;
-end
-end
-
-function stan_home = psyrat_find_cmdstan_home
-stan_home = '';
-
-%G43: consult the central resolver FIRST. This helper was a FIFTH discovery
-%order the G43 filing itself missed (no STAN_HOME in its env list, no
-%~/cmdstan-* glob, lexicographic glob order), and it feeds the stan_home
-%argument injected at the stan() call -- so a STAN_HOME-only setup could pass
-%the (centralized) startup gate and then have the fit resolve a DIFFERENT
-%install here. psyrat_locate_cmdstan delegates to mstan.stan_home, so when it
-%answers, the injected home is by construction the one stan_home itself would
-%resolve. The legacy tiers below stay as a last resort for when it returns ''
-%(no valid install anywhere it looks), preserving the old behavior there.
-if ~isempty(which('psyrat_locate_cmdstan'))
-    stan_home = psyrat_locate_cmdstan();
-    if ~isempty(stan_home)
-        %deliberately NO setenv here, unlike the legacy tiers below. Their
-        %propagation exists because a legacy-tier answer can differ from
-        %what mstan.stan_home would resolve, so it must be pinned into the
-        %tier-1 env var to keep the session consistent. This branch's
-        %answer IS mstan.stan_home's answer, so pinning would add nothing
-        %except freezing the first fit's discovery for the whole session
-        %(overriding a STAN_HOME the user changes mid-session, and the
-        %newest-version-first sort if a newer install appears) --
-        %adversarial wave, 2026-08-29.
-        return;
-    end
-end
-
-cands = {};
-
-envnames = {'PSYRAT_TEST_CMDSTAN_PATH','CMDSTAN_HOME','CMDSTAN'};
-for i = 1:length(envnames)
-    v = strtrim(getenv(envnames{i}));
-    if ~isempty(v)
-        cands{end+1} = v; %#ok<AGROW>
-    end
-end
-
-if exist('PsyRATCmdStanDependencySetup','class')
-    try
-        projectRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-        paths = PsyRATCmdStanDependencySetup.resolvePaths(projectRoot);
-        if isfield(paths,'cmdstan') && ~isempty(paths.cmdstan)
-            cands{end+1} = paths.cmdstan; %#ok<AGROW>
-        end
-    catch
-    end
-end
-
-homeDir = char(java.lang.System.getProperty('user.home'));
-if ~isempty(homeDir)
-    dirPats = { ...
-        fullfile(homeDir,'Documents','MATLAB','PsyRATDependents','cmdstan-*') ...
-        fullfile(homeDir,'Documents','PsyRATDependents','cmdstan-*') ...
-        fullfile(homeDir,'MATLAB','PsyRATDependents','cmdstan-*') ...
-        };
-    for p = 1:length(dirPats)
-        dd = dir(dirPats{p});
-        for j = 1:length(dd)
-            if dd(j).isdir
-                cands{end+1} = fullfile(dd(j).folder,dd(j).name); %#ok<AGROW>
-            end
-        end
-    end
-end
-
-stan_home = psyrat_first_valid_cmdstan_home(cands);
-if ~isempty(stan_home)
-    setenv('PSYRAT_TEST_CMDSTAN_PATH', stan_home);
-    return;
-end
-
-v = which('runCmdStanTests.py');
-if ~isempty(v)
-    cands{end+1} = v; %#ok<AGROW>
-end
-
-v = which('stanc');
-if ~isempty(v)
-    cands{end+1} = v; %#ok<AGROW>
-end
-
-v = which('makefile');
-if ~isempty(v)
-    cands{end+1} = v; %#ok<AGROW>
-end
-
-pth = strsplit(path,pathsep);
-for i = 1:length(pth)
-    cand = fullfile(pth{i},'runCmdStanTests.py');
-    if exist(cand,'file') == 2
-        cands{end+1} = cand; %#ok<AGROW>
-    end
-end
-
-stan_home = psyrat_first_valid_cmdstan_home(cands);
-if ~isempty(stan_home)
-    setenv('PSYRAT_TEST_CMDSTAN_PATH', stan_home);
-end
-end
-
-function stan_home = psyrat_first_valid_cmdstan_home(cands)
-stan_home = '';
-normcands = cell(size(cands));
-for i = 1:length(cands)
-    normcands{i} = psyrat_normalize_cmdstan_home(cands{i});
-end
-normcands = normcands(~cellfun(@isempty,normcands));
-if ~isempty(normcands)
-    [~,ia] = unique(normcands,'stable');
-    cands = normcands(sort(ia));
-else
-    cands = {};
-end
-
-for i = 1:length(cands)
-    if psyrat_is_cmdstan_home(cands{i})
-        stan_home = cands{i};
-        return;
-    end
-end
-end
-
-function tf = psyrat_is_cmdstan_home(p)
-p = psyrat_normalize_cmdstan_home(p);
-if isempty(p) || exist(p,'dir') ~= 7
-    tf = false;
-    return;
-end
-tf = (exist(fullfile(p,'makefile'),'file') == 2) && ...
-    (exist(fullfile(p,'bin'),'dir') == 7);
-end
-
-function p = psyrat_normalize_cmdstan_home(p)
-if isstring(p)
-    p = char(p);
-end
-if isempty(p) || ~ischar(p)
-    p = '';
-    return;
-end
-p = strtrim(p);
-if isempty(p)
-    return;
-end
-
-if exist(p,'file') == 2
-    [pp,nm,ex] = fileparts(p);
-    token = lower([nm ex]);
-    if strcmp(token,'runcmdstantests.py')
-        p = pp;
-    elseif strcmp(token,'stanc') || strcmp(token,'stanc.exe')
-        p = fileparts(pp);
-    elseif strcmp(token,'makefile')
-        p = pp;
-    else
-        p = pp;
-    end
-elseif exist(p,'dir') == 7
-    [pp,nm] = fileparts(p);
-    if strcmpi(nm,'bin') && exist(fullfile(pp,'makefile'),'file') == 2
-        p = pp;
-    end
-else
-    p = '';
-end
+args{2*idx} = home;
 end
 
 function threading = psyrat_resolve_within_chain_threading(withinchain,nchains)
@@ -23472,12 +24148,28 @@ if ismember('Dim2_z',dtable.Properties.VariableNames)
 end
 end
 
-function convstats = psyrat_storeconv(fit,trt)
+function out = psyrat_extract_shared_gamma(fit,out,group,fields)
+% Keep all draws and the event-interleaved slope layout used by the surfaces.
+for j=1:numel(fields)
+    key = fields{j};
+    draws = fit.extract('pars',key).(key);
+    out.(key){1,group} = num2cell(draws);
+end
+for field = {'b_dim','b_nu_dim'}
+    key = field{1};
+    draws = fit.extract('pars',key).(key);
+    slopes = reshape(permute(draws,[1 3 2]),size(draws,1),[]);
+    out.(key){1,group} = num2cell(slopes);
+end
+end
+
+function convstats = psyrat_storeconv(fit,trt,gaussian9)
 %pull out r_hats from Stanfit model
 
 if nargin < 2
     trt = 0;
 end
+if nargin < 3, gaussian9 = false; end
 
 %native engines (fitlme/HMC) carry their own convergence cell in the same
 %{'name','n_eff','r_hat'} layout psyrat_checkconv reads, so return it directly
@@ -23490,15 +24182,19 @@ if isa(fit,'PsyRATNativeFit')
     return;
 end
 
-%pull summary using the print function
-%there's no other way to get at the r_hat values, so output will also be
-%printed in the command window
+%Keep the full diagnostic input. For static Gaussian DoD, hide generated
+%person-only residual variance rows from the displayed summary.
 try
-    output = print(fit);
+    if gaussian9
+        printed = evalc('output = print(fit);');
+        fprintf('%s',psyrat_gaussian9_console_summary(printed));
+    else
+        output = print(fit);
+    end
 catch err
     warning('conv:printfallback',... %Warning code and associated warning
-        strcat('Unable to parse convergence output with print(fit). ',...
-        'Falling back to direct stansummary call. Details: ',err.message));
+        strcat('Unable to parse convergence output with print(fit).',...
+        ' Falling back to direct stansummary call. Details:',[' ' err.message]));
     output = psyrat_stansummary_output(fit);
 end
 
@@ -23555,8 +24251,9 @@ convstats=psyrat_diagnostic_table(rows,info,source,modeldata,expected);
 
 %record the HMC divergent-transition count for this fit in the header cell
 %(column 4). It rides along with the convergence table without disturbing the
-%{name,n_eff,r_hat} columns: psyrat_checkconv indexes columns 1-3 of rows
-%2:end only, so column 4 and the header row are never read there. The count is
+%{name,n_eff,r_hat} columns: psyrat_checkconv takes its values from columns 1-3
+%of rows 2:end, and reads the header row only for the schema record (through
+%psyrat_diagnostic_metadata), so this count does not enter the gate. It is
 %totalled later by psyrat_total_divergences. Report-only: divergences are
 %surfaced to the user but never change the converged flag.
 convstats{1,4} = local_count_divergences(fit);
@@ -23581,20 +24278,28 @@ ndiv = NaN;
 try
     s = fit.extract('pars','divergent__');
     if isstruct(s) && isfield(s,'divergent__')
-        ndiv = sum(s.divergent__(:));
+        ndiv = local_count_divergence_flags(s.divergent__);
+        return
     end
 catch
-    ndiv = NaN;   %name absent on this Stan/version -> try the older one
+    % Name absent on this Stan version. Try the older one.
 end
-if isnan(ndiv)
-    try
-        s = fit.extract('pars','n_divergent__');
-        if isstruct(s) && isfield(s,'n_divergent__')
-            ndiv = sum(s.n_divergent__(:));
-        end
-    catch
-        ndiv = NaN;   %diagnostic not available -> not assessed
+try
+    s = fit.extract('pars','n_divergent__');
+    if isstruct(s) && isfield(s,'n_divergent__')
+        ndiv = local_count_divergence_flags(s.n_divergent__);
     end
+catch
+    % Diagnostic unavailable.
+end
+end
+
+function ndiv = local_count_divergence_flags(flags)
+% An empty or malformed extraction cannot establish zero divergences.
+ndiv = NaN;
+if (isnumeric(flags) || islogical(flags)) && isreal(flags) && ...
+        ~isempty(flags) && isvector(flags) && all(flags == 0 | flags == 1)
+    ndiv = nnz(flags);
 end
 end
 
@@ -23636,7 +24341,8 @@ try
     csvfile = [tempname '.csv'];
     cmd = ['"' summary_bin '" --sig_figs=8 --csv_filename="' csvfile '" ' ...
         strtrim(strjoin(quoted,' '))];
-    [status,~] = system(cmd);
+    args = [{summary_bin,'--sig_figs=8',['--csv_filename=' csvfile]} reshape(files,1,[])];
+    [status,~] = system(mstan.cmdstan_child_shell(cmd,args));
     if status ~= 0 || exist(csvfile,'file') ~= 2
         rows = cell(0,6);
     else
@@ -23686,7 +24392,8 @@ joined_files = strtrim(strjoin(quoted,' '));
 
 if exist(summary_bin,'file') == 2
     cmd = ['"' summary_bin '" --sig_figs=2 ' joined_files];
-    [status,cmdout] = system(cmd);
+    args = [{summary_bin,'--sig_figs=2'} reshape(files,1,[])];
+    [status,cmdout] = system(mstan.cmdstan_child_shell(cmd,args));
     if status == 0
         output = regexp(cmdout,'\r\n|\n','split');
         output = output(~cellfun('isempty',output));
@@ -23696,7 +24403,8 @@ end
 
 if exist(legacy_bin,'file') == 2
     cmd = ['"' legacy_bin '" --sig_figs=2 ' joined_files];
-    [status,cmdout] = system(cmd);
+    args = [{legacy_bin,'--sig_figs=2'} reshape(files,1,[])];
+    [status,cmdout] = system(mstan.cmdstan_child_shell(cmd,args));
     if status == 0
         output = regexp(cmdout,'\r\n|\n','split');
         output = output(~cellfun('isempty',output));
@@ -23734,20 +24442,28 @@ elseif trt == 33
     %ruling H, and the case block routes gammascale = 2 to code 51. Do not widen
     %this code to serve both: it names b_nu, which the location-scale model never
     %declares.
+    %
+    %The sampler moves cell coordinates (psyrat_gamma_trt_cellcoord). They are
+    %monitored as well (w_*, u_po*, L_* and level_total): b is drawn afresh in
+    %generated quantities, and fresh draws cannot show that the chains mixed.
     inp2check = {'lp__' 'b' 'b_nu' 'sd_id' ...
         'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
-        'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot'};
+        'cor_id' 'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot' ...
+        'w_' 'u_po' 'L_' 'level_total'};
 elseif trt == 34
     %Gamma / scaled-chi-square four-event difference-of-differences (analysis 9):
-    %the per-cell log-mean/log-nu intercepts and the 8-D person / 4-D trial SDs.
-    %The cross-cell correlation matrices are excluded (their constant unit
-    %diagonals have no R-hat); the free SDs and intercepts capture convergence.
+    %the per-cell log-mean/log-nu intercepts, the 8-D person / 4-D trial SDs, and
+    %the correlations between the four cells, which enter the coefficient (G234).
+    %'cor_id' also covers all of cor_id_full. Its correlation of a participant's mean
+    %and log-nu within a cell enters the coefficient too. Its other entries do not,
+    %but come from the same sampled factor; codes 33 and 118 check them as well.
+    %psyrat_constant_contract excuses the unit diagonals, which have no R-hat.
     %
     %gammascale = 1 ONLY. Analysis 9 gained a location-scale variant under owner
     %ruling H, and the case block routes gammascale = 2 to code 52. Do not widen
     %this code to serve both: it names b_nu, which the location-scale model never
     %declares.
-    inp2check = {'lp__' 'b' 'b_nu' 'sd_id' 'sd_trl'};
+    inp2check = {'lp__' 'b' 'b_nu' 'sd_id' 'sd_trl' 'cor_id' 'cor_trl'};
 elseif trt == 35
     %Gamma / scaled-chi-square ONE-facet dynamic/conditional reliability
     %(analysis 11): the gamma one-facet person block (trt==30) plus the two
@@ -23773,6 +24489,17 @@ elseif trt == 37
     %log-mean/log-nu intercepts, the 4-D person block and 2-D trial block SDs, and
     %the cross-event person-mean/trial correlations.
     inp2check = {'lp__' 'b' 'b_nu' 'sd_id' 'sd_trl' 'cor_p' 'cor_i'};
+elseif trt == 118
+    % Design 18: joint paired Gamma likelihood with shared event shapes, trial +
+    % occasion. The sampled cell coordinates are monitored as in code 33.
+    inp2check = {'lp__' 'b' 'b_nu' 'b_dim' 'b_nu_dim' 'sd_id' 'sd_trl' ...
+        'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' 'cor_id' 'cor_p' 'cor_t' 'cor_o' 'cor_pt' ...
+        'cor_po' 'cor_ot' 'rho_e' ...
+        'w_' 'u_po' 'L_' 'level_total'};
+elseif trt == 117
+    % Design 17 joint paired Gamma likelihood with shared event shapes.
+    inp2check = {'lp__' 'b' 'b_nu' 'b_dim' 'b_nu_dim' ...
+        'sd_id' 'sd_trl' 'cor_p' 'cor_i' 'rho_e'};
 elseif trt == 38
     %Gamma / scaled-chi-square CONCURRENT (Gaussian-copula) two-event difference
     %score (analysis 7, diffrescor=2): the case-7 free parameters (trt==31) plus
@@ -23784,7 +24511,8 @@ elseif trt == 39
     %free parameters (trt==33) plus the copula residual correlation rho_e.
     inp2check = {'lp__' 'b' 'b_nu' 'sd_id' ...
         'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
-        'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot' 'rho_e'};
+        'cor_id' 'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot' 'rho_e' ...
+        'w_' 'u_po' 'L_' 'level_total'};
 elseif trt == 40
     %Gamma / scaled-chi-square CONCURRENT (Gaussian-copula) SUBJECT-LEVEL two-event
     %difference score (analysis 8, diffrescor=2): the emitted model is the case-7
@@ -23952,22 +24680,19 @@ elseif trt == 51
     %at all while the run still reported a convergence verdict.
     inp2check = {'lp__' 'b' 'b_sigma' 'sd_id' ...
         'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
-        'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot'};
+        'cor_id' 'cor_p' 'cor_o' 'cor_t' 'cor_po' 'cor_pt' 'cor_ot' ...
+        'w_' 'u_po' 'L_' 'level_total'};
 elseif trt == 52
     %Gamma / scaled-chi-square LOCATION-SCALE four-event difference-of-differences
     %(analysis 9, gammascale=2, NON-concurrent). Code 34's list with
-    %b_nu -> b_sigma; the 8-D person and 4-D trial SDs are unchanged, because the
+    %b_nu -> b_sigma, and without cor_id_full, which this coefficient does not use; the 8-D person and 4-D trial SDs are unchanged, because the
     %location-scale variant alters only the scale submodel and leaves the mean
     %submodel identical. Same relationship to 34 as 51 has to 33 and 49 to 31.
-    %
-    %The cross-cell correlation matrices stay excluded for the same reason code 34
-    %excludes them (their constant unit diagonals have no R-hat), not because the
-    %parameterization changed.
     %
     %Why not reuse code 34: it names b_nu, which prefixes NOTHING in this model
     %(psyrat_hasprefix is strncmp), so the scale submodel would be monitored not
     %at all while the run still reported a convergence verdict.
-    inp2check = {'lp__' 'b' 'b_sigma' 'sd_id' 'sd_trl'};
+    inp2check = {'lp__' 'b' 'b_sigma' 'sd_id' 'sd_trl' 'cor_id[' 'cor_trl'};
 elseif trt == 53
     %Gamma / scaled-chi-square LOCATION-SCALE trial+occasion TWO-facet
     %dynamic/conditional reliability (analysis 14, gammascale=2). This is code 45's
@@ -24127,6 +24852,37 @@ elseif trt == 62
     inp2check = {'lp__' 'b' 'b_sigma' 'b_dim' 'b_sigma_dim' ...
         'sd_id' 'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
         'cor_id' 'cor_trl' 'cor_occ' 'cor_tid' 'cor_oid' 'cor_to'};
+elseif trt == 63
+    %Gamma LS nonconcurrent dynamic two-facet difference, analysis 15. The sampled
+    %cell coordinates are monitored as in code 51, because b and r_id are drawn afresh
+    %in generated quantities, and fresh draws cannot show that the chains mixed.
+    inp2check = {'lp__' 'b' 'b_sigma' 'b_dim' 'b_sigma_dim' ...
+        'sd_id' 'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
+        'cor_id' 'cor_t' 'cor_o' 'cor_pt' 'cor_po' 'cor_ot' 'r_id' ...
+        'w_' 'u_po' 'L_' 'level_total'};
+elseif trt == 64
+    %Gamma LS nonconcurrent dynamic two-facet difference, analysis 16. The sampled
+    %cell coordinates are monitored as in code 51, because b and r_id are drawn afresh
+    %in generated quantities, and fresh draws cannot show that the chains mixed.
+    inp2check = {'lp__' 'b' 'b_sigma' 'b_dim' 'b_sigma_dim' ...
+        'sd_id' 'sd_trl' 'sd_occ' 'sd_tid' 'sd_oid' 'sd_to' ...
+        'cor_id' 'cor_t' 'cor_o' 'cor_pt' 'cor_po' 'cor_ot' 'r_id' ...
+        'w_' 'u_po' 'L_' 'level_total'};
+elseif trt == 65
+    %Gamma / scaled-chi-square one-facet dynamic CONCURRENT difference with a
+    %PARTICIPANT-SPECIFIC residual correlation (analysis 21, family='gamma' +
+    %gammascale=2): the marginal fit of its three-stage estimator
+    %(psyrat_gamma_ssrho_fit).
+    %
+    %The fitted program is the stage-1 margins program of analysis 19, byte for
+    %byte, so the list is code 57's verbatim. No residual correlation is a
+    %sampled parameter of it: the participant correlations are estimated
+    %afterwards on retained marginal draws and carry their own checks in
+    %REL.out.ssrho. A separate code rather than reusing 57 for the reason 57
+    %itself gives: psyrat_convprefix records WHICH design was fit, and analyses
+    %19 and 21 must stay distinguishable in that record.
+    inp2check = {'lp__' 'b' 'b_sigma' 'b_dim' 'b_sigma_dim' ...
+        'sd_id' 'sd_trl' 'cor_p' 'cor_i'};
 elseif trt == 0
     %Gaussian one-facet family (analyses 1-4): the grand mean plus all three
     %variance components of the p x i design.

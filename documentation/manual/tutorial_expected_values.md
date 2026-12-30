@@ -15,18 +15,21 @@ from memory, from a test fixture, or from a run at different settings.
 Reading a value: reliability coefficients are reported to two decimals with no
 leading zero, standard deviations and SEMs in microvolts to two decimals, and
 credible intervals as bracketed pairs, matching the chapters' checkpoint
-policy (exact reference values, a "within about .02" acceptance band, and the
-troubleshooting chapter's section 18.3 for what to do when a checkpoint
-misses).
+policy (exact reference values, and section 18.4 of the troubleshooting
+chapter for what to do when a checkpoint misses).
 
 ## Provenance (fill once per capture session)
 
+These entries hold for the runs QS, T1, T3, and T4. Run T2, the timing of Chapter 3, and
+the parity check of Chapter 14 come from the earlier capture of 2026-09-02 and 2026-09-03
+(CmdStan 2.38.0, MATLAB R2025b Update 5). The import walkthrough involves no fit.
+
 | Field | Value |
 |---|---|
-| Capture date | 2026-09-03 (regenerated datasets; the 2026-09-02 values were superseded) |
+| Capture date | 2026-12-25 (34 of the 128 checked values differ from the capture of 2026-09-03, on the same datasets) |
 | Toolbox version | the version printed in the startup banner at capture (the literal is single-sourced in index.md and not repeated here; the production ledger records the development revision) |
-| CmdStan version | 2.38.0 |
-| MATLAB version | R2025b Update 5 (25.2.0.3177638) |
+| CmdStan version | 2.40.0 |
+| MATLAB version | R2025b Update 7 (25.2.0.3360999) |
 | Estimation engine | cmdstan |
 | Operating system | macOS 26.3.1 (Apple silicon) |
 
@@ -40,7 +43,7 @@ participants.
 
 | Slug | Value |
 |---|---|
-| quickstart_dep_pt | .72 |
+| quickstart_dep_pt | .71 |
 | quickstart_dep_ci | [.56, .83] |
 | quickstart_nincl80_grpA | 0 |
 | quickstart_cut80_grpA_n | 38 |
@@ -48,7 +51,7 @@ participants.
 
 ## Observed timings (chapter 3)
 
-Wall-clock observations on the capture machine, recorded once.
+Wall-clock observations on the capture machine, recorded once, with CmdStan 2.38.0.
 
 | Slug | Value |
 |---|---|
@@ -93,11 +96,11 @@ dependability-versus-trials figure at 50 trials.
 | t1_overall70_grpB_inccor_meantrl | 30.0 |
 | t1_overall80_grpA_nincl | 0 |
 | t1_overall80_grpB_nincl | 0 |
-| t1_cut70_grpA_incerr_dep | .70 [.55, .83] |
+| t1_cut70_grpA_incerr_dep | .70 [.54, .82] |
 | t1_cut70_grpA_incerr_n | 22 |
 | t1_cut70_grpA_inccor_dep | .70 [.58, .81] |
 | t1_cut70_grpA_inccor_n | 18 |
-| t1_cut70_grpB_incerr_dep | .70 [.52, .84] |
+| t1_cut70_grpB_incerr_dep | .71 [.52, .84] |
 | t1_cut70_grpB_incerr_n | 32 |
 | t1_cut70_grpB_inccor_dep | .70 [.57, .82] |
 | t1_cut70_grpB_inccor_n | 20 |
@@ -111,17 +114,17 @@ dependability-versus-trials figure at 50 trials.
 | t1_plot_grpB_inccor_dep50 | .85 |
 | t1_var_grpA_incerr_betsd | 1.85 |
 | t1_var_grpA_incerr_witsd | 5.48 |
-| t1_var_grpA_incerr_trlsd | 0.43 |
+| t1_var_grpA_incerr_trlsd | 0.44 |
 | t1_var_grpA_incerr_icc | .10 |
 | t1_var_grpA_incerr_sem | 1.03 |
 | t1_var_grpA_inccor_betsd | 1.88 |
-| t1_var_grpA_inccor_witsd | 4.98 |
+| t1_var_grpA_inccor_witsd | 4.99 |
 | t1_var_grpA_inccor_trlsd | 1.01 |
 | t1_var_grpA_inccor_icc | .12 |
 | t1_var_grpA_inccor_sem | 0.91 |
-| t1_var_grpB_incerr_betsd | 2.17 |
+| t1_var_grpB_incerr_betsd | 2.18 |
 | t1_var_grpB_incerr_witsd | 7.59 |
-| t1_var_grpB_incerr_trlsd | 1.14 |
+| t1_var_grpB_incerr_trlsd | 1.13 |
 | t1_var_grpB_incerr_icc | .08 |
 | t1_var_grpB_incerr_sem | 1.31 |
 | t1_var_grpB_inccor_betsd | 1.84 |
@@ -130,29 +133,33 @@ dependability-versus-trials figure at 50 trials.
 | t1_var_grpB_inccor_icc | .11 |
 | t1_var_grpB_inccor_sem | 0.95 |
 | t1_rec_grpA_incerr_betsd_pt | 1.85 |
-| t1_rec_grpA_incerr_betsd_ci | [1.30, 2.54] |
+| t1_rec_grpA_incerr_betsd_ci | [1.29, 2.53] |
 | t1_rec_grpA_incerr_witsd_pt | 5.48 |
 | t1_rec_grpA_incerr_witsd_ci | [5.23, 5.75] |
-| t1_rec_grpA_incerr_trlsd_pt | 0.43 |
-| t1_rec_grpA_incerr_trlsd_ci | [0.02, 1.04] |
+| t1_rec_grpA_incerr_trlsd_pt | 0.44 |
+| t1_rec_grpA_incerr_trlsd_ci | [0.02, 1.05] |
 | t1_rec_grpA_inccor_betsd_pt | 1.88 |
-| t1_rec_grpA_inccor_betsd_ci | [1.41, 2.47] |
-| t1_rec_grpA_inccor_witsd_pt | 4.98 |
+| t1_rec_grpA_inccor_betsd_ci | [1.41, 2.49] |
+| t1_rec_grpA_inccor_witsd_pt | 4.99 |
 | t1_rec_grpA_inccor_witsd_ci | [4.79, 5.19] |
-| t1_rec_grpB_incerr_betsd_pt | 2.17 |
-| t1_rec_grpB_incerr_betsd_ci | [1.43, 3.06] |
+| t1_rec_grpB_incerr_betsd_pt | 2.18 |
+| t1_rec_grpB_incerr_betsd_ci | [1.43, 3.08] |
 | t1_rec_grpB_incerr_witsd_pt | 7.59 |
 | t1_rec_grpB_incerr_witsd_ci | [7.24, 7.95] |
 | t1_rec_grpB_inccor_betsd_pt | 1.84 |
-| t1_rec_grpB_inccor_betsd_ci | [1.37, 2.45] |
+| t1_rec_grpB_inccor_betsd_ci | [1.36, 2.45] |
 | t1_rec_grpB_inccor_witsd_pt | 5.09 |
 | t1_rec_grpB_inccor_witsd_ci | [4.89, 5.30] |
 
 ## Run T2: test-retest tutorial (chapter 11)
 
+Historical. These values were recorded with CmdStan 2.38.0 from a fit with
+divergent transitions. The release check does not refit this tutorial, and no
+release claims to reproduce its values.
+
 Dataset `test_data/manual_ern_testretest.csv`; both events, both occasions;
-4 chains, 10,000 warmup, 10,000 sampling, seed 12345 (the chapter raises the
-iteration counts and says so). Cutoff blocks read from the viewer at the
+4 chains, 10,000 warmup, 10,000 sampling, seed 12345 (the Appendix D example
+uses these counts, and Chapter 11 asks you to record your own). Cutoff blocks read from the viewer at the
 criterion settings the chapter names (CE70, CES50, CS50).
 
 | Slug | Value |
@@ -221,27 +228,27 @@ other preferences at defaults (4 chains, 5,000 warmup, 5,000 sampling, seed
 | t3_overall70_grpA_diff_rel | .40 |
 | t3_overall70_grpB_incerr_dep | .72 |
 | t3_overall70_grpB_incerr_meantrl | 34.4 |
-| t3_overall70_grpB_inccor_dep | .78 |
+| t3_overall70_grpB_inccor_dep | .77 |
 | t3_overall70_grpB_inccor_meantrl | 30.0 |
 | t3_overall70_grpB_diff_rel | .46 |
 | t3_gen_grpA_diff_rel | .41 |
 | t3_gen_grpB_diff_rel | .47 |
-| t3_cut70_grpA_incerr_dep | .70 [.55, .82] |
-| t3_cut70_grpA_incerr_n | 22 |
-| t3_cut70_grpA_inccor_dep | .71 [.59, .81] |
+| t3_cut70_grpA_incerr_dep | .71 [.56, .82] |
+| t3_cut70_grpA_incerr_n | 23 |
+| t3_cut70_grpA_inccor_dep | .71 [.58, .81] |
 | t3_cut70_grpA_inccor_n | 19 |
 | t3_cut70_grpA_diff_rel | .70 [.39, .87] |
-| t3_cut70_grpA_diff_n | 114 |
-| t3_cut70_grpB_incerr_dep | .71 [.53, .83] |
+| t3_cut70_grpA_diff_n | 113 |
+| t3_cut70_grpB_incerr_dep | .70 [.53, .83] |
 | t3_cut70_grpB_incerr_n | 32 |
 | t3_cut70_grpB_inccor_dep | .71 [.58, .82] |
 | t3_cut70_grpB_inccor_n | 21 |
-| t3_cut70_grpB_diff_rel | .70 [.40, .87] |
+| t3_cut70_grpB_diff_rel | .70 [.41, .87] |
 | t3_cut70_grpB_diff_n | 97 |
-| t3_alldiff_grpA_bpcov | 1.66 |
+| t3_alldiff_grpA_bpcov | 2.74 |
 | t3_alldiff_grpA_errcov | 0.00 |
 | t3_alldiff_grpA_icc1 | .02 |
-| t3_alldiff_grpB_bpcov | 1.68 |
+| t3_alldiff_grpB_bpcov | 2.82 |
 | t3_alldiff_grpB_icc1 | .03 |
 
 ## Run T4: splits tutorial (chapter 13)
@@ -255,7 +262,7 @@ interval.
 
 | Slug | Value |
 |---|---|
-| t4_rhat_max | 1.00 |
+| t4_rhat_max | 1.01 |
 | t4_ndivergent | 0 |
 | t4_nsplits | 16 |
 | t4_nocc | 1 |
@@ -264,17 +271,17 @@ interval.
 | t4_dep_high | .98 |
 | t4_gen_pt | .97 |
 | t4_gen_low | .96 |
-| t4_gen_high | .99 |
+| t4_gen_high | .98 |
 | t4_sem_abs | 0.39 |
 | t4_sem_rel | 0.37 |
-| t4_vc_sigma_p_est | 5.52 |
-| t4_vc_sigma_p_ci | [3.37, 9.03] |
-| t4_vc_sigma_s_est | 0.24 |
-| t4_vc_sigma_s_ci | [0.08, 0.56] |
-| t4_vc_sigma_ps_est | 0.71 |
-| t4_vc_sigma_ps_ci | [0.28, 1.13] |
-| t4_vc_sigma_item_est | 21.49 |
-| t4_vc_sigma_item_ci | [13.78, 30.85] |
+| t4_vc_sigma_p_est | 5.46 |
+| t4_vc_sigma_p_ci | [3.33, 8.88] |
+| t4_vc_sigma_s_est | 0.25 |
+| t4_vc_sigma_s_ci | [0.08, 0.58] |
+| t4_vc_sigma_ps_est | 0.73 |
+| t4_vc_sigma_ps_ci | [0.31, 1.16] |
+| t4_vc_sigma_item_est | 21.04 |
+| t4_vc_sigma_item_ci | [13.52, 30.01] |
 | t4_dep_ns3 | .87 |
 | t4_dep_ns12 | .96 |
 

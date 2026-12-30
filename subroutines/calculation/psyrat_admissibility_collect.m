@@ -1,4 +1,4 @@
-function note = psyrat_admissibility_collect(relsummary)
+function note = psyrat_admissibility_collect(relsummary,gaussian9)
 %Gather the admissibility records scattered across a summary into one note
 %
 %note = psyrat_admissibility_collect(relsummary)
@@ -45,6 +45,10 @@ function note = psyrat_admissibility_collect(relsummary)
 %     <http://www.gnu.org/licenses/>.
 %
 
+if nargin < 2
+    gaussian9 = false;
+end
+
 note = '';
 
 %fail open: a diagnostic must never be the reason a viewer or export breaks
@@ -70,7 +74,7 @@ for gloc = 1:numel(relsummary.group)
     end
 end
 
-note = psyrat_admissibility_note(adm_all);
+note = psyrat_admissibility_note(adm_all,gaussian9);
 
 end
 

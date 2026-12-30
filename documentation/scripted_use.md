@@ -1,15 +1,15 @@
 # Scripted (command-line) use of PsyRAT
 
-PsyRAT is GUI-first, but every analysis the Process New Data workflow runs can
-also be run from a script with `psyrat_run`. The scripted path is not a second
-implementation: it builds the same `psyrat_prefs`/`psyrat_data` scaffold the GUI
-builds and calls the same shared estimation code. Given the same inputs, the same
-settings, and the same seed, a scripted run produces the same variance
-components, the same convergence diagnostics, and the same saved `.psyrat` file
-as the GUI. Two settings differ by default: `psyrat_run` runs headless
+Use `psyrat_run` to specify the design and settings in a script. It shares
+estimation code with the GUI. For [Tutorial 2](manual/11_tutorial-test-retest.md),
+check the diagnostics from your actual run. The archived fit had divergences,
+and agreement between the current GUI and script has not been established.
+
+Two settings differ by default: `psyrat_run` runs headless
 (`'interactive', false`), so on non-convergence it doubles the iterations and
-refits automatically where the GUI asks first, and it never renders trace plots
-(Chapter 14 of the manual covers both).
+refits automatically (up to four times) where the GUI asks first. Gamma analyses
+15, 16 and 21 are the exceptions (Section 14.3 of the manual). Trace plots are
+available in the GUI only: `psyrat_run` never renders them (Chapter 14 covers both).
 
 **Chapter 14 of the user manual is the scripting reference.** This page is the
 quickstart; [Chapter 14](manual/14_scripting.md) is the full treatment, and
@@ -62,17 +62,29 @@ tables. Both steps, the `analysis` dispatch key each design requires, and the
 families that skip `psyrat_relsummary` entirely are covered in
 [Chapter 14](manual/14_scripting.md).
 
+The result also keeps the text of each Stan program of the design, in `psyrat_data.rel.stan_in`. After
+a CmdStan run this field is the record of the model that was fitted, because CmdStan's own files are
+deleted after the save (unless `PSYRAT_KEEP_CMDSTAN_FILES` is set). A run with a native engine stores
+the same text without fitting it.
+
 ## Where to read next
 
 - [Chapter 14, Scripting with `psyrat_run`](manual/14_scripting.md) covers the
   two-step reporting chain, the `analysis` dispatch table, headless behavior and
   batch loops, replaying a run from its `*_runconfig.json` sidecar, engine
   choice, and a full option reference for both `psyrat_run` and `psyrat_report`.
+- [Appendix D, Command-line cookbook](manual/appendix-d_command-line.md) has a
+  short script for the other tutorial designs (test-retest, difference scores,
+  data splits) and for subject-level and dynamic reliability, and a map of the
+  structures the calls return.
+- The [function reference](reference/index.md) has one entry for each function
+  meant to be called from the command line, with its inputs and outputs.
 - [Chapter 15, Advanced designs](manual/15_advanced-designs.md) covers the gamma
   family, dynamic reliability, and setting priors.
 - [Priors and sensitivity](priors_and_sensitivity.md) documents the default
   priors, which are not all on one scale. The Gaussian-family defaults are
   weakly informative on the ERP microvolt scale and are not scale-free, so data
   on another scale needs values matched to it. The gamma-family defaults instead
-  live on log scales and are calibrated to a time-frequency-power reference.
+  live on log scales and take the centers for the mean score and the residual SD
+  from the scores of each event.
 - `help psyrat_run` is the authoritative option list.

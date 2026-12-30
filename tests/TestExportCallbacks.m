@@ -347,6 +347,125 @@ classdef TestExportCallbacks < PsyRATTestBase
             localCleanFiles({csvfile});
         end
 
+        function testFilesNameTheMeasurement(testCase)
+            %G183: the overall table and the ID list, both designs and formats,
+            %name the score column once. The ID list of a CmdStan result had no
+            %standard header.
+            sets = {localIcData(), @psyrat_depoverallt; localTrtData(), @psyrat_trt_reloverallt};
+            for d = 1:2
+                pd = sets{d,1};
+                pd.proc.measheader = 'ERN, FCz';
+                fig = localBuildOutputFig(testCase, @() sets{d,2}('psyrat_data', pd, 'gui', 1));
+                for button = {'Save Table', 'Save IDs'}
+                    for ext = {'.csv', '.xlsx'}
+                        file = [tempname ext{1}];
+                        localFireSave(testCase, fig, file, button{1});
+                        if strcmp(ext{1}, '.csv')
+                            txt = fileread(file);
+                        else
+                            c = readcell(file);
+                            txt = strjoin(string(c(cellfun(@ischar, c))), newline);
+                        end
+                        what = [button{1} ' ' ext{1}];
+                        testCase.verifyEqual(count(txt, 'Measurement: ERN, FCz'), 1, what);
+                        testCase.verifyEqual(count(txt, 'Seed: 12345'), 1, what);
+                        localCleanFiles({file});
+                    end
+                end
+                close(fig);
+            end
+        end
+
+        function testHeaderSaysWhetherTheResidualCovarianceWasEstimated(testCase)
+            %G183: for Gaussian analyses 7, 8 and 10 only.
+            line = @(rel) psyrat_provenance_lines(struct('rel', rel));
+            is = 'Residual covariance between events: ';
+            for a = {'ic_diff', 'trt_diff', 'ic_diff_sserrvar'}
+                rel = struct('analysis', a{1}, 'diffrescor', 2);
+                testCase.verifyEqual(nnz(strcmp(line(rel), [is 'estimated'])), 1);
+                rel.diffrescor = 1;
+                testCase.verifyEqual(nnz(strcmp(line(rel), [is 'not estimated'])), 1);
+                testCase.verifyEqual(nnz(strcmp(line(rmfield(rel, 'diffrescor')), [is 'not recorded'])), 1);
+                rel.family = 'gamma';
+                testCase.verifyFalse(any(startsWith(line(rel), is)));
+            end
+            testCase.verifyFalse(any(startsWith(line(struct('analysis', 'ic', 'diffrescor', 1)), is)));
+            %the coefficient of analysis 7 goes by diffwpcov
+            rel = struct('analysis', 'ic_diff', 'diffrescor', 2, 'diffwpcov', 1);
+            testCase.verifyEqual(nnz(strcmp(line(rel), [is 'not estimated'])), 1);
+            %an old result of analysis 8 has neither setting, only the draws
+            draws = zeros(3, 2, 2);
+            for c = {0, 'not estimated'; .4, 'estimated'}'
+                draws(2, 2, 1) = c{1};
+                rel = struct('analysis', 'ic_diff_sserrvar', 'out', struct('err_varcov', {{{draws}}}));
+                testCase.verifyEqual(nnz(strcmp(line(rel), [is c{2}])), 1);
+            end
+            for m = {'', '(not recorded)', []}
+                out = psyrat_provenance_lines(struct('rel', struct(), 'proc', struct('measheader', {m{1}})));
+                testCase.verifyEqual(out{1}, 'Measurement: not recorded');
+            end
+        end
+
+        function testSmallestAndLargestCountPrintAsDecimals(testCase)
+            %G229 row 9: averages over occasions (analysis 10) printed as
+            %1.250000e+01.
+            pd = localIcDiffData();
+            pd.relsummary.group(1).event(1).trlinfo.min = 12.5;
+            pd.relsummary.group(1).event(1).trlinfo.max = 20.5;
+            fig = localBuildOutputFig(testCase, ...
+                @() psyrat_depoverallt('psyrat_data', pd, 'gui', 1));
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, fig, csvfile, 'Save Table');
+            lines = localCsvLines(csvfile);
+            cells = strsplit(lines{find(startsWith(lines, 'Label,'), 1)+1}, ',');
+            testCase.verifyEqual(strtrim(cells(8:9)), {'12.5', '20.5'});
+            localCleanFiles({csvfile});
+        end
+
+        function testNegativeVarianceNoteReachesTheObservedDodFile(testCase)
+            %G229 row 2: only Gaussian files held the note; the window warned for
+            %both families.
+            pd = localAddSaveHeaderFields(PsyRATTestDataFactory.makeDoDRelData());
+            pd.rel.family = 'gamma';
+            testCase.assertFalse(psyrat_gaussian9_origin(pd.rel));
+            fig = localBuildOutputFig(testCase, @() psyrat_dod_observedt('psyrat_data', pd, ...
+                'groupidx', 1, 'map', [1 2 3 4], 'gui', 1));
+            b = findall(fig, 'Style', 'push');
+            for k = 1:numel(b)
+                cb = b(k).Callback;
+                for a = 2:numel(cb)
+                    if isstruct(cb{a}) && isfield(cb{a}, 'adm_note')
+                        testCase.assertEmpty(cb{a}.adm_note, 'fixture: a clean result');
+                        cb{a}.adm_note = sprintf('First line, with a comma\nSecond line');
+                        b(k).Callback = cb;
+                    end
+                end
+            end
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, fig, csvfile);
+            txt = fileread(csvfile);
+            testCase.verifySubstring(txt, 'First line, with a comma');
+            testCase.verifySubstring(txt, 'Second line');
+            localCleanFiles({csvfile});
+        end
+
+        function testNoBlankBeforeAColumnName(testCase)
+            %G229 row 12: ' Between Session' in the file of all SDs.
+            fig = localBuildOutputFig(testCase, ...
+                @() psyrat_variancet('psyrat_data', localTrtData(), 'gui', 1));
+            b = findall(fig, 'Style', 'push');
+            b = b(arrayfun(@(k) contains(strjoin(cellstr(k.String)', ' '), 'View All'), b));
+            before = findall(groot, 'Type', 'figure');
+            feval(b(1).Callback{1}, b(1), [], b(1).Callback{2:end});
+            win = setdiff(findall(groot, 'Type', 'figure'), before);
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, win(1), csvfile, 'Save Table');
+            lines = localCsvLines(csvfile);
+            hdr = lines{find(startsWith(lines, 'Label,'), 1)};
+            testCase.verifySubstring(hdr, 'Between Person,Between Session,Between Trial');
+            localCleanFiles({csvfile});
+        end
+
         function testTrtOverallCsvFractionalMedianPrintsAsDecimal(testCase)
             %The test-retest writer carries the same nine-column format as
             %the one-facet writer and read its median from trlinfo.med with
@@ -465,6 +584,50 @@ classdef TestExportCallbacks < PsyRATTestBase
             localVerifyProvenance(testCase, fileread(csvfile), 'CSV');
 
             localCleanFiles({csvfile});
+        end
+
+        function testTableSaveVersionLineNamesFitAndRunningVersions(testCase)
+            % G141: a stored result viewed or re-summarized under a later
+            % version is exported by the running code, so the header must name
+            % the fit version AND the version that computed the summary. Two
+            % write paths are driven: the fprintf CSV header of
+            % psyrat_variancet and the header-cell path of psyrat_dod_varcompt.
+            % The fit stamp is set to differ from the running version, and the
+            % expected line is spelled out here rather than built by the
+            % production helper. Quotes and surrounding blanks are stripped
+            % before the comparison so the check does not depend on how the
+            % writer quotes a text field.
+            fitver = '0.0.1-fitstamp';
+            runver = psyrat_defineversion();
+            testCase.assertNotEqual(runver, fitver);
+            expected = sprintf(['PsyRAT v%s (fit version) / PsyRAT v%s ' ...
+                '(version that computed this summary)'], fitver, runver);
+            norm = @(c) erase(strtrim(c), '"');
+
+            pd = localIcData();
+            pd.ver = fitver;
+            fig = localBuildOutputFig(testCase, ...
+                @() psyrat_variancet('psyrat_data', pd, 'gui', 1));
+            csv1 = [tempname '.csv'];
+            localFireSave(testCase, fig, csv1);
+            lines = norm(localCsvLines(csv1));
+            testCase.verifyEqual(sum(strcmp(lines, expected)), 1, ...
+                'variance CSV: exactly one header line must carry both versions');
+
+            pd2 = PsyRATTestDataFactory.makeDoDRelData();
+            pd2 = localAddSaveHeaderFields(pd2);
+            pd2.ver = fitver;
+            map = local_dod_map(pd2.rel);
+            fig2 = localBuildOutputFig(testCase, ...
+                @() psyrat_dod_varcompt('psyrat_data', pd2, 'groupidx', 1, ...
+                'map', map, 'gui', 1));
+            csv2 = [tempname '.csv'];
+            localFireSave(testCase, fig2, csv2);
+            lines2 = norm(localCsvLines(csv2));
+            testCase.verifyEqual(sum(strcmp(lines2, expected)), 1, ...
+                'DoD CSV: exactly one header line must carry both versions');
+
+            localCleanFiles({csv1, csv2});
         end
 
         function testDodVarcompSaveCarriesProvenance(testCase)
@@ -645,6 +808,128 @@ classdef TestExportCallbacks < PsyRATTestBase
             localCleanFiles({csvfile});
         end
 
+        function testCriterionSaveNamesItsOwnEstimateForANativeFit(testCase)
+            % The cut-score functions average the bootstrap draws, also for a native fit whose
+            % other tables report the original REML fit. The criterion export must name its own
+            % estimate and must not repeat the line that describes those tables.
+            for analysis = {'sing','trt'}
+                if strcmp(analysis{1},'sing')
+                    pd = localCriterionSingData(); reltype = 1;
+                else
+                    pd = localCriterionTrtData(); reltype = 3;
+                end
+                pd.rel.engine = 'fitlme';
+                pd.rel.engine_meta.coefficient_point_estimator = 'original_reml';
+                testCase.assertTrue(any(contains(psyrat_provenance_lines(pd), ...
+                    'evaluated at original REML variance components')), ...
+                    'Premise: the general header names the original fit.');
+                fig = localBuildOutputFig(testCase, @() psyrat_criterionfigures( ...
+                    'psyrat_prefs', localCriterionPrefs(0.5, reltype), ...
+                    'psyrat_data', pd, 'analysis', analysis{1}));
+                csvfile = [tempname '.csv'];
+                localFireSave(testCase, fig, csvfile);
+                csvtxt = fileread(csvfile);
+                testCase.verifySubstring(csvtxt, ...
+                    'Criterion point estimate: mean of accepted bootstrap draws');
+                testCase.verifyFalse(contains(csvtxt, 'original REML'), ...
+                    'The criterion export does not report the original fit.');
+                localCleanFiles({csvfile});
+            end
+        end
+
+        function testDynrelParticipantExportIdentifiesConditionalRows(testCase)
+            pd = PsyRATTestDataFactory.makeDynrelSubjNondiffSummaryData();
+            fig = localDynrelViewerFig(testCase, localAddSaveHeaderFields(pd));
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, fig, csvfile, 'Save per-participant table');
+            testCase.assertTrue(isfile(csvfile));
+            testCase.verifySubstring(fileread(csvfile), 'conditional on each person''s own');
+            testCase.verifySubstring(fileread(csvfile), 'standardized moderator values');
+        end
+
+        function testDynrelTwoFacetExportIdentifiesCoefficient(testCase)
+            pd = PsyRATTestDataFactory.makeDynrelSubjNondiffTrtSummaryData();
+            fig = localDynrelViewerFig(testCase, localAddSaveHeaderFields(pd));
+            selectors = findall(fig,'Style','popupmenu');
+            selected = selectors(arrayfun(@(h) any(strcmp(h.String,'Stability (trial fixed)')),selectors));
+            testCase.assertNumElements(selected,1);
+            labels = {'equivalence (occasion fixed)', 'stability (trial fixed)', ...
+                'equivalence and stability (both random)'};
+            for k = 1:3
+                selected.Value = k;
+                csvfile = [tempname '.csv'];
+                localFireSave(testCase, fig, csvfile, 'Save per-participant table');
+                testCase.assertTrue(isfile(csvfile));
+                testCase.verifySubstring(fileread(csvfile), ['Reliability coefficient: ' labels{k}]);
+                % G187: the variance file and the figure too
+                localFireSave(testCase, fig, csvfile, 'Save variance table');
+                testCase.verifyEqual(count(fileread(csvfile), 'Reliability coefficient: '), 1);
+                testCase.verifySubstring(fileread(csvfile), ['Reliability coefficient: ' labels{k}]);
+                before = findall(groot, 'Type', 'figure');
+                b = findall(fig, 'Style', 'pushbutton', 'String', 'Plot reliability surface');
+                feval(b.Callback, b, []);
+                f = setdiff(findall(groot, 'Type', 'figure'), before);
+                note = findall(f, 'Tag', 'psyrat_trt_coefficient_note');
+                testCase.assertNumElements(note, 1);
+                testCase.verifyEqual(strjoin(cellstr(note.String), ' '), ...
+                    ['Reliability coefficient: ' labels{k}]);
+                close(f);
+                localCleanFiles({csvfile});
+            end
+        end
+
+        function testDynrelViewerSavesTheSurface(testCase)
+            % G203: the main result of a dynamic analysis could be drawn but not
+            % saved. The table is the report's; a typed trial count is used.
+            pd = localDynrelDiffData();
+            fig = localDynrelViewerFig(testCase, pd);
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, fig, csvfile, 'Save reliability surface');
+            T = localReadBody(csvfile, 'Stratum');
+            report = psyrat_report(pd);
+            testCase.verifyEqual(height(T), 25);
+            testCase.verifyEqual(T.Generalizability, report.tables.surface.Generalizability, 'AbsTol', 1e-9);
+            testCase.verifyEqual(T.Dependability, report.tables.surface.Dependability, 'AbsTol', 1e-9);
+            at0 = @(T) T.Generalizability(abs(T.z1) < 1e-9);
+            testCase.verifyEqual(at0(T), .9403, 'AbsTol', 1e-9);
+            localSetEditByLabel(testCase, fig, 'Trials n', '7');
+            localFireSave(testCase, fig, csvfile, 'Save reliability surface');
+            testCase.verifyEqual(at0(localReadBody(csvfile, 'Stratum')), .8463, 'AbsTol', 1e-9);
+            localCleanFiles({csvfile});
+        end
+
+        function testStaticWindowsNameTheCoefficient(testCase)
+            % G187: CE, CS and CES can be far apart, and no window named the one
+            % it shows. One name present, the other two absent; nothing on a
+            % one-facet window.
+            names = {'Coefficient of Equivalence (CE)', 'Coefficient of Stability (CS)', ...
+                'Coefficient of Equivalence and Stability (CES)'};
+            for k = 1:3
+                pd = localWithReltype(localTrtData(), k);
+                windows = {@() psyrat_trt_reloverallt('psyrat_data', pd, 'gui', 1), ...
+                    @() psyrat_trt_relcutofft('psyrat_data', pd, 'gui', 1), ...
+                    @() psyrat_variancet('psyrat_data', pd, 'gui', 1), ...
+                    @() psyrat_ptintervalplot('psyrat_data', pd, 'stat', 'icc')};
+                for w = 1:numel(windows)
+                    before = findall(groot, 'Type', 'figure');
+                    windows{w}();
+                    f = setdiff(findall(groot, 'Type', 'figure'), before);
+                    note = findall(f, 'Tag', 'psyrat_trt_coefficient_note');
+                    what = sprintf('kind %d, window %d', k, w);
+                    testCase.assertNumElements(note, 1, what);
+                    txt = strjoin(cellstr(note.String), ' ');
+                    testCase.verifyEqual(cellfun(@(n) contains(txt, n), names), (1:3) == k, what);
+                    testCase.verifyEqual(contains(txt, 'occasion TRT reliability'), w < 3, what);
+                    close(f);
+                end
+            end
+            before = findall(groot, 'Type', 'figure');
+            psyrat_depoverallt('psyrat_data', localIcData(), 'gui', 1);
+            f = setdiff(findall(groot, 'Type', 'figure'), before);
+            testCase.verifyEmpty(findall(f, 'Tag', 'psyrat_trt_coefficient_note'));
+            close(f);
+        end
+
         function testDynrelVarcompSaveRecordsNPrimeDefault(testCase)
             % The dynrel viewer exposes a D-study trials-n' override
             % ("Trials n'", blank = per-stratum median), and the appended
@@ -663,7 +948,7 @@ classdef TestExportCallbacks < PsyRATTestBase
             fig = localDynrelViewerFig(testCase, pd);
 
             csvfile = [tempname '.csv'];
-            localFireSave(testCase, fig, csvfile);
+            localFireSave(testCase, fig, csvfile, 'Save variance table');
             testCase.assertTrue(isfile(csvfile), 'Dynrel variance CSV not written');
             csvtxt = fileread(csvfile);
             testCase.verifyTrue(contains(csvtxt, ...
@@ -672,7 +957,7 @@ classdef TestExportCallbacks < PsyRATTestBase
                 'CSV header should record the resolved default n'' per stratum');
 
             xlsxfile = [tempname '.xlsx'];
-            localFireSave(testCase, fig, xlsxfile);
+            localFireSave(testCase, fig, xlsxfile, 'Save variance table');
             testCase.verifyTrue(contains(localXlsxText(xlsxfile), ...
                 ['Reliability surface n'' (trials), stratum none: 20 ' ...
                 '(default: per-stratum median)']), ...
@@ -691,7 +976,7 @@ classdef TestExportCallbacks < PsyRATTestBase
             localSetDynrelTrials(testCase, fig, '7');
 
             csvfile = [tempname '.csv'];
-            localFireSave(testCase, fig, csvfile);
+            localFireSave(testCase, fig, csvfile, 'Save variance table');
             csvtxt = fileread(csvfile);
             testCase.verifyTrue(contains(csvtxt, ...
                 'Reliability surface n'' (trials), stratum none: 7 (user override)'), ...
@@ -728,7 +1013,7 @@ classdef TestExportCallbacks < PsyRATTestBase
             localSetDynrelTrials(testCase, fig, '3-4i');
 
             csvfile = [tempname '.csv'];
-            localFireSave(testCase, fig, csvfile);   % errored pre-fix
+            localFireSave(testCase, fig, csvfile, 'Save variance table');   % errored pre-fix
             testCase.assertTrue(isfile(csvfile), 'Dynrel variance CSV not written');
             csvtxt = fileread(csvfile);
             testCase.verifyTrue(contains(csvtxt, ...
@@ -739,6 +1024,78 @@ classdef TestExportCallbacks < PsyRATTestBase
             testCase.verifyFalse(contains(csvtxt, 'user override'), ...
                 'complex n'' text must not be recorded as a user override');
 
+            localCleanFiles({csvfile});
+        end
+
+        function testDynrelExportsCarryTheQuadratureLine(testCase)
+            % G218: the summary counts integrals that missed their tolerance; the
+            % exports must print the line when there is one, and nothing otherwise.
+            plain = PsyRATTestDataFactory.makeDynrelDiffSummaryData();
+            files = {[tempname '.csv'],[tempname '.csv']};
+            for k = 1:2
+                if k == 2
+                    shadow = tempname; mkdir(shadow);
+                    fid = fopen(fullfile(shadow,'psyrat_quadrature_line.m'),'w');
+                    fprintf(fid,'function l = psyrat_quadrature_line(varargin)\nl = {''QUADRATURE''};\nend\n');
+                    fclose(fid);
+                    addpath(shadow,'-begin'); rehash;
+                    removeShadow = onCleanup(@() rmpath(shadow));
+                end
+                fig = localDynrelViewerFig(testCase,localDynrelDiffData());
+                localFireSave(testCase,fig,files{k},'Save variance table');
+                testCase.verifyEqual(count(fileread(files{k}),'QUADRATURE'),k-1);
+                folder = tempname; mkdir(folder);
+                psyrat_report(plain,'outdir',folder,'format','.csv');
+                csv = dir(fullfile(folder,'*_varcomp*'));
+                testCase.assertNumElements(csv,1);
+                testCase.verifyEqual(count(fileread(fullfile(folder,csv.name)),'QUADRATURE'),k-1);
+            end
+            clear removeShadow
+            localCleanFiles(files);
+        end
+
+        function testDynrelTrialsFieldOutsideGamma21KeepsItsLabelAndRules(testCase)
+            % Gamma analysis 21 relabels the "Trials n'" field ("blank = 24,
+            % or observed"), accepts the word observed, and clears any other
+            % entry it cannot use. The first two are keyed to a Gamma 21 result.
+            % Every other dynamic design keeps its label, reads observed as
+            % text it cannot use, so the surface falls back to the
+            % per-stratum median and the field is cleared, as for any invalid
+            % entry (G227). A Gamma 21 test cannot see a leak
+            % of those changes into the other designs; this one can.
+            pd = localDynrelDiffData();
+            fig = localDynrelViewerFig(testCase, pd);
+            lbl = [];
+            for h = findall(fig, 'Style', 'text')'
+                s = h.String; if iscell(s); s = strjoin(s, ' '); end
+                if startsWith(string(s), 'Trials n')
+                    lbl = h;
+                    break;
+                end
+            end
+            testCase.assertNotEmpty(lbl, '"Trials n" label not found on the viewer');
+            s = lbl.String; if iscell(s); s = strjoin(s, ' '); end
+            testCase.verifyEqual(char(s), 'Trials n'' (blank = per-group median):');
+            % strlength reads a char or a string the same way.
+            testCase.verifyEqual(strlength(string(lbl.Tooltip)), 0, ...
+                'only the Gamma 21 label carries a tooltip');
+
+            localSetDynrelTrials(testCase, fig, 'observed');
+            csvfile = [tempname '.csv'];
+            localFireSave(testCase, fig, csvfile, 'Save variance table');
+            testCase.assertTrue(isfile(csvfile), 'Dynrel variance CSV not written');
+            csvtxt = fileread(csvfile);
+            testCase.verifyTrue(contains(csvtxt, ...
+                ['Reliability surface n'' (trials), stratum none: 20 ' ...
+                '(default: per-stratum median)']), ...
+                'observed is not a request outside Gamma 21: the default n'' applies');
+            testCase.verifyFalse(contains(csvtxt, 'user override'));
+            p = get(lbl, 'Position');
+            eds = findall(fig, 'Style', 'edit');
+            ed = eds(arrayfun(@(h) abs(h.Position(2) - p(2)) < 5, eds));
+            testCase.assertNumElements(ed, 1);
+            testCase.verifyEmpty(char(ed.String), ...
+                'an entry that was not used must not stay in the field');
             localCleanFiles({csvfile});
         end
 
@@ -760,7 +1117,7 @@ classdef TestExportCallbacks < PsyRATTestBase
 
             localSetDynrelTrials(testCase, fig, '20.499999');
             csv1 = [tempname '.csv'];
-            localFireSave(testCase, fig, csv1);
+            localFireSave(testCase, fig, csv1, 'Save variance table');
             txt1 = fileread(csv1);
             testCase.assertTrue(contains(txt1, ...
                 'Reliability surface n'' (trials), stratum none: 20 (user override)'), ...
@@ -768,7 +1125,7 @@ classdef TestExportCallbacks < PsyRATTestBase
 
             localSetDynrelTrials(testCase, fig, '20.5');
             csv2 = [tempname '.csv'];
-            localFireSave(testCase, fig, csv2);
+            localFireSave(testCase, fig, csv2, 'Save variance table');
             txt2 = fileread(csv2);
             testCase.verifyTrue(contains(txt2, ...
                 'Reliability surface n'' (trials), stratum none: 21 (user override)'), ...
@@ -793,7 +1150,7 @@ classdef TestExportCallbacks < PsyRATTestBase
             fig = localDynrelViewerFig(testCase, pd);
 
             csvfile = [tempname '.csv'];
-            localFireSave(testCase, fig, csvfile);
+            localFireSave(testCase, fig, csvfile, 'Save variance table');
             lines = splitlines(fileread(csvfile));
 
             % the header block ends at the first of the two spacer lines the
@@ -900,13 +1257,17 @@ classdef TestExportCallbacks < PsyRATTestBase
             % names (the event-section label, the difference-section label
             % and its empty status) to psyrat_csv_field, which also quotes
             % line breaks: 14 -> 11.
+            % The D caution adds one quoted metadata line per affected
+            % coefficient table, subject table, or thresholded ID list.
+            % The withheld averages of gamma analysis 25 add one line to the
+            % sscoeffs block of psyrat_variancet.m: 13 -> 14.
             specs = { ...
                 {fullfile('subroutines','tables','psyrat_fprintf_provenance.m'), 1}; ...
-                {fullfile('subroutines','tables','psyrat_depcutofft.m'), 3}; ...
-                {fullfile('subroutines','tables','psyrat_trt_relcutofft.m'), 3}; ...
-                {fullfile('subroutines','tables','psyrat_trt_reloverallt.m'), 7}; ...
-                {fullfile('subroutines','tables','psyrat_depoverallt.m'), 6}; ...
-                {fullfile('subroutines','tables','psyrat_variancet.m'), 11}; ...
+                {fullfile('subroutines','tables','psyrat_depcutofft.m'), 4}; ...
+                {fullfile('subroutines','tables','psyrat_trt_relcutofft.m'), 4}; ...
+                {fullfile('subroutines','tables','psyrat_trt_reloverallt.m'), 9}; ...
+                {fullfile('subroutines','tables','psyrat_depoverallt.m'), 8}; ...
+                {fullfile('subroutines','tables','psyrat_variancet.m'), 14}; ...
                 {fullfile('subroutines','tables','psyrat_dod_varcompt.m'), 1}; ...
                 {fullfile('subroutines','tables','psyrat_dod_observedt.m'), 1}; ...
                 {fullfile('subroutines','plotting','psyrat_criterionfigures.m'), 1}; ...
@@ -992,7 +1353,7 @@ classdef TestExportCallbacks < PsyRATTestBase
             fig = localDynrelViewerFig(testCase, pd);
 
             csvfile = [tempname '.csv'];
-            localFireSave(testCase, fig, csvfile);
+            localFireSave(testCase, fig, csvfile, 'Save variance table');
             csvtxt = fileread(csvfile);
             testCase.verifyTrue(contains(csvtxt, ...
                 ['Reliability surface n'' (trials), stratum none: 8 ' ...
@@ -1357,4 +1718,20 @@ s = line;
 if numel(s) >= 2 && s(1) == '"' && s(end) == '"'
     s = strrep(s(2:end-1), '""', '"');
 end
+end
+
+function pd = localWithReltype(pd, k)
+%The summary of a test-retest fixture as the summary function labels kind K.
+kinds = {'ic', 'trt', 'ic_trt'};
+pd.relsummary.reltype = k;
+pd.relsummary.reltype_name = kinds{k};
+pd.relsummary.gcoeff = 1;
+pd.relsummary.gcoeff_name = 'dep';
+end
+
+function T = localReadBody(file, firstname)
+%The table of an exported CSV, without the lines above its column names.
+lines = readlines(file);
+first = find(startsWith(lines, firstname + ","), 1);
+T = readtable(file, 'NumHeaderLines', first - 1, 'ReadVariableNames', true, 'Delimiter', ',');
 end

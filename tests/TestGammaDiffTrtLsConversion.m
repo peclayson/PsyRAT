@@ -97,8 +97,10 @@ classdef TestGammaDiffTrtLsConversion < matlab.unittest.TestCase
             % justifies reusing psyrat_gamma_crosscov_trt unchanged.
             %
             % The non-concurrent policy is applied here exactly as the extractors
-            % apply it: person/occasion/person-x-occasion keep their cross-cell
-            % covariance; the three trial-indexed arrays are zeroed.
+            % apply it (owner ruling 2026-11-09, ledger S14): all six crossed
+            % arrays keep their estimated cross-cell covariance. Only the residual
+            % (p x i x o) cross-covariance is 0, and it is not one of these six.
+            % TestGammaDiffTrtExtractorCrossCovs runs the extractors themselves.
             c = localCells();
 
             [lsF, lsS] = localVarcompPair(c, true);
@@ -111,14 +113,14 @@ classdef TestGammaDiffTrtLsConversion < matlab.unittest.TestCase
                 c.cor_p, c.cor_o, c.cor_t, c.cor_po, c.cor_pt, c.cor_ot);
 
             % {component field, cross-cell covariance used by the non-concurrent
-            % policy}. Zero means the trial-indexed cross-cov is dropped.
+            % policy}.
             spec = { ...
                 'sigma_p2',  cc.cov_p; ...
                 'sigma_o2',  cc.cov_o; ...
                 'sigma_po2', cc.cov_po; ...
-                'sigma_t2',  0; ...
-                'sigma_pt2', 0; ...
-                'sigma_ot2', 0};
+                'sigma_t2',  cc.cov_t; ...
+                'sigma_pt2', cc.cov_pt; ...
+                'sigma_ot2', cc.cov_ot};
 
             for k = 1:size(spec,1)
                 f = spec{k,1};
@@ -298,14 +300,14 @@ classdef TestGammaDiffTrtLsConversion < matlab.unittest.TestCase
                 'The 0.5*log encoding must round-trip to the residual variance.');
 
             % Observed-scale crossed components, shaped as the extractor assembles
-            % them. Person and occasion families carry a cross-cell covariance; the
-            % three trial-indexed families are zeroed (non-concurrent policy).
+            % them. All six families carry a cross-cell covariance (non-concurrent
+            % policy, owner ruling 2026-11-09); only the residual cross term is 0.
             bp  = localVarcov(4.0*ones(nd,1), 5.0*ones(nd,1), -0.6*ones(nd,1));
             bpo = localVarcov(0.30*ones(nd,1), 0.22*ones(nd,1), 0.05*ones(nd,1));
             bo  = localVarcov(0.40*ones(nd,1), 0.35*ones(nd,1), 0.08*ones(nd,1));
-            bpi = localVarcov(0.25*ones(nd,1), 0.18*ones(nd,1), zeros(nd,1));
-            bt  = localVarcov(0.15*ones(nd,1), 0.12*ones(nd,1), zeros(nd,1));
-            boi = localVarcov(0.10*ones(nd,1), 0.09*ones(nd,1), zeros(nd,1));
+            bpi = localVarcov(0.25*ones(nd,1), 0.18*ones(nd,1), 0.04*ones(nd,1));
+            bt  = localVarcov(0.15*ones(nd,1), 0.12*ones(nd,1), 0.03*ones(nd,1));
+            boi = localVarcov(0.10*ones(nd,1), 0.09*ones(nd,1), 0.02*ones(nd,1));
 
             % Deliberately UNEQUAL trial counts, so the harmonic-mean covariance
             % divisor psyrat_diffrel_trt applies is actually exercised rather than
@@ -336,8 +338,8 @@ classdef TestGammaDiffTrtLsConversion < matlab.unittest.TestCase
         end
 
         function testNonconcurrentResidualCovarianceIsStructurallyZero(testCase)
-            % Owner ruling H: for the non-concurrent difference the residual
-            % covariance is structurally zero, NOT merely assumed. Correlating the
+            % Owner rulings H and 2026-11-09 (S14): for the non-concurrent
+            % difference the residual covariance is zero. Correlating the
             % two events' person SCALE effects correlates the residual VARIANCES,
             % not the residuals, since E[e1*e2] = E[E[e1|p]*E[e2|p]] = 0.
             %
@@ -355,9 +357,9 @@ classdef TestGammaDiffTrtLsConversion < matlab.unittest.TestCase
             bp  = localVarcov(4.0*ones(nd,1), 5.0*ones(nd,1), -0.6*ones(nd,1));
             bpo = localVarcov(0.30*ones(nd,1), 0.22*ones(nd,1), 0.05*ones(nd,1));
             bo  = localVarcov(0.40*ones(nd,1), 0.35*ones(nd,1), 0.08*ones(nd,1));
-            bpi = localVarcov(0.25*ones(nd,1), 0.18*ones(nd,1), zeros(nd,1));
-            bt  = localVarcov(0.15*ones(nd,1), 0.12*ones(nd,1), zeros(nd,1));
-            boi = localVarcov(0.10*ones(nd,1), 0.09*ones(nd,1), zeros(nd,1));
+            bpi = localVarcov(0.25*ones(nd,1), 0.18*ones(nd,1), 0.04*ones(nd,1));
+            bt  = localVarcov(0.15*ones(nd,1), 0.12*ones(nd,1), 0.03*ones(nd,1));
+            boi = localVarcov(0.10*ones(nd,1), 0.09*ones(nd,1), 0.02*ones(nd,1));
 
             args = {'bp',bp,'bpi',bpi,'bpo',bpo,'bt',bt,'bo',bo,'boi',boi, ...
                 'obs',[20 25],'nocc',[2 2],'reltype',3,'est','gen','CI',0.95, ...

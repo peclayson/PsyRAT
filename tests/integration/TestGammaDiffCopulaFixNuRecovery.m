@@ -12,7 +12,7 @@ classdef TestGammaDiffCopulaFixNuRecovery < PsyRATTestBase
     %   (A) testGlobalNuConcurrentDifferenceReliabilityRecovered - data simulated from
     %       the global-nu generative model (constant nu); confirms rho_e>0, the
     %       cross-event person covariance, and the true difference G/D are recovered.
-    %       Unlike the per-person-nu sibling (S11-blocked), the global-nu geometry is
+    %       Unlike the per-person-nu sibling (see S11), the global-nu geometry is
     %       expected to CONVERGE at this short-warmup regime - convergence itself is
     %       part of the claim.
     %   (B) testGlobalNuRobustToPersonVaryingDispersion - the decisive robustness check
@@ -66,14 +66,7 @@ classdef TestGammaDiffCopulaFixNuRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.family, 'gamma');
             testCase.verifyEqual(rel.engine, 'cmdstan');
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[fixnu diff copula recovery] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Global-nu fit ', ...
-                'non-converged (max R-hat=%.3f); recovery not validated in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'fixnu diff copula');
 
             [gGen, gDep, covHat, rescorHat, wpHat] = localDiffRel(rel, ntrl);
             fprintf(['[fixnu diff copula recovery] rescor hat=%.3f  wp_cov hat=%.3f  ', ...
@@ -130,14 +123,7 @@ classdef TestGammaDiffCopulaFixNuRecovery < PsyRATTestBase
             % 4 chains x 2000 (verified live: R-hat=1.000, 0 divergences).
             rel = localRunFixnu(testCase, dataTbl, 'recov_gamma_diff_copula_fixnu_robust', 2000, 4);
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[fixnu robustness] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Global-nu fit ', ...
-                'non-converged (max R-hat=%.3f); robustness not validated here.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'fixnu robustness');
 
             [gGen, gDep] = localDiffRel(rel, ntrl);
             fprintf(['[fixnu robustness] G hat=%.3f [%.3f %.3f] (true %.3f)  ', ...

@@ -2,7 +2,8 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 %Dynamic/conditional reliability of a two-event DIFFERENCE score for the
 %LOCATION-SCALE scaled-chi-square / Gamma(log link) family, as a function of the
 %standardized dimension predictor(s) (analysis 12, family = 'gamma',
-%gammascale = 2, group-level, NON-concurrent).
+%gammascale = 2, group-level, NON-concurrent; with the optional copula channel
+%it is also the group surface of the concurrent analysis 19).
 %
 % out = psyrat_rel_diffdynrel_gamma_ls('b',b,'b_sigma',b_sigma,'b_dim',b_dim,...
 %   'b_sigma_dim',b_sigma_dim,'sd_id',sd_id,'sd_trl',sd_trl,'cor_id',cor_id,...
@@ -68,12 +69,20 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 %residual carries exp(-2*cov_pv). Here the residual never touches mu, so the
 %person mean<->log-sigma correlation cannot affect E[sigma_p^2]. The same argument
 %kills the CROSS-event mean<->scale correlations cor_id(1,4) / cor_id(2,3): they
-%enter no component of this design. All are still ESTIMATED (the LKJ block) and
-%extracted into REL.out.cor_id; they simply do not enter the conversion. Of them,
+%enter no VARIANCE component and no mean-surface covariance of this design. All
+%are still ESTIMATED (the LKJ block) and extracted into REL.out.cor_id. Of them,
 %only the two WITHIN-event correlations cor_id(1,3) / cor_id(2,4) are surfaced to
 %the user, by local_gamma_diff_varcomp_table_ls. The cross-event pair (1,4)/(2,3)
-%and the cross-event scale correlation (3,4) are estimated but not reported
-%anywhere - do not describe them as reported.
+%is estimated but not reported anywhere - do not describe it as reported. (The
+%cross-event scale correlation (3,4) is reported for the subject-level
+%analyses by psyrat_dynrel_summary, not by this function.)
+%
+%ONE EXCEPTION, CONCURRENT PATH WITH THE DEFAULT 'popavg' ROUTE (analysis 19,
+%rho supplied). The population-average copula residual covariance averages the
+%within-cell covariance over the joint distribution of the person location and
+%scale effects, so that route consumes EVERY entry of cor_id, slots 3-4 and
+%the scale-to-scale correlation (3,4) included (see CONCURRENT ESTIMAND below).
+%The non-concurrent path and the 'meanmatched' route read cor_id(1,2) only.
 %
 %ESTIMAND. The observation-variance term is MARGINALIZED over the person
 %population's residual-SD heterogeneity, per event, via the s_sd argument of
@@ -86,6 +95,23 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 %NOTE this marginalization has no counterpart in the owner's reference bundle,
 %which plugs in each participant's realized scale effect instead; live CmdStan
 %recovery is the only check on it.
+%
+%CONCURRENT ESTIMAND (analysis 19, rho supplied; G150, owner ruling of
+%2026-11-12). The cross-event residual covariance has two parts. The
+%mean-surface interaction cross term is a closed-form population quantity
+%(PSYRAT_GAMMA_CROSSCOV_RESCOR). The copula part is, by default, the
+%POPULATION AVERAGE of the within-cell covariance over the person location
+%effects, the person scale effects and the trial effects
+%(PSYRAT_GAMMA_COPULA_RESCOV_POPAVG), so that it describes the same population
+%as the residual variance beside it. Before 2026-11-12 the copula part was
+%converted at one point, the typical person (person location and scale effects
+%at zero, trial effects averaged in the expected means). In the cases examined
+%with appreciable person residual-SD heterogeneity that value was the smaller
+%in magnitude, by more at a larger copula correlation; with no heterogeneity it
+%is slightly the larger (see PSYRAT_GAMMA_COPULA_RESCOV_POPAVG). It remains
+%available as the labeled MEAN-MATCHED DIAGNOSTIC through
+%'rescov','meanmatched' (ruling 21 of the decision record). It is not the
+%group estimand.
 %
 %Inputs (name-value; all posterior-draw inputs are draws x N matrices)
 % b           - per-event log-mean intercepts at z = 0 (draws x 2). z = 0 is the
@@ -101,7 +127,9 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 % sd_trl      - per-event trial main-effect log-mean SDs (draws x 2).
 % cor_id      - person correlation matrix draws (draws x 4 x 4). Supplies the
 %               cross-event person-mean correlation cor_id(:,1,2). The
-%               mean<->log-sigma blocks are NOT consumed here (see above).
+%               mean<->log-sigma blocks and the scale correlation (3,4) are
+%               consumed only on the concurrent path with the
+%               population-average covariance (see above).
 % cor_i       - cross-event trial correlation on the log scale (draws x 1).
 % ndim        - number of dimensions: 1 or 2.
 % z1          - grid axis for dimension 1.
@@ -112,6 +140,12 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 %
 %Optional Inputs
 % z2          - grid axis for dimension 2 (required if ndim = 2).
+% rho         - [draws x 1] copula correlation, one per retained draw
+%               (analysis 19). Empty (default) is the non-concurrent path.
+% rescov      - how the copula part of the cross-event residual covariance is
+%               evaluated when rho is supplied: 'popavg' (default), the
+%               population average; 'meanmatched', the one-point typical-person
+%               value, a labeled diagnostic. Ignored when rho is empty.
 %
 %Output (struct)
 % out.ndim, out.obs, out.ci
@@ -122,8 +156,17 @@ function out = psyrat_rel_diffdynrel_gamma_ls(varargin)
 % out.sige_pt         - posterior-mean residual CONTRAST SD
 %                       sqrt(sigma^2_pi,e,Delta) at each grid point.
 %
+% out.rescov          - (concurrent path only) 'popavg' or 'meanmatched'.
+% out.rescov_unconverged_n, out.rescov_unconverged_frac, out.rescov_err_max
+%                     - ('popavg' path only) how many posterior draws left the
+%                       quadrature escalation without meeting its tolerance,
+%                       that count as a fraction of the draws, and the largest
+%                       level-to-level discrepancy among them. Those draws keep
+%                       the finest level's value and the function warns once
+%                       (psyrat:rescovunconverged); they are not fatal.
+%
 % See also PSYRAT_REL_DIFFDYNREL_GAMMA, PSYRAT_GAMMA_VARCOMPS_LS,
-% PSYRAT_GAMMA_CROSSCOV, PSYRAT_DIFFREL.
+% PSYRAT_GAMMA_CROSSCOV, PSYRAT_GAMMA_COPULA_RESCOV_POPAVG, PSYRAT_DIFFREL.
 
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -168,6 +211,13 @@ z2          = psyrat_opt(varargin,'z2',[]);
 %draw set as every other argument - the correlation exists only for the thinned
 %stage-1 draws, so the caller subsamples before calling rather than recycling.
 rho         = psyrat_opt(varargin,'rho',[]);
+%How the copula part of the residual covariance is evaluated (concurrent path
+%only). 'popavg' is the group estimand; 'meanmatched' is the labeled diagnostic.
+rescov      = psyrat_opt(varargin,'rescov','popavg');
+if ~any(strcmp(rescov,{'popavg','meanmatched'}))
+    error('varargin:rescov',...
+        'WARNING: rescov must be ''popavg'' or ''meanmatched''.\n');
+end
 if ~isempty(rho)
     rho = rho(:);
     if numel(rho) ~= size(b,1)
@@ -242,8 +292,9 @@ si_a = sd_trl(:,1); si_b = sd_trl(:,2);
 %The CROSS-event person-mean correlation drives the difference numerator. Unlike
 %the log-nu sibling there is no within-event mean<->scale covariance to form:
 %psyrat_gamma_varcomps_ls has no cov_pv argument because the residual never
-%touches mu. Every cor_id entry involving slots 3-4 is therefore deliberately
-%unread here - (1,3), (2,4), (1,4), (2,3) and (3,4) alike.
+%touches mu. The cor_id entries involving slots 3-4 - (1,3), (2,4), (1,4), (2,3)
+%and (3,4) - are therefore unread on the non-concurrent path; the concurrent
+%population-average block below is their only reader.
 cor_p = cor_id(:,1,2);
 cor_i = cor_i(:);
 
@@ -259,12 +310,73 @@ ndraws = size(b,1);
 id_varcov  = zeros(ndraws,2,2);
 trl_varcov = zeros(ndraws,2,2);
 
+%CONCURRENT, POPULATION-AVERAGE COVARIANCE (analysis 19 default; G150). Computed
+%here, before the grid loop and draw by draw, because the helper shares one
+%table of the within-cell correlation across every grid point of a draw: the
+%cost per draw is then nearly independent of the grid size. The helper receives
+%the moments of the random effects the average runs over:
+%  vloc - total log-scale variance of each event's location effects (person
+%         plus trial, the only location effects of the one-facet design);
+%  cloc - their cross-event covariance;
+%  clv  - covariances of each event's PERSON location effect with each event's
+%         person log residual-SD effect (cor_id slots (k, 2+j));
+%  cv   - covariance of the two person log residual-SD effects (slot (3,4)).
+%cov_e_pop(q, a, c) is the copula part of the residual covariance for draw q at
+%grid point (a, c), on the observed score scale.
+cov_e_pop = [];
+if ~isempty(rho) && strcmp(rescov,'popavg')
+    %dimension-term matrix, one column per grid point, in the (a, c) order of
+    %the grid loop below
+    [ia, ic] = ndgrid(1:nz1, 1:nz2);
+    if ndim == 1
+        ZT = z1(ia(:)');
+    else
+        ZT = [z1(ia(:)'); z2(ic(:)'); z1(ia(:)') .* z2(ic(:)')];
+    end
+    cov_e_pop = zeros(ndraws, nz1, nz2);
+    %A draw whose quadrature has not settled by the finest level is COUNTED AND
+    %REPORTED, not fatal: the helper is called with strict = false, the value of
+    %the finest level is kept, and one warning after the loop names how many
+    %draws were affected. A single unsettled draw out of thousands should not
+    %throw away a whole surface, and the posterior summary already averages over
+    %draws. The alternative, erroring, would make an extreme-spread posterior
+    %unviewable with no partial result and no diagnostic.
+    pa_bad = 0;      %draws that exhausted the escalation
+    pa_worst = 0;    %largest level-to-level discrepancy among those draws
+    for q = 1:ndraws
+        clv_q = [cor_id(q,1,3)*sp_a(q)*ssd_a(q), cor_id(q,1,4)*sp_a(q)*ssd_b(q); ...
+                 cor_id(q,2,3)*sp_b(q)*ssd_a(q), cor_id(q,2,4)*sp_b(q)*ssd_b(q)];
+        pa = psyrat_gamma_copula_rescov_popavg( ...
+            b(q,1) + bdim1(q,:) * ZT, b(q,2) + bdim2(q,:) * ZT, ...
+            b_sigma(q,1) + bsd1(q,:) * ZT, b_sigma(q,2) + bsd2(q,:) * ZT, ...
+            [sp_a(q)^2 + si_a(q)^2, sp_b(q)^2 + si_b(q)^2], ...
+            cor_p(q)*sp_a(q)*sp_b(q) + cor_i(q)*si_a(q)*si_b(q), ...
+            clv_q, [ssd_a(q) ssd_b(q)], ...
+            cor_id(q,3,4)*ssd_a(q)*ssd_b(q), rho(q), [], [], false);
+        if ~pa.converged
+            pa_bad = pa_bad + 1;
+            pa_worst = max(pa_worst, pa.error);
+        end
+        cov_e_pop(q,:,:) = reshape(pa.value, [1 nz1 nz2]);
+    end
+    if pa_bad > 0
+        warning('psyrat:rescovunconverged', ...
+            ['WARNING: the population-average cross-event residual covariance\n' ...
+             'did not meet its convergence tolerance for %d of %d posterior\n' ...
+             'draws. Those draws keep the value of the finest quadrature level.\n' ...
+             'The largest level-to-level discrepancy in the within-cell\n' ...
+             'correlation was %.3g. Treat the affected draws as approximate.\n'], ...
+            pa_bad, ndraws, pa_worst);
+    end
+end
+
 %One warning per surface, not one per grid point: the kernel warns on every
 %call and this loop calls it nz1*nz2 times. Suppress here, aggregate, report
 %once. The gamma difference variant deliberately passes UNEQUAL per-event trial
 %counts at every point, so without this a single surface would emit hundreds of
 %identical blocks.
 adm_ws = warning('off','psyrat:negerrvar');
+restoreWarning = onCleanup(@() warning(adm_ws)); %also after an error (G234)
 adm_all = [];
 
 for a = 1:nz1
@@ -313,21 +425,29 @@ for a = 1:nz1
         %independent given mu and sigma. This matches psyrat_gamma_crosscov's
         %cov_e_obs and the static case-7 gamma path.
         %
-        %wp_cov = 0 also OMITS the model-implied nonlinear interaction cross
+        %wp_cov = 0 also covers the model-implied nonlinear interaction cross
         %covariance EY_A*EY_B*expm1(c_p)*expm1(c_i), which the owner's reference
-        %retains. Owner decision 2026-08-05: documented as a measured
-        %approximation, not fixed here - measured at 4e-6 to 6e-5 of the residual
-        %variance beside it. See the scale-submodel decision record, section I.4.
+        %retains. It belongs to the error covariance, which is zero in the
+        %coefficient when the events are not measured together (owner ruling,
+        %2026-11-09, S14). See the scale-submodel decision record, section I.4.
         %
         %CONCURRENT OVERRIDE (analysis 19). When a copula correlation is supplied
-        %the two events ARE measured on the same trials, so neither omission
+        %the two events ARE measured on the same trials, so neither zero
         %above applies: the residual covariance exists and the interaction cross
         %term is pooled into it, exactly as the per-participant path does. The
+        %copula part is the population average formed before the loop, unless
+        %the mean-matched diagnostic was requested. For that diagnostic the
         %typical person is u_p = 0 on both submodels, so the expected means that
         %set the quadrature point carry the population intercept at this z and
-        %marginalize over the trial facet only.
+        %marginalize over the trial facet only. That diagnostic branch keeps
+        %PSYRAT_GAMMA_COPULA_RESCOV's strict default, so it can still stop on
+        %non-convergence; the population-average route counts instead.
         if isempty(rho)
             wp_cov_z = 0;
+        elseif ~isempty(cov_e_pop)
+            ccr = psyrat_gamma_crosscov_rescor(alpha_a, sp_a, si_a, ...
+                alpha_b, sp_b, si_b, cor_p, cor_i, cov_e_pop(:,a,c));
+            wp_cov_z = ccr.cov_pi_e_obs;
         else
             E_a = exp(alpha_a + 0.5.*si_a.^2);
             E_b = exp(alpha_b + 0.5.*si_b.^2);
@@ -369,7 +489,7 @@ for a = 1:nz1
     end
 end
 
-warning(adm_ws);
+clear restoreWarning
 psyrat_admissibility_warn(adm_all);
 
 out = struct();
@@ -381,5 +501,13 @@ out.G = gridops.squeeze(G,ndim);
 out.D = gridops.squeeze(D,ndim);
 out.ICCg = gridops.squeeze(ICCg,ndim);
 out.ICCd = gridops.squeeze(ICCd,ndim);
+if ~isempty(rho); out.rescov = rescov; end
+%Quadrature provenance for the population-average path, named as in the
+%per-participant calculators (quad_unconverged_n/_frac there).
+if ~isempty(cov_e_pop)
+    out.rescov_unconverged_n = pa_bad;
+    out.rescov_unconverged_frac = pa_bad / ndraws;
+    out.rescov_err_max = pa_worst;
+end
 
 end

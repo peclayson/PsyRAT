@@ -1,0 +1,68 @@
+PART A: replicate means with Gamma-shaped skewness; nominal two-sided level 6.67e-06
+  T = (true mean - mean of replicates)/SE; 'high' = T > crit (the mean fell short)
+  R =  40, g = 0.000: 100000000 trials, high   340, low   325, frequency 6.650e-06 = 1.00 x nominal (+/- 0.04)  [26 s]
+  R =  40, g = 0.005: 100000000 trials, high   364, low   267, frequency 6.310e-06 = 0.95 x nominal (+/- 0.04)  [52 s]
+  R =  40, g = 0.010: 100000000 trials, high   410, low   272, frequency 6.820e-06 = 1.02 x nominal (+/- 0.04)  [53 s]
+  R =  40, g = 0.020: 100000000 trials, high   570, low   222, frequency 7.920e-06 = 1.19 x nominal (+/- 0.04)  [53 s]
+  R =  40, g = 0.050: 100000000 trials, high   927, low   111, frequency 1.038e-05 = 1.56 x nominal (+/- 0.05)  [54 s]
+  R =  40, g = 0.100: 100000000 trials, high  2747, low    37, frequency 2.784e-05 = 4.18 x nominal (+/- 0.08)  [54 s]
+  R =  40, g = 0.200: 100000000 trials, high 15727, low     3, frequency 1.573e-04 = 23.59 x nominal (+/- 0.19)  [55 s]
+  R = 200, g = 0.000:  30000000 trials, high    89, low   112, frequency 6.700e-06 = 1.01 x nominal (+/- 0.07)  [36 s]
+  R = 200, g = 0.005:  30000000 trials, high   122, low    81, frequency 6.767e-06 = 1.01 x nominal (+/- 0.07)  [76 s]
+  R = 200, g = 0.010:  30000000 trials, high   148, low    61, frequency 6.967e-06 = 1.04 x nominal (+/- 0.07)  [75 s]
+  R = 200, g = 0.020:  30000000 trials, high   159, low    62, frequency 7.367e-06 = 1.10 x nominal (+/- 0.07)  [77 s]
+  R = 200, g = 0.050:  30000000 trials, high   387, low    22, frequency 1.363e-05 = 2.04 x nominal (+/- 0.10)  [76 s]
+  R = 200, g = 0.100:  30000000 trials, high  1452, low     2, frequency 4.847e-05 = 7.27 x nominal (+/- 0.19)  [80 s]
+  R = 200, g = 0.200:  30000000 trials, high  9053, low     0, frequency 3.018e-04 = 45.27 x nominal (+/- 0.48)  [214 s]
+
+PART B: lognormal blocks exp(sigma*Z), N = 10000 in 40 replicates; nominal two-sided level 0.001
+  sigma = 0.30: block skewness 0.95, true g = 0.0095; median g-hat 0.0095, median influence 0.065; rejections 1.03 x nominal (high 121, low 84)  [49 s]
+      limits g-hat <= 0.01, influence <= 0.10: evaluable in 0.860 of trials; rejections among them 1.03 x nominal (177 of 172029)
+      limits g-hat <= 0.01, influence <= 0.25: evaluable in 0.861 of trials; rejections among them 1.03 x nominal (177 of 172239)
+      limits g-hat <= 0.01, influence <= 0.50: evaluable in 0.861 of trials; rejections among them 1.03 x nominal (177 of 172239)
+      limits g-hat <= 0.02, influence <= 0.10: evaluable in 0.993 of trials; rejections among them 1.02 x nominal (203 of 198633)
+      limits g-hat <= 0.02, influence <= 0.25: evaluable in 1.000 of trials; rejections among them 1.03 x nominal (205 of 200000)
+      limits g-hat <= 0.02, influence <= 0.50: evaluable in 1.000 of trials; rejections among them 1.03 x nominal (205 of 200000)
+      limits g-hat <= 0.05, influence <= 0.10: evaluable in 0.993 of trials; rejections among them 1.02 x nominal (203 of 198633)
+      limits g-hat <= 0.05, influence <= 0.25: evaluable in 1.000 of trials; rejections among them 1.03 x nominal (205 of 200000)
+      limits g-hat <= 0.05, influence <= 0.50: evaluable in 1.000 of trials; rejections among them 1.03 x nominal (205 of 200000)
+  sigma = 0.50: block skewness 1.75, true g = 0.0175; median g-hat 0.0173, median influence 0.092; rejections 1.04 x nominal (high 118, low 91)  [49 s]
+      limits g-hat <= 0.01, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.10: evaluable in 0.671 of trials; rejections among them 1.13 x nominal (151 of 134120)
+      limits g-hat <= 0.02, influence <= 0.25: evaluable in 0.967 of trials; rejections among them 1.05 x nominal (204 of 193369)
+      limits g-hat <= 0.02, influence <= 0.50: evaluable in 0.967 of trials; rejections among them 1.05 x nominal (204 of 193369)
+      limits g-hat <= 0.05, influence <= 0.10: evaluable in 0.671 of trials; rejections among them 1.13 x nominal (151 of 134219)
+      limits g-hat <= 0.05, influence <= 0.25: evaluable in 1.000 of trials; rejections among them 1.05 x nominal (209 of 199978)
+      limits g-hat <= 0.05, influence <= 0.50: evaluable in 1.000 of trials; rejections among them 1.05 x nominal (209 of 199999)
+  sigma = 0.75: block skewness 3.26, true g = 0.0326; median g-hat 0.0312, median influence 0.140; rejections 0.95 x nominal (high 130, low 61)  [48 s]
+      limits g-hat <= 0.01, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.05, influence <= 0.10: evaluable in 0.025 of trials; rejections among them 1.61 x nominal (8 of 4982)
+      limits g-hat <= 0.05, influence <= 0.25: evaluable in 0.976 of trials; rejections among them 0.97 x nominal (189 of 195132)
+      limits g-hat <= 0.05, influence <= 0.50: evaluable in 0.988 of trials; rejections among them 0.97 x nominal (191 of 197553)
+  sigma = 1.00: block skewness 6.18, true g = 0.0618; median g-hat 0.0533, median influence 0.203; rejections 1.20 x nominal (high 189, low 52)  [47 s]
+      limits g-hat <= 0.01, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.05, influence <= 0.10: evaluable in 0.000 of trials; rejections among them 0.00 x nominal (0 of 4)
+      limits g-hat <= 0.05, influence <= 0.25: evaluable in 0.360 of trials; rejections among them 1.81 x nominal (130 of 71910)
+      limits g-hat <= 0.05, influence <= 0.50: evaluable in 0.360 of trials; rejections among them 1.81 x nominal (130 of 71941)
+  sigma = 1.50: block skewness 33.47, true g = 0.3347; median g-hat 0.1366, median influence 0.358; rejections 2.60 x nominal (high 513, low 7)  [45 s]
+      limits g-hat <= 0.01, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.01, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.02, influence <= 0.50: evaluable in 0.000 of trials
+      limits g-hat <= 0.05, influence <= 0.10: evaluable in 0.000 of trials
+      limits g-hat <= 0.05, influence <= 0.25: evaluable in 0.000 of trials
+      limits g-hat <= 0.05, influence <= 0.50: evaluable in 0.000 of trials

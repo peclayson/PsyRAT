@@ -106,6 +106,77 @@ classdef TestCliEntryPoint < PsyRATTestBase
             testCase.verifyFalse(isfield(cfg2.estimation, 'bootstrap_ok'));
         end
 
+        function testRunconfigRecordsWhatWasFitted(testCase)
+            % G210: the wrapper sets ssrescor 2 to 1 for a design without it, and
+            % the settings file recorded 2. G234: only CmdStan reads adapt_delta.
+            prefs = psyrat_defaults();
+            prefs.proc.ssrescor = 2;
+            read = @(d) jsondecode(fileread(psyrat_write_runconfig(d,prefs)));
+            data = localMinimalDataStruct(localTempDir(testCase),'fitted.psyrat');
+            testCase.verifyEqual(read(data).design.ssrescor,2);
+            data.rel.ssrescor = 1;
+            testCase.verifyEqual(read(data).design.ssrescor,1);
+            engines = {'cmdstan',true; 'hmc',false; 'fitlme',false};
+            for k = 1:size(engines,1)
+                data.rel.engine = engines{k,1};
+                testCase.verifyEqual(read(data).estimation.sampler_overrides_applied, ...
+                    engines{k,2},engines{k,1});
+            end
+        end
+
+        function testRunconfigReplacesTheFileInOneStep(testCase)
+            % G231: a write that stops half-way left a cut-off settings file.
+            tdir = localTempDir(testCase);
+            data = localMinimalDataStruct(tdir,'safe.psyrat');
+            sidecar = psyrat_write_runconfig(data,psyrat_defaults());
+            before = fileread(sidecar);
+            shadow = localTempDir(testCase);
+            fid = fopen(fullfile(shadow,'fileread.m'),'w');
+            fprintf(fid,'function txt = fileread(varargin)\ntxt = ''cut off'';\nend\n');
+            fclose(fid);
+            addpath(shadow,'-begin'); rehash;
+            removeShadow = onCleanup(@() rmpath(shadow));
+            prefs = psyrat_defaults(); prefs.proc.seed = 999;
+            testCase.verifyError(@() psyrat_write_runconfig(data,prefs), ...
+                'psyrat_write_runconfig:write');
+            clear removeShadow
+            rehash;
+            testCase.verifyEqual(fileread(sidecar),before);
+            testCase.verifyNumElements(dir(fullfile(tdir,'*.json')),1);
+        end
+
+        function testRunconfigIsNotPutIntoAFolderOfItsName(testCase)
+            % movefile would move the settings file into such a folder.
+            tdir = localTempDir(testCase);
+            data = localMinimalDataStruct(tdir,'taken.psyrat');
+            taken = fullfile(tdir,'taken_runconfig.json');
+            mkdir(taken);
+            testCase.verifyError(@() psyrat_write_runconfig(data,psyrat_defaults()), ...
+                'psyrat_write_runconfig:write');
+            testCase.verifyNumElements(dir(taken),2);   % only . and ..
+        end
+
+        function testRunconfigDoesNotRecordTheRevisionOfAnotherRepository(testCase)
+            % ARCH-132: git answers for a parent folder too.
+            outer = localTempDir(testCase);
+            [st,msg] = system(sprintf(['cd "%s" && git init -q && git -c user.name=t ' ...
+                '-c user.email=t@example.org commit -q --allow-empty -m t'],outer));
+            testCase.assertEqual(st,0,msg);
+            tool = fullfile(outer,'tool');
+            folder = fullfile(tool,'subroutines','filefunctions');
+            mkdir(folder);
+            copyfile(which('psyrat_write_runconfig'),folder);
+            addpath(folder,'-begin'); rehash;
+            removeCopy = onCleanup(@() rmpath(folder));
+            testCase.assertTrue(startsWith(which('psyrat_write_runconfig'),outer));
+            data = localMinimalDataStruct(localTempDir(testCase),'rev.psyrat');
+            read = @() jsondecode(fileread(psyrat_write_runconfig(data,psyrat_defaults())));
+            testCase.verifyEmpty(read().source_revision);
+            % control: a toolbox folder that is a checkout itself
+            movefile(fullfile(outer,'.git'),fullfile(tool,'.git'));
+            testCase.verifyNotEmpty(read().source_revision);
+        end
+
         function testRunconfigRecordsFamily(testCase)
             % The observation-likelihood family is recorded in the sidecar so a
             % gamma run is not silently replayed as Gaussian.
@@ -203,6 +274,12 @@ classdef TestCliEntryPoint < PsyRATTestBase
             % SHA-256 hex digests are 64 lowercase hex characters.
             testCase.verifyTrue(localIsSha256(cfg.data.table_sha256));
             testCase.verifyTrue(localIsSha256(cfg.data.file_sha256));
+            % Schema 1.4.0 (second review of 999267d, finding 2): the exact
+            % table hash data.table_columns_digest is written only for a Gamma
+            % analysis 15/16 run, so this one-facet sidecar has no such field
+            % and is otherwise what it was under 1.3.0.
+            testCase.verifyEqual(cfg.schema, 'psyrat_runconfig/1.4.0');
+            testCase.verifyFalse(isfield(cfg.data, 'table_columns_digest'));
 
             % Determinism: the same table hashes the same on a second write.
             sidecar2 = psyrat_write_runconfig(data, prefs);
@@ -433,6 +510,19 @@ classdef TestCliEntryPoint < PsyRATTestBase
             cfg2 = jsondecode(fileread(psyrat_write_runconfig(d, psyrat_defaults())));
             testCase.verifyEqual(cfg2.view.reltype, 1);
             testCase.verifyEqual(cfg2.view.diffgcoeff, 1);
+
+            % A dynamic test-retest result opens at 3 whatever that setting says,
+            % and was recorded as 1 (G187). A dynamic one-session run is not
+            % affected.
+            prefs = psyrat_defaults();
+            prefs.proc.dynrel = 2;
+            d.proc.savename = 'coefdyn.psyrat';
+            d.proc.timeheader = 'session';
+            cfg3 = jsondecode(fileread(psyrat_write_runconfig(d, prefs)));
+            testCase.verifyEqual(cfg3.view.reltype, 3);
+            d.proc.timeheader = '';
+            cfg4 = jsondecode(fileread(psyrat_write_runconfig(d, prefs)));
+            testCase.verifyEqual(cfg4.view.reltype, 1);
         end
 
         function testRunconfigCoefficientSelectorsAreRecordOnly(testCase)
@@ -451,6 +541,760 @@ classdef TestCliEntryPoint < PsyRATTestBase
             args = localCaptureEngineArgs(testCase, {'config', sidecar});
             testCase.verifyFalse(isfield(args, 'reltype'));
             testCase.verifyFalse(isfield(args, 'diffgcoeff'));
+        end
+
+        %% G113: a replay must not overwrite an output it did not name ----
+        % A 'config' replay restores savepath and savename from the sidecar
+        % like every other option. Before the guard, a replay that named no
+        % output wrote over the recorded .psyrat AND the sidecar being
+        % replayed. Each refusal test asserts its precondition (the file is
+        % there to protect), so an unchanged-bytes check cannot pass merely
+        % because nothing existed. Tests 4-6 and 8 are positive controls: the
+        % guard must not fire when the target is free, when the caller names
+        % the whole output location, on a plain call, or when a new savename
+        % is written beside the recorded output.
+
+        function testReplayRefusesInheritedExistingOutput(testCase)
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            target = fullfile(tdir, 'orig.psyrat');
+            localWriteBytes(target, uint8('recorded result'));
+            testCase.assertTrue(isfile(target) && isfile(sidecar));
+            before = {localReadBytes(target), localReadBytes(sidecar)};
+
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable()), 'psyrat_run:replayWouldOverwrite');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused replay still reached estimation');
+            testCase.verifyEqual({localReadBytes(target), localReadBytes(sidecar)}, ...
+                before, 'the recorded output or its sidecar changed');
+        end
+
+        function testReplayRefusesWhenOnlyTheSidecarExists(testCase)
+            % The .psyrat was moved away, but the sidecar being replayed sits
+            % at the inherited target: replaying would rewrite the very file
+            % that records the run.
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            target = fullfile(tdir, 'orig.psyrat');
+            testCase.assertFalse(isfile(target));
+            testCase.assertTrue(isfile(sidecar));
+            before = localReadBytes(sidecar);
+
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable()), 'psyrat_run:replayWouldOverwrite');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused replay still reached estimation');
+            testCase.verifyFalse(isfile(target), 'the refused replay wrote a .psyrat');
+            testCase.verifyEqual(localReadBytes(sidecar), before, ...
+                'the replayed sidecar changed');
+        end
+
+        function testReadBackWarningStillWritesTheNewSidecar(testCase)
+            % Second review of 0ca2128, finding 6 (review of f807153, test
+            % gap): when the rename succeeded and the target cannot be read
+            % back, psyrat_save_result warns (psyrat:resultReadBackFailed)
+            % and returns, so the wrapper goes on to write the run
+            % configuration of the NEW result instead of leaving the earlier
+            % run's sidecar beside it. The real warp runs with the stub
+            % engine; a double of psyrat_save_result in this test's own
+            % folder forwards to the real helper with its test seam
+            % 'SimulateReadBackError',1 (psyrat_save_result is outside the
+            % Gamma 15/16 certificate's closure).
+            % FAILS WITHOUT THE FIX: the helper raised
+            % psyrat:resultNotReplaced, psyrat_run stopped, and the earlier
+            % sidecar stayed unchanged beside the new result.
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'cap.psyrat'), psyrat_defaults());
+            target = fullfile(tdir, 'cap.psyrat');
+            localWriteBytes(target, uint8('earlier result'));
+            before = localReadBytes(sidecar);
+            localInstallStubEngine(testCase);
+            dbl = tempname;
+            mkdir(dbl);
+            testCase.addTeardown(@() rmdir(dbl, 's'));
+            fid = fopen(fullfile(dbl, 'psyrat_save_result.m'), 'w');
+            fprintf(fid, [ ...
+                'function psyrat_save_result(savefile, psyrat_data, varargin)\n' ...
+                '%%TEST DOUBLE: the real helper with its read-back seam.\n' ...
+                'f = fileparts(mfilename(''fullpath''));\n' ...
+                'rmpath(f);\n' ...
+                'back = onCleanup(@() addpath(f, ''-begin'')); %%#ok<NASGU>\n' ...
+                'psyrat_save_result(savefile, psyrat_data, varargin{:}, ''SimulateReadBackError'', 1);\n' ...
+                'end\n']);
+            fclose(fid);
+            addpath(dbl, '-begin');
+            testCase.addTeardown(@() localRemovePath(dbl));
+            clear psyrat_save_result;
+            testCase.verifyWarning(@() psyrat_run('data', localDiffTable(), ...
+                'eventcol', 'event', 'savepath', tdir, 'savename', 'cap.psyrat'), ...
+                'psyrat:resultReadBackFailed');
+            testCase.verifyTrue(localStubEngineWasCalled(), 'premise: the run reached estimation');
+            testCase.assertTrue(isfile(sidecar), 'the sidecar is gone');
+            testCase.verifyNotEqual(localReadBytes(sidecar), before, ...
+                'the earlier run''s sidecar was left beside the new result');
+            L = load(target, '-mat');
+            testCase.verifyTrue(isfield(L, 'psyrat_data'), 'the new result is not at the target');
+        end
+
+        function testReplayRefusesInheritedNameInExplicitFolder(testCase)
+            % Only savepath is passed. The file name still comes from the
+            % sidecar, so the caller has not named the output either.
+            tdir = localTempDir(testCase);
+            other = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            existing = fullfile(other, 'orig.psyrat');
+            localWriteBytes(existing, uint8('another result'));
+            testCase.assertTrue(isfile(existing));
+            before = localReadBytes(existing);
+
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable(), 'savepath', other), ...
+                'psyrat_run:replayWouldOverwrite');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused replay still reached estimation');
+            testCase.verifyEqual(localReadBytes(existing), before, ...
+                'the existing file in the named folder changed');
+            testCase.verifyFalse(isfile(fullfile(other, 'orig_runconfig.json')), ...
+                'the refused replay wrote a sidecar');
+        end
+
+        function testReplayInheritedTargetAbsentProceeds(testCase)
+            % Positive control: nothing to protect, so the inherited name is
+            % used and the run completes.
+            tdir = localTempDir(testCase);
+            other = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            testCase.assertFalse(isfile(fullfile(other, 'orig.psyrat')));
+
+            localInstallStubEngine(testCase);
+            psyrat_run('config', sidecar, 'data', localDiffTable(), ...
+                'savepath', other);
+            testCase.verifyTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            testCase.verifyTrue(isfile(fullfile(other, 'orig.psyrat')), ...
+                'the replay did not save under the inherited name');
+        end
+
+        function testReplayExplicitTargetMayOverwrite(testCase)
+            % Positive control for the opt-out: naming BOTH savepath and
+            % savename is a deliberate choice, even when they equal the
+            % recorded output, and keeps the plain-call contract.
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            target = fullfile(tdir, 'orig.psyrat');
+            localWriteBytes(target, uint8('recorded result'));
+            before = localReadBytes(target);
+
+            localInstallStubEngine(testCase);
+            psyrat_run('config', sidecar, 'data', localDiffTable(), ...
+                'savepath', tdir, 'savename', 'orig.psyrat');
+            testCase.verifyTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            testCase.verifyNotEqual(localReadBytes(target), before, ...
+                'the explicitly named output was not replaced');
+        end
+
+        function testPlainCallStillOverwrites(testCase)
+            % Positive control: without 'config' the documented contract is
+            % unchanged, and psyrat_run saves over an existing file.
+            tdir = localTempDir(testCase);
+            target = fullfile(tdir, 'plain.psyrat');
+            localWriteBytes(target, uint8('earlier result'));
+            before = localReadBytes(target);
+
+            localInstallStubEngine(testCase);
+            psyrat_run('data', localDiffTable(), 'eventcol', 'event', ...
+                'savepath', tdir, 'savename', 'plain.psyrat');
+            testCase.verifyTrue(localStubEngineWasCalled(), ...
+                'the plain call never reached estimation');
+            testCase.verifyNotEqual(localReadBytes(target), before, ...
+                'the plain call did not replace the existing file');
+        end
+
+        function testReplayRefusesInheritedFolderWithExplicitName(testCase)
+            % The mirror of test 3: savepath is inherited and savename is
+            % passed, without an extension. The guard must refuse on the
+            % folder alone, and must check the name after '.psyrat' is added.
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            existing = fullfile(tdir, 'other.psyrat');
+            localWriteBytes(existing, uint8('another result'));
+            testCase.assertTrue(isfile(existing));
+            testCase.assertFalse(isfile(fullfile(tdir, 'other')));
+            before = localReadBytes(existing);
+
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable(), 'savename', 'other'), ...
+                'psyrat_run:replayWouldOverwrite');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused replay still reached estimation');
+            testCase.verifyEqual(localReadBytes(existing), before, ...
+                'the existing file in the inherited folder changed');
+        end
+
+        function testReplayNewNameInInheritedFolderProceeds(testCase)
+            % Positive control for the remedy the error message suggests: a
+            % new savename beside the recorded output. The replayed sidecar
+            % sits in that folder, and that alone must not trigger a refusal.
+            tdir = localTempDir(testCase);
+            sidecar = psyrat_write_runconfig( ...
+                localMinimalDataStruct(tdir, 'orig.psyrat'), psyrat_defaults());
+            target = fullfile(tdir, 'orig.psyrat');
+            localWriteBytes(target, uint8('recorded result'));
+            before = {localReadBytes(target), localReadBytes(sidecar)};
+
+            localInstallStubEngine(testCase);
+            psyrat_run('config', sidecar, 'data', localDiffTable(), ...
+                'savename', 'orig_replay.psyrat');
+            testCase.verifyTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            testCase.verifyTrue(isfile(fullfile(tdir, 'orig_replay.psyrat')), ...
+                'the replay did not save under the new name');
+            testCase.verifyEqual({localReadBytes(target), localReadBytes(sidecar)}, ...
+                before, 'the recorded output or its sidecar changed');
+        end
+
+        %% G130: 'sserrvar' is one setting with 'ssubjrel' -----------------
+        % 'sserrvar' is the legacy name for subject-level reliability. The
+        % sidecar records only 'ssubjrel' (psyrat_write_runconfig), so before
+        % the resolver an explicit 'sserrvar' on a 'config' replay left
+        % 'ssubjrel' to be restored from the sidecar, and the restored value
+        % won: the run fit the model the sidecar recorded, not the one the
+        % caller asked for, with no message. Two explicit names that disagreed
+        % were also resolved silently. The engine receives the setting as
+        % 'sserrvar' (psyrat_computevarcompwarp), which is what these tests
+        % read. Every test runs under the stub engine: before the fix the
+        % conflict test does not error, and without the stub it would start
+        % a real fit. Replays name both savepath and savename, so the G113
+        % guard plays no part. Tests 4-9 are positive controls.
+
+        function testReplayExplicitSserrvarBeatsRecordedSsubjrel(testCase)
+            % The sidecar recorded group-level (1); the caller asks for
+            % subject-level (2) through the legacy name. The explicit
+            % argument wins, says so, and the new sidecar records what was fit.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 1);
+            testCase.assertEqual(localRecordedSsubjrel(sidecar), 1);
+            out = localTempDir(testCase);
+
+            localInstallStubEngine(testCase);
+            testCase.verifyWarning(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable(), 'savepath', out, ...
+                'savename', 'replay.psyrat', 'sserrvar', 2), ...
+                'psyrat_run:ssubjrelConfigOverride');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 2, ...
+                'the explicit sserrvar lost to the value restored from the sidecar');
+            testCase.verifyEqual(localRecordedSsubjrel( ...
+                fullfile(out, 'replay_runconfig.json')), 2, ...
+                'the replay''s sidecar does not record the model that was fit');
+        end
+
+        function testReplayExplicitSserrvarOffBeatsRecordedOn(testCase)
+            % The mirror case: the sidecar recorded subject-level (2) and the
+            % caller turns it off through the legacy name.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 2);
+            testCase.assertEqual(localRecordedSsubjrel(sidecar), 2);
+            out = localTempDir(testCase);
+
+            localInstallStubEngine(testCase);
+            testCase.verifyWarning(@() psyrat_run('config', sidecar, ...
+                'data', localDiffTable(), 'savepath', out, ...
+                'savename', 'replay.psyrat', 'sserrvar', 1), ...
+                'psyrat_run:ssubjrelConfigOverride');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 1, ...
+                'the explicit sserrvar lost to the value restored from the sidecar');
+        end
+
+        function testSsubjrelSserrvarConflictErrors(testCase)
+            % Two explicit names that disagree select different models
+            % (group-level vs subject-level), so PsyRAT refuses rather than
+            % pick one, in either order of disagreement, before estimation.
+            tdir = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run('data', localDiffTable(), ...
+                'eventcol', 'event', 'ssubjrel', 1, 'sserrvar', 2, ...
+                'savepath', tdir, 'savename', 'x.psyrat'), ...
+                'psyrat_run:ssubjrelConflict');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the contradictory call still reached estimation');
+            testCase.verifyError(@() psyrat_run('data', localDiffTable(), ...
+                'eventcol', 'event', 'ssubjrel', 2, 'sserrvar', 1, ...
+                'savepath', tdir, 'savename', 'x.psyrat'), ...
+                'psyrat_run:ssubjrelConflict');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the contradictory call still reached estimation');
+        end
+
+        function testSsubjrelSserrvarAgreeingArgumentsAreAccepted(testCase)
+            % Both names with the SAME value is not a conflict. This also
+            % shows the fixture reaches the engine with subject-level on.
+            args = localCaptureEngineArgs(testCase, {'ssubjrel', 2, 'sserrvar', 2});
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        function testReplayAgreeingSserrvarDoesNotWarn(testCase)
+            % An explicit sserrvar equal to the recorded value overrides
+            % nothing, so there is nothing to report.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 2);
+            out = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, {'config', sidecar, ...
+                'data', localDiffTable(), 'savepath', out, ...
+                'savename', 'replay.psyrat', 'sserrvar', 2});
+            testCase.verifyEqual(err, '', 'the agreeing replay warned or failed');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        function testReplayExplicitSsubjrelBeatsRecorded(testCase)
+            % The canonical name already won over the sidecar; that stays,
+            % and it is an ordinary explicit override, not the alias warning.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 1);
+            out = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, {'config', sidecar, ...
+                'data', localDiffTable(), 'savepath', out, ...
+                'savename', 'replay.psyrat', 'ssubjrel', 2});
+            testCase.verifyEqual(err, '', 'the canonical override warned or failed');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        function testReplayWithoutEitherNameRestoresRecorded(testCase)
+            % Neither name passed: the recorded value is replayed.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 2);
+            args = localCaptureEngineArgs(testCase, {'config', sidecar});
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        function testLoneSserrvarReachesEstimation(testCase)
+            % No sidecar: the legacy name alone still selects subject-level,
+            % and with nothing restored there is no override to report.
+            tdir = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, {'data', localDiffTable(), ...
+                'eventcol', 'event', 'savepath', tdir, 'savename', 'x.psyrat', ...
+                'sserrvar', 2});
+            testCase.verifyEqual(err, '', 'the lone alias warned or failed');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the call never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        function testReplayEmptyRecordedSsubjrelDoesNotWarn(testCase)
+            % A hand-edited sidecar whose ssubjrel is null restores [],
+            % which is no value to override: the alias is used, silently.
+            tdir = localTempDir(testCase);
+            sidecar = localSsubjrelSidecar(tdir, 1);
+            txt = fileread(sidecar);
+            pat = '"ssubjrel"\s*:\s*1';
+            testCase.assertNumElements(regexp(txt, pat), 1, ...
+                'harness: the recorded ssubjrel was not found exactly once');
+            localWriteBytes(sidecar, uint8(regexprep(txt, pat, '"ssubjrel": null')));
+            testCase.assertEmpty(localRecordedSsubjrel(sidecar));
+            out = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, {'config', sidecar, ...
+                'data', localDiffTable(), 'savepath', out, ...
+                'savename', 'replay.psyrat', 'sserrvar', 2});
+            testCase.verifyEqual(err, '', 'the empty recorded value warned or failed');
+            testCase.assertTrue(localStubEngineWasCalled(), ...
+                'the replay never reached estimation');
+            args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(args.sserrvar, 2);
+        end
+
+        %% G131: an explicit 'dynrel',1 is a static request -----------------
+        % Before the fix, a 'config' replay of a dynamic run restored the
+        % recorded dimension columns, and a restored dim1col set dynrel to 2
+        % whatever the caller passed: an explicit 'dynrel',1 fit the dynamic
+        % model with no message. Owner ruling (2026-10-11): an explicit
+        % 'dynrel',1 drops every non-empty INHERITED dimension column, with one
+        % psyrat_run:dynrelConfigOverride warning naming them, and rejects any
+        % EXPLICIT non-empty dim1col or dim2col with psyrat_run:dynrelConflict,
+        % on a replay or a plain call, before estimation. Without an explicit
+        % 'dynrel',1 the coupling is unchanged. Each test observes what reaches
+        % the stub engine (dynrel and the dimension columns in its data) and
+        % the sidecar the real wrapper writes. The stub is installed even where
+        % an error is expected, so a regression cannot start a real fit.
+        % Tests 8-16 are controls.
+
+        function testReplayExplicitDynrel1DropsInheritedDim1(testCase)
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', '');
+            call = localDimCall(out, {'config', sc, 'dynrel', 1});
+            localInstallStubEngine(testCase);
+            [err, msg] = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:dynrelConfigOverride');
+            testCase.verifyEqual(err, 'psyrat_run:dynrelConfigOverride', ...
+                'no override warning for the inherited Dimension-1 column');
+            testCase.verifyTrue(contains(msg, 'dimA'), ...
+                'the warning does not name the discarded column');
+            evalin('base', 'clear PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(localTryRun(call), '', 'the static replay failed');
+            localVerifyDimFit(testCase, out, 1, '', '');
+        end
+
+        function testReplayExplicitDynrel1DropsBothInheritedDims(testCase)
+            % One warning, naming both columns: not one per column.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', 'dimB');
+            call = localDimCall(out, {'config', sc, 'dynrel', 1});
+            localInstallStubEngine(testCase);
+            [err, msg] = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:dynrelConfigOverride');
+            testCase.verifyEqual(err, 'psyrat_run:dynrelConfigOverride');
+            testCase.verifyTrue(contains(msg, 'dimA') && contains(msg, 'dimB'), ...
+                'the warning does not name both discarded columns');
+            evalin('base', 'clear PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyThat(@() psyrat_run(call{:}), ...
+                matlab.unittest.constraints.IssuesWarnings( ...
+                {'psyrat_run:dynrelConfigOverride'}, 'RespectingCount', true));
+            localVerifyDimFit(testCase, out, 1, '', '');
+        end
+
+        function testReplayInheritedDim2DroppedAfterExplicitDim1Cleared(testCase)
+            % Dim1 cleared by the caller; the inherited Dim2 must still go.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', 'dimB');
+            call = localDimCall(out, {'config', sc, 'dynrel', 1, 'dim1col', ''});
+            localInstallStubEngine(testCase);
+            [err, msg] = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:dynrelConfigOverride');
+            testCase.verifyEqual(err, 'psyrat_run:dynrelConfigOverride');
+            testCase.verifyTrue(contains(msg, 'dimB') && ~contains(msg, 'dimA'), ...
+                'the warning does not name exactly the discarded Dimension-2 column');
+            evalin('base', 'clear PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyEqual(localTryRun(call), '', 'the static replay failed');
+            localVerifyDimFit(testCase, out, 1, '', '');
+        end
+
+        function testReplayExplicitDynrel1WithExplicitDim1Conflicts(testCase)
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', '');
+            localVerifyDynrelConflict(testCase, out, ...
+                {'config', sc, 'dynrel', 1, 'dim1col', 'dimA'});
+        end
+
+        function testReplayExplicitDynrel1WithExplicitDim2Conflicts(testCase)
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', '');
+            localVerifyDynrelConflict(testCase, out, ...
+                {'config', sc, 'dynrel', 1, 'dim2col', 'dimB'});
+        end
+
+        function testPlainExplicitDynrel1WithDim1Conflicts(testCase)
+            localVerifyDynrelConflict(testCase, localTempDir(testCase), ...
+                {'eventcol', 'event', 'dynrel', 1, 'dim1col', 'dimA'});
+        end
+
+        function testPlainExplicitDynrel1WithDim2Conflicts(testCase)
+            % Before the fix this raised dim2WithoutDim1; the explicit
+            % static request is now the conflict reported.
+            localVerifyDynrelConflict(testCase, localTempDir(testCase), ...
+                {'eventcol', 'event', 'dynrel', 1, 'dim2col', 'dimB'});
+        end
+
+        function testReplayExplicitDynrel2KeepsInheritedDims(testCase)
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', '');
+            localVerifyNoOverride(testCase, out, ...
+                {'config', sc, 'dynrel', 2}, 2, 'dimA', '');
+        end
+
+        function testReplayWithoutDynrelRestoresDynamicRun(testCase)
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', 'dimB');
+            localVerifyNoOverride(testCase, out, {'config', sc}, 2, 'dimA', 'dimB');
+        end
+
+        function testPlainDim1ImpliesDynamic(testCase)
+            out = localTempDir(testCase);
+            localVerifyNoOverride(testCase, out, ...
+                {'eventcol', 'event', 'dim1col', 'dimA'}, 2, 'dimA', '');
+        end
+
+        function testReplayStaticSidecarExplicitDim1StaysDynamic(testCase)
+            % The restored dynrel=1 is not an explicit static request.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), '', '');
+            localVerifyNoOverride(testCase, out, ...
+                {'config', sc, 'dim1col', 'dimA'}, 2, 'dimA', '');
+        end
+
+        function testReplayStaticSidecarExplicitDynrel1DoesNotWarn(testCase)
+            % Both restored columns are empty: nothing to discard.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), '', '');
+            localVerifyNoOverride(testCase, out, ...
+                {'config', sc, 'dynrel', 1}, 1, '', '');
+        end
+
+        function testReplayEmptyInheritedDim2DoesNotWarn(testCase)
+            % Dim1 cleared by the caller, and the restored Dim2 is empty.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', '');
+            localVerifyNoOverride(testCase, out, ...
+                {'config', sc, 'dynrel', 1, 'dim1col', ''}, 1, '', '');
+        end
+
+        function testReplayExplicitClearOfBothDimsIsStatic(testCase)
+            % The workaround: both columns explicitly empty is valid and
+            % discards nothing inherited.
+            out = localTempDir(testCase);
+            sc = localDimSidecar(localTempDir(testCase), 'dimA', 'dimB');
+            localVerifyNoOverride(testCase, out, {'config', sc, 'dynrel', 1, ...
+                'dim1col', '', 'dim2col', ''}, 1, '', '');
+        end
+
+        function testDynrel2WithoutDim1StillErrors(testCase)
+            call = localDimCall(localTempDir(testCase), {'eventcol', 'event', 'dynrel', 2});
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run(call{:}), 'psyrat_run:dynrelNeedsDim1');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused call still reached estimation');
+        end
+
+        function testDim2WithoutDim1StillErrors(testCase)
+            call = localDimCall(localTempDir(testCase), {'eventcol', 'event', 'dim2col', 'dimB'});
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run(call{:}), 'psyrat_run:dim2WithoutDim1');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused call still reached estimation');
+        end
+
+        %% G137: a weight column with 'splits' at 1 is refused -----------------
+        % Before the fix, naming 'weightcol' while 'splits' stayed at its
+        % default of 1 stored the header and nothing else: the engine fit a
+        % single-trial model to split means, with no message. Owner ruling
+        % (option a, REFUSE): such a call stops with
+        % psyrat_run:weightcolWithoutSplits before estimation, whether 'splits'
+        % is the default, passed as 1, or restored as 1 by a 'config' replay.
+        % On a replay, an EXPLICIT 'splits',1 drops a weight column restored
+        % from the sidecar, with one psyrat_run:weightcolConfigOverride
+        % warning, as G131 does for its restored dimension columns. The weight
+        % column never implies Parallel. The stub is installed even where an
+        % error is expected, so a regression cannot start a real fit. The last
+        % four tests are controls that held before the fix and must still hold.
+
+        function testWeightcolWithoutSplitsIsRefused(testCase)
+            % The ticket's RED test: weightcol named, splits left at 1.
+            out = localTempDir(testCase);
+            localVerifyWeightcolRefused(testCase, out, ...
+                localSplitCall(out, {'weightcol', 'nitems'}));
+        end
+
+        function testWeightcolWithExplicitSplits1IsRefused(testCase)
+            out = localTempDir(testCase);
+            localVerifyWeightcolRefused(testCase, out, ...
+                localSplitCall(out, {'weightcol', 'nitems', 'splits', 1}));
+        end
+
+        function testReplayExplicitWeightcolWithExplicitSplits1Conflicts(testCase)
+            % Both named by the caller on a replay of a splits run: still a
+            % contradiction, not a drop.
+            out = localTempDir(testCase);
+            sc = localWeightSidecar(localTempDir(testCase), 'nitems', 2);
+            localVerifyWeightcolRefused(testCase, out, localSplitCall(out, ...
+                {'config', sc, 'splits', 1, 'weightcol', 'nitems'}));
+        end
+
+        function testReplayRestoredWeightcolWithRestoredSplits1IsRefused(testCase)
+            % A sidecar that records a weight column with splits = 1 could only
+            % come from a scripted run made before this fix (the GUI sets
+            % splits to 2 or 3 whenever it records a weight column). Replaying
+            % it would repeat the unlabeled single-trial fit, so it is refused.
+            out = localTempDir(testCase);
+            sc = localWeightSidecar(localTempDir(testCase), 'nitems', 1);
+            localVerifyWeightcolRefused(testCase, out, localSplitCall(out, {'config', sc}));
+        end
+
+        function testReplayExplicitSplits1DropsInheritedWeightcol(testCase)
+            out = localTempDir(testCase);
+            sc = localWeightSidecar(localTempDir(testCase), 'nitems', 2);
+            call = localSplitCall(out, {'config', sc, 'splits', 1});
+            localInstallStubEngine(testCase);
+            [err, msg] = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:weightcolConfigOverride');
+            testCase.verifyEqual(err, 'psyrat_run:weightcolConfigOverride', ...
+                'no override warning for the inherited weight column');
+            testCase.verifyTrue(contains(msg, 'nitems'), ...
+                'the warning does not name the discarded column');
+            % Run again with the warning left as a warning: exactly one is
+            % issued, and the call reaches the engine as a single-trial run.
+            evalin('base', 'clear PSYRAT_TEST_ENGINE_ARGS');
+            testCase.verifyThat(@() psyrat_run(call{:}), ...
+                matlab.unittest.constraints.IssuesWarnings( ...
+                {'psyrat_run:weightcolConfigOverride'}, 'RespectingCount', true));
+            localVerifySplitFit(testCase, out, 1, '');
+        end
+
+        function testWeightcolWithSplits2ReachesEngineUnchanged(testCase)
+            % Control: Parallel declared, weight column named.
+            out = localTempDir(testCase);
+            localVerifySplitsControl(testCase, out, ...
+                {'weightcol', 'nitems', 'splits', 2}, 2, 'nitems');
+        end
+
+        function testWeightcolWithSplits3ReachesEngineUnchanged(testCase)
+            % Control: Nonparallel declared, weight column named.
+            out = localTempDir(testCase);
+            localVerifySplitsControl(testCase, out, ...
+                {'weightcol', 'nitems', 'splits', 3}, 3, 'nitems');
+        end
+
+        function testNoWeightcolIsUnchanged(testCase)
+            % Control: no weight column, splits at its default.
+            out = localTempDir(testCase);
+            localVerifySplitsControl(testCase, out, {}, 1, '');
+        end
+
+        function testReplayOfSplitsSidecarIsUnchanged(testCase)
+            % Control: a replay of a Parallel splits run restores both the
+            % weight column and splits = 2, and warns about neither.
+            out = localTempDir(testCase);
+            sc = localWeightSidecar(localTempDir(testCase), 'nitems', 2);
+            localVerifySplitsControl(testCase, out, {'config', sc}, 2, 'nitems');
+        end
+
+        %% G138: every run prints one design line ------------------------------
+        % A group, event or occasion column the caller does not name is pooled
+        % (the documented empty default). Before the fix nothing reported the
+        % design, so a call that left a facet unnamed fit one pooled
+        % coefficient with no notice. Owner ruling: psyrat_run prints ONE
+        % design line after the loader call, naming the column in each role
+        % ("(none)" when unnamed) and the input columns present and not used.
+
+        function testDesignLineNamesUnusedColumns(testCase)
+            % The ticket's RED test: id, group, event and meas in the table,
+            % only the defaults (id, meas) mapped.
+            tbl = table(repelem((1:4)', 4, 1), repmat({'g1'}, 16, 1), ...
+                repmat({'A';'A';'B';'B'}, 4, 1), (1:16)' / 10, ...
+                'VariableNames', {'id', 'group', 'event', 'meas'});
+            out = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            console = evalc(['psyrat_run(''data'', tbl, ''savepath'', out, ' ...
+                '''savename'', ''t04.psyrat'');']);
+            lines = localDesignLines(console);
+            testCase.verifyNumElements(lines, 1, ...
+                'expected exactly one design line in the console output');
+            if isempty(lines)
+                return;
+            end
+            testCase.verifyTrue(contains(lines{1}, ...
+                'Input columns present and not used: group, event.'), ...
+                'the design line does not name group and event as unused');
+            testCase.verifyTrue(contains(lines{1}, 'group = (none)') && ...
+                contains(lines{1}, 'event = (none)') && ...
+                contains(lines{1}, 'occasion = (none)'), ...
+                'the design line does not mark the unnamed roles (none)');
+            testCase.verifyTrue(contains(lines{1}, 'id = ''id''') && ...
+                contains(lines{1}, 'measurement = ''meas'''), ...
+                'the design line does not name the id and measurement columns');
+        end
+
+        function testDesignLineWhenEveryColumnIsUsed(testCase)
+            % Control on the same line: every column named, nothing unused,
+            % and an optional role (items per split) is listed when named.
+            out = localTempDir(testCase);
+            call = localSplitCall(out, {'weightcol', 'nitems', 'splits', 2}); %#ok<NASGU>
+            localInstallStubEngine(testCase);
+            console = evalc('psyrat_run(call{:});');
+            lines = localDesignLines(console);
+            testCase.verifyNumElements(lines, 1, ...
+                'expected exactly one design line in the console output');
+            if isempty(lines)
+                return;
+            end
+            testCase.verifyTrue(contains(lines{1}, ...
+                'Input columns present and not used: (none).'), ...
+                'the design line lists an unused column where there is none');
+            testCase.verifyTrue(contains(lines{1}, 'event = ''event''') && ...
+                contains(lines{1}, 'items per split = ''nitems'''), ...
+                'the design line does not name the event or weight column');
+        end
+
+        %% G147: one input column may fill only one role ----------------------
+        % The GUI refuses one source column assigned to two roles
+        % (psyrat_startproc). Before the fix psyrat_run copied the names into
+        % proc unchecked, so the loader filled both roles from one column and
+        % the call reached estimation. Owner ruling (REFUSE, for parity with
+        % the GUI): such a call stops with psyrat_run:duplicateRole before the
+        % loader, comparing names without regard to case as the loader does.
+        % On the old code none of the refused calls raises that identifier, so
+        % each verifyError fails. The stub is installed even where an error is
+        % expected, so a regression cannot start a real fit. The last test is
+        % a control that held before the fix and must still hold.
+
+        function testSameColumnAsGroupAndEventIsRefused(testCase)
+            out = localTempDir(testCase);
+            localVerifyDuplicateRefused(testCase, out, ...
+                localRoleCall(out, {'groupcol', 'event', 'eventcol', 'event'}), ...
+                {'groupcol', 'eventcol'});
+        end
+
+        function testMeasColumnEqualToIdIsRefused(testCase)
+            % idcol is left at its default, 'id'.
+            out = localTempDir(testCase);
+            localVerifyDuplicateRefused(testCase, out, ...
+                localRoleCall(out, {'meascol', 'id'}), {'idcol', 'meascol'});
+        end
+
+        function testCaseDifferentSpellingsOfOneColumnAreRefused(testCase)
+            % 'Event' and 'event' select the same column, because the loader
+            % matches headers with strcmpi.
+            out = localTempDir(testCase);
+            localVerifyDuplicateRefused(testCase, out, ...
+                localRoleCall(out, {'groupcol', 'Event', 'eventcol', 'event'}), ...
+                {'groupcol', 'eventcol'});
+        end
+
+        function testReplayRestoredRoleCollidingWithExplicitRoleIsRefused(testCase)
+            % The sidecar restores eventcol = 'event'; the caller names the
+            % same column as groupcol. The check runs after the run-config
+            % merge, so it sees the restored name.
+            out = localTempDir(testCase);
+            sc = localSsubjrelSidecar(localTempDir(testCase), 1);
+            localVerifyDuplicateRefused(testCase, out, ...
+                localRoleCall(out, {'config', sc, 'groupcol', 'event'}), ...
+                {'groupcol', 'eventcol'});
+        end
+
+        function testDistinctRolesAreUnchanged(testCase)
+            % Control: every named role has its own column.
+            out = localTempDir(testCase);
+            localInstallStubEngine(testCase);
+            err = localTryRun(localRoleCall(out, {'eventcol', 'event'}));
+            testCase.verifyEqual(err, '', 'a call with distinct roles failed');
+            testCase.verifyTrue(localStubEngineWasCalled(), ...
+                'a call with distinct roles never reached estimation');
         end
 
     end
@@ -489,6 +1333,130 @@ classdef TestCliEntryPoint < PsyRATTestBase
                 'the stub engine was never called');
             args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
         end
+
+        function localInstallStubEngine(testCase)
+            % Put the stub engine first on the path for the rest of the test
+            % (the REAL warp still runs, so its save and sidecar write are
+            % what the G113 tests observe), and clear the capture variable so
+            % a run that never reaches the stub cannot inherit an earlier
+            % test's capture. Unlike localCaptureEngineArgs this supplies no
+            % savepath/savename, so a config replay can inherit both.
+            mockDir = localCreateEngineCaptureMockDir();
+            testCase.addTeardown(@() rmdir(mockDir, 's'));
+            addpath(mockDir, '-begin');
+            testCase.addTeardown(@() rmpath(mockDir));
+            clear psyrat_computevarcomp psyrat_checkconv;
+            evalin('base', 'clear PSYRAT_TEST_ENGINE_ARGS');
+        end
+
+        function [err, msg] = localCallWithOverrideAsError(testCase, callArgs, id)
+            % Run psyrat_run with the G130 override warning promoted to an
+            % error, and return the identifier of any error ('' only when the
+            % call completed; an error without an identifier returns its
+            % message). Promoting that one ID, rather than requiring the call
+            % to be warning-free, keeps unrelated warnings from making the
+            % controls brittle. G131 passes its own warning ID as id and reads
+            % the message (msg) for the column names; the default is G130's.
+            if nargin < 3
+                id = 'psyrat_run:ssubjrelConfigOverride';
+            end
+            msg = '';
+            saved = warning('query', id);
+            testCase.addTeardown(@() warning(saved));
+            warning('error', id);
+            armed = warning('query', id);
+            testCase.assertEqual(armed.state, 'error', ...
+                'harness: the override warning was not set to error');
+            err = '';
+            try
+                psyrat_run(callArgs{:});
+            catch e
+                err = e.identifier;
+                msg = e.message;
+                if isempty(err)
+                    err = ['(no identifier) ' e.message];
+                end
+            end
+            warning(saved);
+        end
+
+        function localVerifyDynrelConflict(testCase, out, extra)
+            % G131: the call must stop with psyrat_run:dynrelConflict before
+            % estimation and leave no output behind. The stub is installed
+            % first, so a call that is wrongly accepted cannot start a fit.
+            call = localDimCall(out, extra);
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run(call{:}), 'psyrat_run:dynrelConflict');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the conflicting call still reached estimation');
+            testCase.verifyFalse(isfile(fullfile(out, 'g131.psyrat')) || ...
+                isfile(fullfile(out, 'g131_runconfig.json')), ...
+                'the conflicting call wrote an output');
+        end
+
+        function localVerifyNoOverride(testCase, out, extra, dynrel, dim1, dim2)
+            % G131 control: the call completes WITHOUT the override warning
+            % (promoted to an error, so any occurrence fails the call), and
+            % the fit and its sidecar match the expected design.
+            call = localDimCall(out, extra);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:dynrelConfigOverride');
+            testCase.verifyEqual(err, '', 'the call warned or failed');
+            localVerifyDimFit(testCase, out, dynrel, dim1, dim2);
+        end
+
+        function localVerifyWeightcolRefused(testCase, out, call)
+            % G137: the call must stop with psyrat_run:weightcolWithoutSplits
+            % before estimation and leave no output behind. The stub is
+            % installed first, so a call that is wrongly accepted cannot start
+            % a fit.
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run(call{:}), ...
+                'psyrat_run:weightcolWithoutSplits');
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused call still reached estimation');
+            testCase.verifyFalse(isfile(fullfile(out, 't03.psyrat')) || ...
+                isfile(fullfile(out, 't03_runconfig.json')), ...
+                'the refused call wrote an output');
+        end
+
+        function localVerifySplitsControl(testCase, out, extra, splits, weight)
+            % G137 control: the call completes WITHOUT the override warning
+            % (promoted to an error, so any occurrence fails the call), and
+            % the engine and the sidecar see the expected splits design.
+            call = localSplitCall(out, extra);
+            localInstallStubEngine(testCase);
+            err = localCallWithOverrideAsError(testCase, call, ...
+                'psyrat_run:weightcolConfigOverride');
+            testCase.verifyEqual(err, '', 'the call warned or failed');
+            localVerifySplitFit(testCase, out, splits, weight);
+        end
+
+        function localVerifyDuplicateRefused(testCase, out, call, roles)
+            % G147: the call must stop with psyrat_run:duplicateRole before
+            % estimation, name both clashing roles in its message, and leave
+            % no output behind. The stub is installed first, so a call that is
+            % wrongly accepted cannot start a fit.
+            localInstallStubEngine(testCase);
+            testCase.verifyError(@() psyrat_run(call{:}), ...
+                'psyrat_run:duplicateRole');
+            msg = '';
+            try
+                psyrat_run(call{:});
+            catch e
+                msg = e.message;
+            end
+            for k = 1:numel(roles)
+                testCase.verifyTrue(contains(msg, ['''' roles{k} '''']), ...
+                    sprintf('the error does not name the role %s', roles{k}));
+            end
+            testCase.verifyFalse(localStubEngineWasCalled(), ...
+                'the refused call still reached estimation');
+            testCase.verifyFalse(isfile(fullfile(out, 'g147.psyrat')) || ...
+                isfile(fullfile(out, 'g147_runconfig.json')), ...
+                'the refused call wrote an output');
+        end
     end
 
 end
@@ -508,6 +1476,22 @@ d.proc.whichevents = '';
 d.proc.whichgroups = '';
 d.proc.whichtimes = '';
 d.rel.analysis = 'ic_diff';
+end
+
+function sidecar = localSsubjrelSidecar(tdir, value)
+% A run-config sidecar for orig.psyrat in tdir that records subject-level
+% reliability as value. Both proc names are set, as psyrat_run writes them;
+% the writer records only the canonical design.ssubjrel.
+prefs = psyrat_defaults();
+prefs.proc.ssubjrel = value;
+prefs.proc.sserrvar = value;
+sidecar = psyrat_write_runconfig(localMinimalDataStruct(tdir, 'orig.psyrat'), prefs);
+end
+
+function v = localRecordedSsubjrel(sidecar)
+% The design.ssubjrel value a run-config sidecar records.
+cfg = jsondecode(fileread(sidecar));
+v = cfg.design.ssubjrel;
 end
 
 function tbl = localDiffTable()
@@ -555,4 +1539,175 @@ end
 function tf = localIsSha256(s)
 % True when s is a 64-character lowercase hex string (a SHA-256 digest).
 tf = (ischar(s) || isstring(s)) && ~isempty(regexp(char(s), '^[0-9a-f]{64}$', 'once'));
+end
+
+function tf = localStubEngineWasCalled()
+% True when the stub engine ran: it assigns PSYRAT_TEST_ENGINE_ARGS in base.
+tf = evalin('base', 'exist(''PSYRAT_TEST_ENGINE_ARGS'', ''var'') == 1');
+end
+
+function localWriteBytes(f, bytes)
+% Write raw bytes, standing in for an earlier result the test must protect.
+fid = fopen(f, 'w');
+assert(fid >= 0, 'could not open %s for writing', f);
+fwrite(fid, bytes, 'uint8');
+fclose(fid);
+end
+
+function bytes = localReadBytes(f)
+% The file's raw bytes, for an exact before/after comparison.
+fid = fopen(f, 'r');
+assert(fid >= 0, 'could not open %s for reading', f);
+bytes = fread(fid, Inf, '*uint8')';
+fclose(fid);
+end
+
+function tbl = localDimTable()
+% localDiffTable plus two numeric between-person covariates, each constant
+% within participant. Values are arbitrary: every G131 test stubs estimation.
+tbl = localDiffTable();
+tbl.dimA = tbl.id / 10;
+tbl.dimB = mod(tbl.id, 2) + 0.5;
+end
+
+function sidecar = localDimSidecar(tdir, dim1, dim2)
+% A run-config sidecar for orig.psyrat in tdir recording the two dimension
+% headers, with dynrel coupled to them as both producers write it (2 when a
+% Dimension-1 column is recorded, else 1).
+d = localMinimalDataStruct(tdir, 'orig.psyrat');
+d.proc.dim1header = dim1;
+d.proc.dim2header = dim2;
+prefs = psyrat_defaults();
+prefs.proc.dynrel = 1 + ~isempty(dim1);
+sidecar = psyrat_write_runconfig(d, prefs);
+cfg = jsondecode(fileread(sidecar));
+assert(cfg.design.dynrel == 1 + ~isempty(dim1) && ...
+    strcmp(char(cfg.columns.dim1header), dim1) && ...
+    strcmp(char(cfg.columns.dim2header), dim2), ...
+    'harness: the sidecar does not record the requested dimensions');
+end
+
+function call = localDimCall(out, extra)
+% psyrat_run arguments for a G131 test. savepath and savename are always
+% explicit, so the G113 replay guard plays no part.
+call = [{'data', localDimTable(), 'savepath', out, 'savename', 'g131.psyrat'}, extra];
+end
+
+function err = localTryRun(call)
+% Run psyrat_run and return '' when it completes, else the error identifier,
+% so a wrongly refused call is a verification failure, not an aborted test.
+err = '';
+try
+    psyrat_run(call{:});
+catch e
+    err = e.identifier;
+    if isempty(err)
+        err = ['(no identifier) ' e.message];
+    end
+end
+end
+
+function localVerifyDimFit(testCase, out, dynrel, dim1, dim2)
+% What reached the stub engine (dynrel, and the dimension columns the loader
+% put in its data) and what the real wrapper's sidecar records. An expected
+% header of '' means "no such column". Verifications only, so one wrong field
+% does not hide the others.
+called = localStubEngineWasCalled();
+testCase.verifyTrue(called, 'the call never reached estimation');
+if ~called
+    return;
+end
+args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+testCase.verifyEqual(args.dynrel, dynrel, 'dynrel received by the engine');
+vn = args.data.Properties.VariableNames;
+testCase.verifyEqual(ismember('dim1', vn), ~isempty(dim1), ...
+    'Dimension-1 column in the engine data');
+testCase.verifyEqual(ismember('dim2', vn), ~isempty(dim2), ...
+    'Dimension-2 column in the engine data');
+f = fullfile(out, 'g131_runconfig.json');
+testCase.verifyTrue(isfile(f), 'no run-config sidecar was written');
+if ~isfile(f)
+    return;
+end
+cfg = jsondecode(fileread(f));
+testCase.verifyEqual(cfg.design.dynrel, dynrel, 'sidecar design.dynrel');
+testCase.verifyEqual(string(char(cfg.columns.dim1header)), string(dim1), ...
+    'sidecar columns.dim1header');
+testCase.verifyEqual(string(char(cfg.columns.dim2header)), string(dim2), ...
+    'sidecar columns.dim2header');
+end
+
+function tbl = localSplitTable()
+% localDiffTable plus an items-per-split (n_i) column, nitems, with unequal
+% positive whole numbers so neither splits declaration trips a preflight
+% error. Values are arbitrary: every G137 test stubs estimation.
+tbl = localDiffTable();
+tbl.nitems = repmat([5; 10; 20; 40], 4, 1);
+end
+
+function call = localSplitCall(out, extra)
+% psyrat_run arguments for a G137 test. savepath and savename are always
+% explicit, so the G113 replay guard plays no part.
+call = [{'data', localSplitTable(), 'eventcol', 'event', ...
+    'savepath', out, 'savename', 't03.psyrat'}, extra];
+end
+
+function call = localRoleCall(out, extra)
+% psyrat_run arguments for a G147 test. savepath and savename are always
+% explicit, so the G113 replay guard plays no part.
+call = [{'data', localDiffTable(), 'savepath', out, 'savename', 'g147.psyrat'}, extra];
+end
+
+function sidecar = localWeightSidecar(tdir, weight, splits)
+% A run-config sidecar for orig.psyrat in tdir recording a weight column and a
+% splits setting. splits = 1 with a weight column is the pre-fix scripted
+% sidecar; the GUI never writes that pair.
+d = localMinimalDataStruct(tdir, 'orig.psyrat');
+d.proc.weightheader = weight;
+prefs = psyrat_defaults();
+prefs.proc.splits = splits;
+sidecar = psyrat_write_runconfig(d, prefs);
+cfg = jsondecode(fileread(sidecar));
+assert(cfg.design.splits == splits && ...
+    strcmp(char(cfg.columns.weightheader), weight), ...
+    'harness: the sidecar does not record the requested splits design');
+end
+
+function localVerifySplitFit(testCase, out, splits, weight)
+% What reached the stub engine (splits, and whether the loader put a weight
+% column in its data) and what the real wrapper's sidecar records. An expected
+% weight of '' means "no weight column". Verifications only, so one wrong
+% field does not hide the others.
+called = localStubEngineWasCalled();
+testCase.verifyTrue(called, 'the call never reached estimation');
+if ~called
+    return;
+end
+args = evalin('base', 'PSYRAT_TEST_ENGINE_ARGS');
+testCase.verifyEqual(args.splits, splits, 'splits received by the engine');
+testCase.verifyEqual(ismember('weight', args.data.Properties.VariableNames), ...
+    ~isempty(weight), 'weight column in the engine data');
+f = fullfile(out, 't03_runconfig.json');
+testCase.verifyTrue(isfile(f), 'no run-config sidecar was written');
+if ~isfile(f)
+    return;
+end
+cfg = jsondecode(fileread(f));
+testCase.verifyEqual(cfg.design.splits, splits, 'sidecar design.splits');
+testCase.verifyEqual(string(char(cfg.columns.weightheader)), string(weight), ...
+    'sidecar columns.weightheader');
+end
+
+function lines = localDesignLines(console)
+% The console lines that begin with the G138 design-line prefix.
+parts = strsplit(console, newline);
+lines = parts(startsWith(strtrim(parts), 'PsyRAT design:'));
+end
+
+function localRemovePath(d)
+% Take a test double's folder off the path and forget the double.
+if contains([pathsep path pathsep], [pathsep d pathsep])
+    rmpath(d);
+end
+clear psyrat_save_result;
 end

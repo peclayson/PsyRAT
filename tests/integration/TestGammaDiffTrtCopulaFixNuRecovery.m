@@ -12,7 +12,7 @@ classdef TestGammaDiffTrtCopulaFixNuRecovery < PsyRATTestBase
     % difference generalizability/dependability coefficients fall inside the recovered
     % 95% credible intervals with the point estimates recovered (truth = a large
     % INDEPENDENT Monte-Carlo of the concurrent two-facet difference at the global-nu
-    % data-generating parameters). Unlike the per-person-nu sibling (S11-blocked;
+    % data-generating parameters). Unlike the per-person-nu sibling (see S11;
     % case-10 SIGKILLed at treedepth 12 in-repo), the global-nu geometry is expected to
     % be tractable - convergence itself is part of the claim, and this test is the
     % cluster validation the maintainer runs to confirm it.
@@ -57,14 +57,7 @@ classdef TestGammaDiffTrtCopulaFixNuRecovery < PsyRATTestBase
             testCase.verifyEqual(rel.family, 'gamma');
             testCase.verifyEqual(rel.engine, 'cmdstan');
 
-            [maxRhat, nConvParams] = psyrat_conv_maxrhat(rel.out.conv.data);
-            rel = psyrat_checkconv(rel);
-            fprintf('[fixnu diff trt copula recovery] max R-hat=%.3f over %d params; converged=%d\n', ...
-                maxRhat, nConvParams, rel.out.conv.converged);
-            testCase.assumeGreaterThan(nConvParams, 0, ...
-                'Convergence table empty; R-hat unextractable, so recovery cannot be validated.');
-            testCase.assumeEqual(rel.out.conv.converged, 1, sprintf(['Global-nu two-facet fit ', ...
-                'non-converged (max R-hat=%.3f); recovery not validated in this environment.'], maxRhat));
+            rel = psyrat_assume_converged(testCase, rel, 'fixnu diff trt copula');
 
             idv  = cell2mat(rel.out.id_varcov{1});
             tidv = cell2mat(rel.out.tid_varcov{1});

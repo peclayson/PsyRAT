@@ -26,8 +26,8 @@ classdef TestUitableWidthSlack < PsyRATTestBase
     %measured header strings, 65 of them reachable from the nine windows
     %(R2025b Update 5, macOS, exportapp at 1x; the inset from a 1 px grid on
     %41 headers). HeaderPad = 17 px inset + 4 px proxy error + 3 px headroom.
-    %A failure on another platform is a re-calibration of these two
-    %constants, not a regression. A window capped at the display width
+    %Use each host's measured extent with the same inset and allowance.
+    %A window capped at the display width
     %(psyrat_fitfigwidth) is meant to scroll, so the column-sum rule is an
     %assumption there, not a failure.
 
@@ -123,19 +123,15 @@ classdef TestUitableWidthSlack < PsyRATTestBase
         end
 
         function testNewReliabilityWindowWidthIsPinnedAtSource(testCase)
-            %the trt overall table's recalculation window (psyrat_shownewrel):
-            %three columns of 151 + 120 + 100 = 371 px (G104 widened the
-            %coefficient column from 110 for 'Generalizability') in a window
-            %that was 415 px wide before F5 (365 px of table, 4 px of slack).
-            %The window recomputes from a fitted rel.out that the summary
-            %fixtures do not carry, so it cannot be built here; its width is
-            %pinned at source against the same arithmetic (371 + 2 x 25
-            %margins + 20 slack = 441 <= 450).
+            %The recalculation table keeps the calibrated minimum widths.
+            %With one row, the figure allows the three base columns (371 px),
+            %two 25 px margins and 20 px of grid slack (441 <= 450).
+            %The rendered layout is verified separately on the current host.
             seg = localNewRelSegment(testCase);
             testCase.assertEqual(numel(strfind(seg, "set(t,'ColumnWidth',{151 120 100});")), 1, ...
-                'the recalculation table must still carry its three 371 px columns (positive control)');
+                'the recalculation table must keep its three base widths (371 px total)');
             testCase.verifyEqual(numel(strfind(seg, 'figwidth = 450;')), 1, ...
-                'the recalculation window must be 450 px wide (371 px of columns + margins + 20 px slack)');
+                'the recalculation window must keep its 450 px base width');
             testCase.verifyEqual(numel(strfind(seg, 'figwidth = 415;')), 0, ...
                 'the 415 px window left 4 px of slack, below the 20 px rule');
         end
@@ -155,16 +151,29 @@ classdef TestUitableWidthSlack < PsyRATTestBase
         end
 
         function testHeaderCheckSeesATruncatedHeader(testCase)
-            %positive control for the header term: 'SEM (dependability)' in a
-            %130 px column is exactly what Item 12 saw truncated on screen,
-            %and the same words on two lines fit that column
+            %Set a real column width from this host's measured extent and
+            %half the reserved inset. The same column must reject the
+            %unbroken wording and accept the wrapped wording.
             [t, cleanup] = localScratchTable(); %#ok<ASGLU>
-            [need1, ext1] = localHeaderNeed(t, 'SEM (dependability)');
-            [need2, ext2] = localHeaderNeed(t, 'SEM|(dependability)');
-            testCase.verifyGreaterThan(need1, 130, sprintf( ...
-                'the header term must flag "SEM (dependability)" in 130 px (extent %.1f, need %d)', ext1, need1));
-            testCase.verifyLessThanOrEqual(need2, 130, sprintf( ...
-                'the header term must accept "SEM|(dependability)" in 130 px (longest line %.1f, need %d)', ext2, need2));
+            unbroken = 'SEM (dependability)';
+            wrapped = 'SEM|(dependability)';
+            [~, unbrokenExtent] = localHeaderNeed(t, unbroken);
+            testCase.assertGreaterThan(unbrokenExtent, 0, 'header extent must be measurable');
+            width = floor(unbrokenExtent + TestUitableWidthSlack.HeaderPad / 2);
+            set(t, 'ColumnWidth', {width}, 'ColumnName', {unbroken});
+            [clearance, unbrokenNeed] = localHeaderClearance(t, 1);
+            testCase.verifyLessThan(clearance, 0, sprintf( ...
+                'negative control: unbroken header needs %d px but has %d', unbrokenNeed, width));
+            set(t, 'ColumnName', {wrapped});
+            [clearance, need] = localHeaderClearance(t, 1);
+            testCase.verifyGreaterThanOrEqual(clearance, 0, sprintf( ...
+                'positive control: wrapped header needs %d px and has %d', need, width));
+            localAssertHeadersFit(testCase, t, 'wrapped header positive control');
+            testCase.log(1, sprintf(['Header sentinel: %.1f px extent + %d px inset; ' ...
+                'need %d px unbroken and %d px wrapped; measured column %d px; ' ...
+                'at the historical 130 px column the clearances are %d px and %d px'], ...
+                unbrokenExtent, TestUitableWidthSlack.HeaderPad, unbrokenNeed, need, width, ...
+                130 - unbrokenNeed, 130 - need));
         end
 
         function testVarianceTableIcLayoutFitsGeneralizability(testCase)
@@ -250,33 +259,41 @@ classdef TestUitableWidthSlack < PsyRATTestBase
         end
 
         function testNewReliabilityWindowHeadersFitAtSource(testCase)
-            %the recalculation window cannot be built (see the width pin
-            %above); its coefficient column shows 'Dependability' or
-            %'Generalizability', so the longer one is measured against the
-            %width literal in psyrat_shownewrel, and '# of Trials' against its
-            seg = localNewRelSegment(testCase);
-            tok = regexp(seg, "set\(t,'ColumnWidth',\{151 (\d+) 100\}\);", 'tokens', 'once');
-            testCase.assertNotEmpty(tok, 'the recalculation table must still carry {151 <coefficient> 100} widths');
-            coeffwidth = str2double(tok{1});
-            [t, cleanup] = localScratchTable(); %#ok<ASGLU>
-            [need, ext] = localHeaderNeed(t, 'Generalizability');
-            testCase.verifyLessThanOrEqual(need, coeffwidth, sprintf( ...
-                'the recalculation window''s coefficient column must hold "Generalizability" (%d px: bold 9 pt extent %.1f + %d) but is %d px', ...
-                need, ext, TestUitableWidthSlack.HeaderPad, coeffwidth));
-            [need, ext] = localHeaderNeed(t, '# of Trials');
-            testCase.verifyLessThanOrEqual(need, 100, sprintf( ...
-                'the recalculation window''s trial column must hold "# of Trials" (%d px: extent %.1f + %d) in 100 px', ...
-                need, ext, TestUitableWidthSlack.HeaderPad));
+            %Keep the case name for paired-result reconciliation. Exercise
+            %the real recalculation callbacks with deterministic saved draws.
+            variants = {1 'gen' 2 'Generalizability' '# of Trials'; ...
+                        2 'dep' 1 'Dependability' '# of Splits'};
+            for k = 1:size(variants, 1)
+                for nGroups = [1 20]
+                    pd = localNewRelData(nGroups);
+                    pd.rel.splits = variants{k, 1};
+                    pd.relsummary.gcoeff_name = variants{k, 2};
+                    pd.relsummary.gcoeff = variants{k, 3};
+                    [t, fig] = localNewRelTable(testCase, pd);
+                    testCase.verifyEqual(reshape(cellstr(t.ColumnName), 1, []), ...
+                        [{'Label'} variants(k, 4:5)]);
+                    testCase.assertSize(t.Data, [nGroups 3], ...
+                        'one result row per synthetic group');
+                    testCase.verifyEqual(cell2mat(t.Data(:, 3)), repmat(7, nGroups, 1), ...
+                        'the recalculation must use the entered score length');
+                    testCase.assertNumElements(t.ColumnWidth, 3);
+                    testCase.assertTrue(all(cellfun(@isnumeric, t.ColumnWidth)));
+                    testCase.verifyGreaterThanOrEqual(reshape(cell2mat(t.ColumnWidth), 1, []), [151 120 100]);
+                    testCase.verifyGreaterThanOrEqual(fig.Position(3), psyrat_fitfigwidth(450));
+                    extra = testCase.ScrollbarAllowance * (nGroups == 20);
+                    localAssertFits(testCase, t, 'test-retest recalculated reliability', extra);
+                end
+            end
         end
 
         function testHeaderMapInsertsOneBreak(testCase)
             %G104: the on-screen line break for the headers Item 12 saw
             %truncated; one break each, both lines non-empty, keys unique
             in = {'SEM (dependability)', 'ICC (generalizability)', 'Group SEM (dependability)', ...
-                'Within Person (Error)', 'Error Covariance Std Dev', 'Max # of Trials', ...
+                'Within Person (Error)', 'Between-Trial Std Dev', 'Max # of Trials', ...
                 'Std Dev of Splits', 'Subject Level Generalizability', 'n Excluded'};
             expected = {'SEM|(dependability)', 'ICC|(generalizability)', 'Group SEM|(dependability)', ...
-                'Within Person|(Error)', 'Error Covariance|Std Dev', 'Max|# of Trials', ...
+                'Within Person|(Error)', 'Between-Trial|Std Dev', 'Max|# of Trials', ...
                 'Std Dev of|Splits', 'Subject Level|Generalizability', 'n|Excluded'};
             testCase.verifyEqual(psyrat_uitable_headers(in), expected);
             map = psyrat_uitable_headers();
@@ -408,11 +425,19 @@ for j = 1:min(numel(cn), numel(cw))   % a width-count mismatch is reported by th
         '%s: column %d "%s" may break into two lines at most', what, j, cn{j}));
     testCase.verifyTrue(all(~cellfun(@isempty, strtrim(lines))), sprintf( ...
         '%s: column %d "%s" must not carry an empty line', what, j, cn{j}));
-    [need, ext] = localHeaderNeed(t, cn{j});
-    testCase.verifyGreaterThanOrEqual(cw{j}, need, sprintf( ...
+    [clearance, need, ext] = localHeaderClearance(t, j);
+    testCase.verifyGreaterThanOrEqual(clearance, 0, sprintf( ...
         '%s: column %d "%s" needs %d px (bold %g pt extent %.1f + %d px header inset) but has %d', ...
         what, j, cn{j}, need, TestUitableWidthSlack.HeaderFontSize, ext, TestUitableWidthSlack.HeaderPad, cw{j}));
 end
+end
+
+
+function [clearance, need, ext] = localHeaderClearance(t, j)
+widths = get(t, 'ColumnWidth');
+names = cellstr(get(t, 'ColumnName'));
+[need, ext] = localHeaderNeed(t, names{j});
+clearance = widths{j} - need;
 end
 
 
@@ -448,14 +473,47 @@ end
 
 
 function seg = localNewRelSegment(testCase)
-%the psyrat_shownewrel local function's source text (the recalculation
-%window recomputes from a fitted rel.out the fixtures do not carry)
+%The source pins govern the recalculation window's minimum dimensions.
 src = fileread(fullfile(testCase.projectRoot(), 'subroutines', 'tables', 'psyrat_trt_reloverallt.m'));
 idef = regexp(src, '\nfunction psyrat_shownewrel\(', 'once');
 testCase.assertNotEmpty(idef, 'psyrat_shownewrel must still be defined');
 seg = src(idef + 1:end);
 nextf = strfind(seg, [newline 'function ']);
 if ~isempty(nextf); seg = seg(1:nextf(1)); end
+end
+
+
+function pd = localNewRelData(nGroups)
+pd = localTrtData();
+pd.relsummary.reltype = 2;
+pd.relsummary.reltype_name = 'trt';
+pd.proc.measheader = 'meas';
+pd.rel.out.labels = {'Measurement'};
+if nGroups > 1
+    pd.rel.groups = arrayfun(@(n) sprintf('Group %02d', n), 1:nGroups, 'UniformOutput', false);
+    pd.relsummary.group = repmat(pd.relsummary.group, 1, nGroups);
+    pd.rel.out.labels = pd.rel.groups;
+end
+%The recalculation callback reads saved draws from rel.out. The summary
+%fixture stores the same kind of draws in relsummary.data.
+draws = pd.relsummary.data.g(1).e(1);
+fields = {'mu', 'sig_id', 'sig_occ', 'sig_trl', 'sig_trlxid', 'sig_occxid', 'sig_trlxocc', 'sig_err'};
+for k = 1:numel(fields)
+    key = fields{k};
+    pd.rel.out.(key) = repmat(draws.(key).raw, 1, nGroups);
+end
+end
+
+
+function [t, result] = localNewRelTable(testCase, pd)
+overall = localFig(testCase, @() psyrat_trt_reloverallt('psyrat_data', pd, 'gui', 1));
+form = localOpenChild(testCase, overall, 'psyrat_newrel');
+count = findall(form, 'Style', 'edit');
+testCase.assertNumElements(count, 1, 'expected the score-length input');
+set(count, 'String', '7');
+result = localOpenChild(testCase, form, 'psyrat_shownewrel');
+t = findall(result, 'Type', 'uitable');
+testCase.assertNumElements(t, 1, 'expected the recalculated results table');
 end
 
 

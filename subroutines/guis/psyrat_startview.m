@@ -61,7 +61,10 @@ end
 
 %if the file was not specified, prompt the user to indicate where the file
 %is located.
-if ~exist('file','var') && isempty(psyrat_data)
+chooseFile = ~exist('file','var') && isempty(psyrat_data);
+%The single-result processing workflow has already closed its setup figure.
+returnHome = chooseFile || any(strcmp(varargin,'from_processing_gui'));
+if chooseFile
     [filepart, pathpart] = uigetfile({'*.psyrat',...
         'PsyRAT files (*.psyrat)'},'Data');
 
@@ -114,13 +117,14 @@ end
 %the results are approximate / not bit-identical to CmdStan. CmdStan runs and
 %legacy files (no engine field) produce no notice, so the default workflow is
 %unchanged. psyrat_engine_notice returns '' in those cases.
-%uiwait blocks here until the user dismisses the notice. Without it, warndlg is
-%non-modal and the view-setup figure built immediately below (psyrat_startview_*)
-%is drawn on top, hiding the warning the user is meant to acknowledge.
+%Require an explicit response before opening another figure over the notice.
 if isfield(psyrat_data,'rel')
     engine_notice = psyrat_engine_notice(psyrat_data.rel);
     if ~isempty(engine_notice)
-        uiwait(warndlg(engine_notice,'Native estimation engine'));
+        if ~localAcknowledgeNotice(engine_notice,'Native estimation engine')
+            localCancelView(returnHome);
+            return;
+        end
     end
 end
 
@@ -135,7 +139,10 @@ conv_notice='';
 if isfield(psyrat_data,'rel')
     [conv_notice,requires_ack] = psyrat_convergence_notice(psyrat_data.rel);
     if ~isempty(conv_notice)&&requires_ack
-        uiwait(warndlg(conv_notice,'Estimation diagnostics'));
+        if ~localAcknowledgeNotice(conv_notice,'Estimation diagnostics')
+            localCancelView(returnHome);
+            return;
+        end
         conv_notice='';
     end
 end
@@ -172,4 +179,68 @@ end
 %Create it after the setup window so it is not hidden behind that window.
 if ~isempty(conv_notice); warndlg(conv_notice,'Estimation diagnostics'); end
 
+end
+
+
+function localCancelView(returnHome)
+fprintf('Result viewing canceled before acknowledgment. Reopen the result to try again.\n');
+if returnHome
+    psyrat_start;
+end
+end
+
+function acknowledged = localAcknowledgeNotice(message,titleText)
+%A visible warndlg runs callbacks before returning its handle. Assemble the
+%notice while hidden and require an explicit response before opening results.
+acknowledged = false;
+notice = dialog('Name',titleText,'Tag','psyrat_diagnostic_ack', ...
+    'Visible','off','WindowStyle','modal','Units','pixels', ...
+    'Position',[100 100 640 300],'Resize','on','WindowKeyPressFcn',@keyPress);
+cleanup = onCleanup(@()localDeleteNotice(notice)); %#ok<NASGU>
+%Use a read-only scrollable list. Tab moves to OK. Scrolling or pressing
+%a key in the message itself must never count as acknowledgment.
+body = uicontrol(notice,'Style','listbox','Units','normalized', ...
+    'Tag','psyrat_diagnostic_text','Position',[.04 .19 .92 .76], ...
+    'Min',0,'Max',2,'Value',[],'HorizontalAlignment','left');
+lines = regexp(message,'\n','split');
+body.String = textwrap(body,lines);
+uicontrol(notice,'Style','pushbutton','String','OK', ...
+    'Tag','psyrat_diagnostic_ok','Units','normalized', ...
+    'Position',[.43 .05 .14 .10],'Callback',@acknowledge, ...
+    'KeyPressFcn',@buttonKey);
+movegui(notice,'center');
+if ~isgraphics(notice,'figure')
+    return;
+end
+notice.Visible = 'on';
+drawnow nocallbacks
+if isgraphics(notice,'figure')
+    waitfor(notice);
+end
+
+    function acknowledge(~,~)
+        if isgraphics(notice,'figure')
+            acknowledged = true;
+            localDeleteNotice(notice);
+        end
+    end
+
+    function buttonKey(src,event)
+        if strcmp(event.Key,'return') && isempty(event.Modifier)
+            acknowledge(src,event);
+        end
+    end
+
+    function keyPress(~,event)
+        if strcmp(event.Key,'escape')
+            localDeleteNotice(notice);
+        end
+    end
+
+end
+
+function localDeleteNotice(notice)
+if isgraphics(notice,'figure')
+    delete(notice);
+end
 end

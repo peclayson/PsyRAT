@@ -98,7 +98,7 @@ classdef TestTrtDiffRelsummary < PsyRATTestBase
             % variance table uses the difference (two-facet) column layout.
             % ICC and SEM carry the decision type (RC-11): their value changes
             % with the coefficient selector, so the header must say which one.
-            % This run is diffgcoeff = 1 (dependability, absolute error).
+            % It follows gcoeff, here 1 (dependability, absolute error).
             testCase.verifyEqual(varianceTbl.Properties.VariableNames, ...
                 {'Label','Between_StdDev','Within_StdDev','SEM_Dep','ICC_Dep'});
 
@@ -106,6 +106,116 @@ classdef TestTrtDiffRelsummary < PsyRATTestBase
                 'depline', 2, 'gcoeff', 1, 'depcutoff', 0.5);
             testCase.verifyTrue(isgraphics(fig,'figure'));
             close(fig);
+        end
+
+        function testCutoffTableShowsTheCoefficientAtTheCutoff(testCase)
+            % The cutoff table prints each event's coefficient beside its
+            % trial cutoff, so the coefficient has to belong to that trial
+            % count. The summary holds two per event: relcutoff, at the
+            % cutoff, and rel, at the observed count (8 trials here).
+            %
+            % The draws are constant, so the expected values follow by hand
+            % from the planted variances: person 9, person x occasion 1.44,
+            % occasion 0.36, and 8.52 for the terms that are averaged over n
+            % trials (0.36 + 4 + 0.16 + 4). At one occasion,
+            %   CES (reltype 3): D = 9 / (10.80 + 8.52/n)
+            %   CE  (reltype 1): D = 10.44 / (10.44 + 8.52/n)
+            % At 8 trials these are 0.76 and 0.91, which is what the cell must
+            % not show. A cutoff above 8 trials is labeled as a projection, and
+            % -1 means that no trial count reaches the threshold.
+            [pd, ~] = localBuildREL(testCase, 0, 4, 8);
+            cases = { ... %reltype, threshold, trial cutoff, coefficient cell
+                3, 0.50,  2, ' 0.60 CI [0.60 0.60]'; ...
+                3, 0.80, 19, ' 0.80 CI [0.80 0.80] (projection beyond observed data)'; ...
+                3, 0.85, -1, ' -1.00 CI [-1.00 -1.00]'; ...
+                1, 0.80,  4, ' 0.83 CI [0.83 0.83]'};
+
+            for k = 1:size(cases, 1)
+                out = psyrat_relsummary('psyrat_data', pd, 'analysis', 'trt_diff', ...
+                    'gcoeff', 1, 'diffgcoeff', 1, 'reltype', cases{k,1}, ...
+                    'noccmode', 1, 'relcutoff', cases{k,2}, 'meascutoff', 2, ...
+                    'relcentmeas', 1, 'CI', 0.95);
+                tbl = psyrat_depcutofft('psyrat_data', out, 'gui', 0);
+
+                % rows 1 and 2 are the two events, row 3 is the difference score
+                where = sprintf('reltype %d, threshold %.2f', cases{k,1}, cases{k,2});
+                testCase.verifyEqual(tbl.Trial_Cutoff(1:2), cases([k; k],3), where);
+                testCase.verifyEqual(tbl.Dependability(1:2), cases([k; k],4), where);
+            end
+
+            % Constant draws make both events, and the three values of each
+            % interval, equal. Distinct values, set by hand, show that each row
+            % reads its own event and prints the limits in the right order.
+            out.relsummary.group(1).event(1).relcutoff = struct('ll',0.11,'m',0.22,'ul',0.33);
+            out.relsummary.group(1).event(2).relcutoff = struct('ll',0.44,'m',0.55,'ul',0.66);
+            tbl = psyrat_depcutofft('psyrat_data', out, 'gui', 0);
+            testCase.verifyEqual(tbl.Dependability(1:2), ...
+                {' 0.22 CI [0.11 0.33]'; ' 0.55 CI [0.44 0.66]'});
+        end
+
+        function testReportNoteNamesTheTableWithFullSampleValues(testCase)
+            % psyrat_report writes both tables. The overall table uses the
+            % full sample's trial count (8 here). The cutoff table uses the
+            % trial cutoffs, and both events have one here (2), so the header
+            % note has to say which table holds full-sample values. The next
+            % test covers a difference row without a cutoff.
+            [pd, ~] = localBuildREL(testCase, 0, 4, 8);
+            out = psyrat_relsummary('psyrat_data', pd, 'analysis', 'trt_diff', ...
+                'gcoeff', 1, 'diffgcoeff', 1, 'reltype', 3, ...
+                'noccmode', 1, 'relcutoff', 0.5, 'meascutoff', 2, ...
+                'relcentmeas', 1, 'CI', 0.95);
+            rep = psyrat_report(out);
+
+            testCase.verifyEqual(rep.tables.cutoff.Dependability(1:2), ...
+                repmat({' 0.60 CI [0.60 0.60]'},2,1));
+            testCase.verifyEqual(rep.tables.overall.Dependability(1:2), ...
+                repmat({' 0.76 CI [0.76 0.76] (full-sample reference)'},2,1));
+            testCase.verifySubstring(rep.tables.overall.Dependability{3}, '(full-sample reference)');
+            testCase.verifyFalse(startsWith(rep.tables.overall.Dependability{3}, ...
+                rep.tables.cutoff.Dependability{3}));
+            testCase.verifySubstring(rep.retention_note, ...
+                'A: its values in the overall table are a full-sample reference.');
+            testCase.verifySubstring(rep.retention_note, ...
+                ['the difference coefficient in the overall table is a full-sample reference. ' ...
+                'The cutoff table shows the coefficient at the two event cutoffs, ' ...
+                'or this reference when either event has no cutoff.']);
+        end
+
+        function testDifferenceRowIsLabeledByWhereItIsEvaluated(testCase)
+            % In the cutoff table the difference row is a projection only when
+            % both events have a cutoff. Without one, the row repeats the
+            % value at the observed counts, also when the other event's cutoff
+            % lies beyond the data. Event B needs 15 trials here and has 8.
+            % Event A reaches .5 at 2 trials, or never when its
+            % person-by-occasion SD is 4.
+            for sdOccA = [1.2 4]
+                [pd, truth] = localBuildREL(testCase, 0, 4, 8);
+                Spo = truth.Spo; Spo(1,1) = sdOccA^2;
+                pd.rel.out.oid_varcov = {localConstCov(Spo, 200)};
+                pd.rel.out.b_sigma = {num2cell(repmat(log([2 10]), 200, 1))};
+                out = psyrat_relsummary('psyrat_data', pd, 'analysis', 'trt_diff', ...
+                    'gcoeff', 1, 'diffgcoeff', 1, 'reltype', 3, ...
+                    'noccmode', 1, 'relcutoff', 0.5, 'meascutoff', 2, ...
+                    'relcentmeas', 1, 'CI', 0.95);
+                rep = psyrat_report(out);
+                ds = out.relsummary.group(1).diffscore;
+                row = rep.tables.cutoff.Dependability{3};
+                testCase.assertEqual(out.relsummary.group(1).event(2).trlcutoff, 15);
+                testCase.verifySubstring(rep.cutoff_note, 'B (cutoff 15)');
+                if sdOccA > 2
+                    testCase.assertEqual(out.relsummary.group(1).event(1).trlcutoff, -1);
+                    testCase.verifyEqual(ds.trlcutoff.pt, ds.pt);
+                    testCase.verifyFalse(isfield(ds.trlcutoff, 'admissibility'), ...
+                        'the repeated value must not carry a second admissibility record');
+                    testCase.verifyFalse(contains(row, 'projection'));
+                    testCase.verifyFalse(contains(rep.cutoff_note, 'diff score'));
+                else
+                    testCase.assertEqual(out.relsummary.group(1).event(1).trlcutoff, 2);
+                    testCase.verifyNotEqual(ds.trlcutoff.pt, ds.pt);
+                    testCase.verifySubstring(row, 'projection beyond observed data');
+                    testCase.verifySubstring(rep.cutoff_note, 'diff score');
+                end
+            end
         end
 
         function testWorkflowRunsMapsTrtDiff(testCase)

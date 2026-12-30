@@ -102,6 +102,7 @@ classdef TestGammaSserrLsRecovery < PsyRATTestBase
 
             % ---- Fit ----
             rel = localRunSserrGammaLs(testCase, dataTbl, 'recov_gamma_ls_sserr');
+            psyrat_assume_converged(testCase, rel, 'gamma LS sserr');
 
             testCase.verifyEqual(rel.analysis, 'ic_sserrvar');
             testCase.verifyEqual(rel.family, 'gamma');
@@ -227,6 +228,7 @@ classdef TestGammaSserrLsRecovery < PsyRATTestBase
             % survive any amount of data, which is what the previous formulation
             % wrongly claimed of the coefficient itself.
             relNu = localRunSserrGammaLogNu(testCase, dataTbl, 'recov_gamma_lognu_contrast');
+            psyrat_assume_converged(testCase, relNu, 'gamma lognu contrast');
             idtableNu = relNu.out.id_matches{1};
             idtableNu.trls = repmat(ntrl, height(idtableNu), 1);
             ssrelNu = psyrat_ssrel( ...

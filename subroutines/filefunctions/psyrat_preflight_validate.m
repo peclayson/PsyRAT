@@ -12,10 +12,47 @@ function report = psyrat_preflight_validate(varargin)
 % where MATLAB refuses that folder, an equal-length test file (plus a short
 % control file when a name's test file cannot be created either).
 %
+% Options (name/value pairs; names are not case-sensitive). The parser below
+% accepts these 19 names, and any other name is an error:
+%   datatable        - the analysis table to check (the loader's output, with
+%                      its renamed columns, such as weight for n_i)
+%   idheader         - participant id column (default 'id')
+%   measheader       - measurement column (default 'meas')
+%   eventheader      - event column (default 'event')
+%   groupheader      - group column (default 'group')
+%   sserrvar         - subject-level reliability: 1 = off, 2 = on
+%   diffest          - difference scores: 1 = off, 2 = two-event, 3 =
+%                      difference of differences
+%   diffwpcov        - residual covariance of co-occurring difference-score
+%                      events: 1 = fixed to 0, 2 = estimated
+%   diffrescor       - the same setting as diffwpcov, under its other name
+%   dynrel           - dynamic reliability: 1 = off, 2 = on
+%   splits           - reliability from splits: 1 = single-trial, 2 =
+%                      parallel, 3 = nonparallel (2 and 3 run the splits
+%                      checks)
+%   family           - observation family: 'gaussian' (default) or 'gamma'
+%   savename         - output file name to check
+%   savepath         - output folder to check
+%   requireSaveName  - true to report a missing savename (default false)
+%   requireSavePath  - true to report a missing savepath (default false)
+%   checkOutputNames - true to run the on-volume file-name check described
+%                      above (default false)
+%   checkGroupEventCells - false to leave out the check that every group has
+%                      rows for every event and, in a test-retest table, at
+%                      least two occasions of each and a participant with
+%                      two of them (default true). The import
+%                      export passes false: its table still holds groups and
+%                      events that the user may leave out later
+%   checkDiffPairs   - legacy; accepted and ignored
+%
 % Returns a struct with fields:
 %   ok       - true when no blocking validation errors were found
 %   errors   - struct array with id, what, howto, and message
-%   warnings - reserved for non-fatal diagnostics
+%   warnings - struct array with the same fields, filled with non-fatal
+%              diagnostics (for example few participants, low trial counts,
+%              low n_i variation in a nonparallel splits run, or unequal
+%              n_i in a parallel one); warnings never set ok
+%              to false
 %
 % Copyright (C) 2016-2026 Peter E. Clayson
 %
@@ -89,6 +126,8 @@ for i = 1:2:length(varargin)
             opts.requireSavePath = logical(val);
         case 'checkoutputnames'
             opts.checkOutputNames = logical(val);
+        case 'checkgroupeventcells'
+            opts.checkGroupEventCells = logical(val);
         case 'checkdiffpairs'
             % Legacy option accepted for compatibility. Standard
             % difference-score preflight no longer requires paired counts.
@@ -202,6 +241,7 @@ opts.savepath = '';
 opts.requireSaveName = false;
 opts.requireSavePath = false;
 opts.checkOutputNames = false;
+opts.checkGroupEventCells = true;
 end
 
 function report = localValidateTable(report, opts)
@@ -361,6 +401,9 @@ end
 % are warnings because they can be legitimate: labels differing only in case
 % or surrounding spaces, and exact duplicate rows.
 report = localValidateDataIntegrity(report, tbl, colnames, hasMeas, meascol);
+if opts.checkGroupEventCells
+    report = localCheckGroupEventCells(report, tbl, colnames);
+end
 
 [hasTime, ~] = localFindColumn(colnames, 'time');
 
@@ -373,9 +416,8 @@ isDynrelSubjDiffTrt = isequal(opts.dynrel, 2) && isequal(opts.diffest, 2);
 % is ALSO supported with a time/occasion facet: subject-level error variance in
 % the crossed test-retest design when non-difference (diffest=1) and non-dynamic
 % (dynrel~=2). This is the direct test-retest analog of the single-occasion
-% subject-level model (analysis 6). Difference designs (diffest=2/3) and the
-% dynamic non-difference subject-level combination stay blocked below / by the
-% engine.
+% subject-level model (analysis 6). The dynamic combinations are handled just
+% below; subject-level difference scores without a dimension stay blocked.
 isTrtSserr = ~isequal(opts.diffest, 2) && ~isequal(opts.diffest, 3) && ...
     ~isequal(opts.dynrel, 2);
 
@@ -397,9 +439,10 @@ if hasTime && ~isempty(opts.sserrvar) && isequal(opts.sserrvar, 2) && ...
         ~isDynrelSubjDiffTrt && ~isTrtSserr && ~isDynrelSubjNondiff && ...
         ~isDynrelSubjDoD
     report = localAddError(report, 'preflight:timeWithSubjectReliabilityUnsupported', ...
-        ['Single-subject error variance estimation is not supported when a time/occasion facet is present ' ...
-        '(test-retest mode).'], ...
-        'Set sserrvar/ssubjrel to 1 (off) or remove the time facet for this run.');
+        ['Subject-level error variance of a difference score is supported with a time/occasion facet only ' ...
+        'together with a dimension column (dynamic reliability).'], ...
+        ['Set sserrvar/ssubjrel to 1 (off), add a dimension column, or remove the time facet for this run. ' ...
+        'Without a difference score, subject-level error variance works with occasions.']);
 end
 
 % Two-event difference-score reliability (diffest=2) WITH a time/occasion facet
@@ -427,8 +470,10 @@ if hasTime && blockDiffWithTime
     report = localAddError(report, 'preflight:timeWithDiffUnsupported', ...
         ['This difference-score configuration is not supported when a ', ...
         'time/occasion facet is present. Two-facet (test-retest) two-event ', ...
-        'difference scores are supported; difference-of-differences (diffest=3) ', ...
-        'and subject-level difference scores (sserrvar=2) with time are not.'], ...
+        'difference scores are supported. Difference-of-differences (diffest=3) ', ...
+        'and subject-level difference scores (sserrvar=2) need a dimension column ', ...
+        '(dynamic reliability) when there are occasions; the ', ...
+        'difference-of-differences then also needs sserrvar=2.'], ...
         'Disable difference-score estimation (diffest=1), run on a single-occasion dataset, or use two-event difference scores without subject-level error variance.');
 end
 
@@ -495,7 +540,7 @@ end
 
 % Standard G-theory difference-score estimation uses long-form observations
 % and permits unequal event counts. Paired-count checks belong only to
-% residual-covariance paths that explicitly reshape events into paired rows.
+% residual-covariance paths, which join the trials of the two events in pairs.
 if localDiffCovRequested(opts)
     [hasID, idcol] = localFindColumn(colnames, opts.idheader);
     [hasGroup, groupcol] = localFindColumn(colnames, opts.groupheader);
@@ -503,11 +548,61 @@ if localDiffCovRequested(opts)
         [hasPairs, pairWhat] = localHasDiffPairs(tbl, idcol, eventcol, hasGroup, groupcol, events);
         if ~hasPairs
             report = localAddError(report, 'preflight:diffCovNoPairs', pairWhat, ...
-                ['Residual covariance estimation for subject-level difference scores needs at least one ', ...
+                ['Residual covariance estimation for difference scores needs at least one ', ...
                 'within-participant paired observation for the selected events in each modeled group.']);
+        else
+            report = localCheckPairCounts(report, opts, tbl, idcol, eventcol, groupcol, events);
         end
     end
 end
+end
+
+function report = localCheckPairCounts(report, opts, tbl, idcol, eventcol, groupcol, events)
+% Refuse unequal trial counts of the two events when residual covariance is on
+% (G208; owner ruling 2026-12-24). The table holds no trial number, so trial k of
+% one event is paired with trial k of the other. After one lost trial every
+% later pair joins two different trials, and the covariance shrinks without a
+% message. The counts are compared for every participant and occasion, because a
+% loss at one occasion and a loss at the next cancel in the total, and for all
+% groups, because the groups are fitted one after the other. A cell in which one
+% event has no trial at all makes no wrong pair and passes (empty cells draw a
+% warning, owner ruling 2026-08-16).
+[hasTime, timecol] = localFindColumn(tbl.Properties.VariableNames, 'time');
+if hasTime && strcmpi(opts.family, 'gamma') && isequal(opts.dynrel, 2) && ...
+        ~isequal(opts.sserrvar, 2)
+    return;   % Gamma analysis 18 refuses these data and the empty cells itself
+end
+
+cells = table(localToStringColumn(tbl.(idcol)), 'VariableNames', {'id'});
+if ~isempty(groupcol)
+    cells.group = localToStringColumn(tbl.(groupcol));
+end
+if hasTime
+    cells.time = localToStringColumn(tbl.(timecol));
+end
+[cells, ~, cellno] = unique(cells, 'rows', 'stable');
+eventvals = localToStringColumn(tbl.(eventcol));
+n = [accumarray(cellno, eventvals == events(1)), accumarray(cellno, eventvals == events(2))];
+bad = find(n(:,1) ~= n(:,2) & all(n > 0, 2));
+if isempty(bad)
+    return;
+end
+
+k = bad(1);
+where = sprintf('Participant ''%s''', char(cells.id(k)));
+if ~isempty(groupcol)
+    where = sprintf('%s of group ''%s''', where, char(cells.group(k)));
+end
+if hasTime
+    where = sprintf('%s at occasion ''%s''', where, char(cells.time(k)));
+end
+report = localAddError(report, 'diffrescor:unpaired', ...
+    sprintf(['Residual covariance pairs the trials of the two events in the order of the ', ...
+    'rows, so both events need the same number of trials. %s has %d trial(s) of ''%s'' and ', ...
+    '%d trial(s) of ''%s''; the counts differ in %d cell(s) of the design.'], where, ...
+    n(k,1), char(events(1)), n(k,2), char(events(2)), numel(bad)), ...
+    ['Remove the partner of every lost trial, so that the k-th trials of the two events ', ...
+    'belong together, or turn residual covariance off.']);
 end
 
 function report = localValidateDoDiffMode(report, opts)
@@ -544,14 +639,22 @@ end
 if nevents == 4 && isequal(opts.dynrel, 2) && isequal(opts.sserrvar, 2)
     [hasId, idcol] = localFindColumn(colnames, 'id');
     if hasId
-        ids = localToStringColumn(tbl.(idcol));
+        %ids may start again in every group, so a participant is an id within a group
+        persons = table(localToStringColumn(tbl.(idcol)), 'VariableNames', {'id'});
+        [hasGroup, groupcol] = localFindColumn(colnames, opts.groupheader);
+        if hasGroup
+            persons.group = localToStringColumn(tbl.(groupcol));
+        end
         evs = localToStringColumn(tbl.(eventcol));
-        uid = unique(ids, 'stable');
+        [persons, ~, person] = unique(persons, 'rows', 'stable');
         bad = {};
-        for k = 1:numel(uid)
-            have = unique(evs(strcmp(ids, uid{k})));
+        for k = 1:height(persons)
+            have = unique(evs(person == k));
             if numel(have) < 4
-                bad{end+1} = char(uid{k}); %#ok<AGROW>
+                bad{end+1} = char(persons.id(k)); %#ok<AGROW>
+                if hasGroup
+                    bad{end} = sprintf('%s (group %s)', bad{end}, char(persons.group(k)));
+                end
             end
         end
         if ~isempty(bad)
@@ -587,7 +690,8 @@ if ~hasWeight
     % preflight gives the same up-front diagnostic.
     report = localAddError(report, 'preflight:splitsNeedsWeight', ...
         'Reliability with data splits requires an items-per-split (n_i) column, but none was found.', ...
-        'Select the split-weight (n_i) column in the processing setup before running a splits analysis.');
+        ['Select the split-weight (n_i) column in the processing setup before running a splits analysis ' ...
+        '(from a script, pass psyrat_run the column name as ''weightcol'').']);
     return;
 end
 
@@ -848,36 +952,54 @@ ids = localToStringColumn(tbl.(idcol));
 events = localToStringColumn(tbl.(eventcol));
 times = localToStringColumn(tbl.(timecol));
 
-uid = unique(ids);
-uev = unique(events);
-utm = unique(times);
+% The groups are fitted one by one, so each has a grid of its own events and
+% occasions, and an id is a participant within its group (ids may start again).
+[hasGroup, groupcol] = localFindColumn(colnames, opts.groupheader);
+if hasGroup
+    groups = localToStringColumn(tbl.(groupcol));
+else
+    groups = strings(size(ids));
+end
 
-% Present cells as unique ROWS of the three label columns -- membership is
+% Present cells as unique ROWS of the label columns -- membership is
 % tested row-wise (ismember over a table), never through a joined string
 % key: a delimiter-based key can COLLIDE when a label itself contains the
 % delimiter, which both fabricates missing cells in a cardinality count and
 % hides genuinely missing ones in a key lookup (caught by the 2026-08-16
 % refuter pass; the first cut of this check had exactly that defect).
-present = unique(table(ids, events, times, ...
-    'VariableNames', {'id','event','time'}));
-nexpected = numel(uid) * numel(uev) * numel(utm);
+present = unique(table(groups, ids, events, times, ...
+    'VariableNames', {'group','id','event','time'}));
+nexpected = 0;
+npersons = 0;
 
 % Enumerate the empty cells: the single source for the count, the affected
 % participants, and the examples, so the message cannot disagree with
-% itself. Preflight tables are small; the triple loop is fine.
+% itself. Preflight tables are small; the nested loops are fine.
 missingdesc = {};
-affected = false(numel(uid), 1);
-for i = 1:numel(uid)
-    for e = 1:numel(uev)
-        for t = 1:numel(utm)
-            combo = table(uid(i), uev(e), utm(t), ...
-                'VariableNames', {'id','event','time'});
-            if ~ismember(combo, present)
-                affected(i) = true;
-                missingdesc{end+1} = sprintf('%s: %s @ %s', ...
-                    char(uid(i)), char(uev(e)), char(utm(t))); %#ok<AGROW>
+naffected = 0;
+for g = reshape(unique(groups), 1, [])
+    uid = unique(ids(groups == g));
+    uev = unique(events(groups == g));
+    utm = unique(times(groups == g));
+    nexpected = nexpected + numel(uid) * numel(uev) * numel(utm);
+    npersons = npersons + numel(uid);
+    for i = 1:numel(uid)
+        nbefore = numel(missingdesc);
+        who = char(uid(i));
+        if hasGroup
+            who = sprintf('%s (group %s)', who, char(g));
+        end
+        for e = 1:numel(uev)
+            for t = 1:numel(utm)
+                combo = table(g, uid(i), uev(e), utm(t), ...
+                    'VariableNames', {'group','id','event','time'});
+                if ~ismember(combo, present)
+                    missingdesc{end+1} = sprintf('%s: %s @ %s', ...
+                        who, char(uev(e)), char(utm(t))); %#ok<AGROW>
+                end
             end
         end
+        naffected = naffected + (numel(missingdesc) > nbefore);
     end
 end
 nmissing = numel(missingdesc);
@@ -896,7 +1018,7 @@ end
 what = sprintf(['The observed event x occasion grid is incomplete: ' ...
     '%d of %d (participant x event x occasion) cells contain no ' ...
     'observations, affecting %d of %d participant(s) (e.g. %s).'], ...
-    nmissing, nexpected, sum(affected), numel(uid), examples);
+    nmissing, nexpected, naffected, npersons, examples);
 report = localAddWarning(report, 'preflight:incompleteEventTimeCells', what, ...
     ['Estimation proceeds: variance-component estimation permits ' ...
     'incomplete designs, and quantities for empty cells are model-based ' ...
@@ -969,10 +1091,11 @@ end
 %    the 2026-09-05 audit and downgraded by owner ruling on 2026-09-07 when the merged
 %    unit suite showed it rejecting the toolbox's own dev fixture (testdata.csv labels a
 %    within-person task as group): ids numbered within each group are a legitimate
-%    convention, and the core keys persons by (group, id), so the within-group estimates
-%    are unaffected either way. The warning names the count and an example id and says
-%    when the condition belongs in the event column instead; the GUI shows it modally
-%    (G8) and the scripted route prints it, and the run proceeds.
+%    convention, and the core, the loader's counts and the standardized dimensions key
+%    persons by (group, id), so the within-group estimates are unaffected either way
+%    (the last two since 2026-12-24, G228 and G207). The warning names the count and an
+%    example id and says when the condition belongs in the event column instead; the GUI
+%    shows it modally (G8) and the scripted route prints it, and the run proceeds.
 if ismember('id', colnames) && ismember('group', colnames) && ...
         ~islogical(tbl.id) && ~islogical(tbl.group)
     ids = localToStringColumn(tbl.id);
@@ -1024,6 +1147,101 @@ if ndup > 0
         ['If the duplicates are copies rather than genuinely repeated scores, remove ', ...
         'them: duplicated trials inflate every affected participant''s trial count and ', ...
         'the reliability projected at the observed counts.']);
+end
+end
+
+function report = localCheckGroupEventCells(report, tbl, colnames)
+% Every group needs rows for every event and, with an occasion column, at least two
+% occasions of each (errors; G228 and G212, owner ruling 2026-12-24), and at least one
+% participant with two of them (owner ruling 2026-12-25): if every participant came
+% once, change between occasions cannot be told from differences between persons.
+% One such participant is enough; unbalanced data run. The groups are
+% fitted one by one, in many designs each event apart, so a gap here is an empty data
+% set, or a single occasion, in one of the fits. The ruling of 2026-08-16 (warn, do
+% not block) is about empty cells of single participants, for whom the model has
+% other data.
+group = strings(height(tbl), 1);   % "" stands for a column the table does not have
+event = group;
+time = group;
+if ismember('group', colnames) && ~islogical(tbl.group)
+    group = localToStringColumn(tbl.group);
+end
+if ismember('event', colnames) && ~islogical(tbl.event)
+    event = localToStringColumn(tbl.event);
+end
+if ismember('time', colnames) && ~islogical(tbl.time)
+    time = localToStringColumn(tbl.time);
+end
+if ismember('id', colnames)
+    [~, ~, person] = unique(localToStringColumn(tbl.id));
+else
+    person = [];
+end
+% one occasion in the whole table is refused by localValidateDataIntegrity
+hasOccasions = numel(unique(time(~ismissing(time)))) > 1;
+
+norows = {};
+oneoccasion = {};
+nobodytwice = {};
+for g = reshape(unique(group(~ismissing(group))), 1, [])
+    for e = reshape(unique(event(~ismissing(event))), 1, [])
+        parts = ["group", "event"] + " '" + [g, e] + "'";
+        name = char(strjoin(parts([g, e] ~= ""), ', '));
+        rows = group == g & event == e;
+        if ~any(rows)
+            norows{end+1} = name; %#ok<AGROW>
+        elseif hasOccasions
+            levels = unique(time(rows & ~ismissing(time)));
+            if isscalar(levels)
+                oneoccasion{end+1} = sprintf('%s (occasion ''%s'')', name, char(levels)); %#ok<AGROW>
+            elseif ~isempty(person) && ~isempty(levels)
+                dated = rows & ~ismissing(time);
+                [~, ~, visit] = unique(time(dated));
+                visits = unique([person(dated) visit], 'rows');   % one row per person and occasion
+                if max(accumarray(visits(:, 1), 1)) < 2
+                    nobodytwice{end+1} = name; %#ok<AGROW>
+                end
+            end
+        end
+    end
+end
+if ~isempty(norows)
+    report = localAddError(report, 'preflight:groupWithoutEvent', ...
+        sprintf('Every group needs data for every event that is analyzed. No rows: %s.', ...
+        localFirstFew(norows)), ...
+        'Leave out that group or that event, or analyze the groups in separate runs.');
+end
+if ~isempty(oneoccasion)
+    report = localAddError(report, 'preflight:singleOccasionLevel', ...
+        sprintf(['With an occasion column present PsyRAT fits the two-facet test-retest design, ', ...
+        'in which every group and every event needs at least two occasions: the occasion ', ...
+        'variance components cannot be identified from a single one. Only one occasion: %s.'], ...
+        localFirstFew(oneoccasion)), ...
+        ['Leave out that group or that event, supply its data from a second occasion, or ', ...
+        'analyze one occasion with the Occasion ID column on none (omit timecol in psyrat_run).']);
+end
+if ~isempty(nobodytwice)
+    % a table without group and event has no name for the one data set
+    where = nobodytwice(~strcmp(nobodytwice, ''));
+    if isempty(where)
+        where = {'the whole table'};
+    end
+    report = localAddError(report, 'preflight:noRepeatedParticipant', ...
+        sprintf(['A test-retest analysis needs, in every group and for every event, at least one ', ...
+        'participant with two occasions: otherwise change between occasions cannot be told ', ...
+        'from differences between participants. Nobody has two occasions: %s.'], ...
+        localFirstFew(where)), ...
+        ['Check that each participant has the same ID at every occasion. If so, leave out that ', ...
+        'group or that event, or analyze the data with the Occasion ID column on none (omit ', ...
+        'timecol in psyrat_run).']);
+end
+end
+
+function txt = localFirstFew(items)
+%The first three items of a list, for a message.
+txt = strjoin(items(1:min(3, end)), '; ');
+if numel(items) > 3
+    txt = sprintf('%s; ... (%d in all)', txt, numel(items));
 end
 end
 

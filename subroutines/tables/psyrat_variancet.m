@@ -109,6 +109,9 @@ betsd = {};
 trlsd = {};
 witsd = {};
 sem = {};
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
+gaussian9 = psyrat_gaussian9_origin(psyrat_data.rel);
+[~,~,~,eventProblem] = psyrat_gaussian9_pair_label(psyrat_data);
 
 if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_sserrvar'}))
     %put data together to display in tables
@@ -128,21 +131,49 @@ if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_s
             end
 
             %create a string with the icc point estimate and credible interval
-            icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-                psyrat_data.relsummary.group(gloc).event(eloc).icc.m,...
-                psyrat_data.relsummary.group(gloc).event(eloc).icc.ll,...
-                psyrat_data.relsummary.group(gloc).event(eloc).icc.ul);
+            if isempty(eventProblem)
+                icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                    psyrat_data.relsummary.group(gloc).event(eloc).icc.m,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).icc.ll,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).icc.ul);
+            else
+                icc{end+1} = eventProblem;
+            end
 
-            %create a string with the between-person standard devation point
-            %estimate and credible interval
-            betsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-                psyrat_data.relsummary.group(gloc).event(eloc).betsd.m,...
-                psyrat_data.relsummary.group(gloc).event(eloc).betsd.ll,...
-                psyrat_data.relsummary.group(gloc).event(eloc).betsd.ul);
+            if ~isempty(meanNotice)
+                ciedge = psyrat_gamma_trt_ciedge(psyrat_data.relsummary);
+                bp = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,'sig_id');
+                wp = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,'sig_err');
+                [~,betsd{end+1}] = psyrat_gamma_trt_interval(bp,ciedge);
+                [~,witsd{end+1}] = psyrat_gamma_trt_interval(wp,ciedge);
+                [~,~,~,sem{end+1}] = psyrat_sem_stats(psyrat_data,gloc,eloc,true);
+            else
+                %create a string with the between-person standard devation point
+                %estimate and credible interval
+                betsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                    psyrat_data.relsummary.group(gloc).event(eloc).betsd.m,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).betsd.ll,...
+                    psyrat_data.relsummary.group(gloc).event(eloc).betsd.ul);
+                if gaussian9
+                    witsd{end+1} = 'Withheld (undefined mean)';
+                    sem{end+1} = 'Withheld (undefined mean)';
+                else
+                    %create a string with the within-person (person x trial) standard
+                    %devation point estimate and credible interval
+                    witsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
 
-            %create a string with the trial main-effect SD (sigma_i); present
-            %for the one-facet designs, '---' otherwise
-            if isfield(psyrat_data.relsummary.group(gloc).event(eloc),'trlsd')
+                    sem{end+1} = psyrat_sem_string(psyrat_data,gloc,eloc,...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
+                        psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
+                end
+            end
+
+            %The trial main-effect column belongs to the one-facet table.
+            if isempty(meanNotice) && isfield(psyrat_data.relsummary.group(gloc).event(eloc),'trlsd')
                 trlsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
                     psyrat_data.relsummary.group(gloc).event(eloc).trlsd.m,...
                     psyrat_data.relsummary.group(gloc).event(eloc).trlsd.ll,...
@@ -150,18 +181,6 @@ if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_s
             else
                 trlsd{end+1} = '---';
             end
-
-            %create a string with the within-person (person x trial) standard
-            %devation point estimate and credible interval
-            witsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
-
-            sem{end+1} = psyrat_sem_string(psyrat_data,gloc,eloc,...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
-                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
 
         end
 
@@ -210,10 +229,10 @@ elseif any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_dif
                 %
                 %This was code-versus-code, not code-versus-paper: the plain
                 %'trt' sibling already fills this column with
-                %psyrat_rel_trt(obs=1,nocc=1) (psyrat_relsummary.m:3602-3615),
+                %psyrat_rel_trt(obs=1,nocc=1) (in psyrat_relsummary's 'trt' branch),
                 %and RC-06's own fix pinned this analysis's SUBJECT-level ICC to
                 %the same construction. The field mapping below is copied from
-                %local_ssrel_trt_call (psyrat_relsummary.m:4778-4793), which is
+                %local_ssrel_trt_call (in psyrat_relsummary), which is
                 %what feeds gro_icc, so the two are the same quantity by
                 %construction rather than by coincidence. psyrat_rel_trt
                 %summarizes with mean + the same quantile edges used here
@@ -278,7 +297,8 @@ elseif any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_dif
 
                 %create a string with the within-person standard devation point
                 %estimate and credible interval
-                wit_m = exp(mean(pop_sdlog));
+                %posterior mean of the SD, as in the event rows of analysis 8 (G200)
+                wit_m = mean(exp(pop_sdlog));
                 wit_ll = exp(quantile(pop_sdlog,ciedge));
                 wit_ul = exp(quantile(pop_sdlog,1-ciedge));
                 witsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
@@ -337,6 +357,15 @@ elseif any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_dif
 
             sem{end+1} = psyrat_sem_string(psyrat_data,gloc,eloc,...
                 wit_m,wit_ll,wit_ul);
+            if ~isempty(meanNotice)
+                %Gamma 25: the three intervals as built above, without the averages:
+                %none of them has a finite expectation, the average of exp(log SD)
+                %over draws included.
+                withhold = @(str) regexprep(str,'^\s*\S+ CI','Withheld CI');
+                betsd{end} = withhold(betsd{end});
+                witsd{end} = withhold(witsd{end});
+                sem{end} = withhold(sem{end});
+            end
 
         end
 
@@ -350,6 +379,11 @@ elseif any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_dif
                 case 4
                     label{end+1} = [gnames{gloc} ' - diff score'];
             end
+            %G200: say whom each row describes. The event rows above use the
+            %error variance of a typical participant.
+            label{end} = [label{end} ' (average over participants)'];
+            label(end-nevents:end-1) = strcat(label(end-nevents:end-1),...
+                {' (typical participant)'});
 
             idvar = cell2mat(psyrat_data.rel.out.id_varcov{:,gloc});
             errvar = cell2mat(psyrat_data.rel.out.err_varcov{:,gloc});
@@ -370,9 +404,16 @@ elseif any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_dif
                 quantile(sqrt(diff_wp),ciedge),...
                 quantile(sqrt(diff_wp),1-ciedge));
 
+            %G229 row 3 (owner ruling 2026-12-24): the participants whom the
+            %overall table retains
             dtab = diffscore.ssrel_table;
-            sem{end+1} = sprintf(' %0.2f SD: %0.2f',...
-                mean(dtab.sem_pt),std(dtab.sem_pt));
+            dtab = dtab(logical(dtab.ind2include),:);
+            if isempty(dtab)
+                sem{end+1} = '---';
+            else
+                sem{end+1} = sprintf(' %0.2f SD: %0.2f',...
+                    mean(dtab.sem_pt),std(dtab.sem_pt));
+            end
         end
     end
 
@@ -444,38 +485,19 @@ if gui == 1
     row = figheight - rowspace*2;
     %the stated width follows the user's CI setting; every quantity in this
     %table (SDs, SEMs, ICCs) now shares that coverage
-    name = ['Point and ' sprintf('%.0f',psyrat_data.relsummary.ciperc*100) ...
-        '% Interval Estimates for the Between- '...
-        'and Within-Person Standard Deviations, SEMs, and ICCs'];
+    if isempty(meanNotice)
+        name = ['Point and ' sprintf('%g',psyrat_data.relsummary.ciperc*100) ...
+            '% Interval Estimates for the Between- '...
+            'and Within-Person Standard Deviations, SEMs, and ICCs'];
+    else
+        name = ['Credible Intervals for SDs and SEMs, and ICC Estimates' ...
+            local_gamma_width_label(psyrat_data.relsummary)];
+    end
 
-    %for test-retest the SEM is tied to the selected occasion estimand, so label
-    %the table distinctly: single-occasion (n'_o = 1) vs multi-occasion composite
-    %(n'_o = k) (audit sec.14). The SEM here uses the SAME n'_o as the reported
-    %coefficient.
-    if any(strcmp(psyrat_data.rel.analysis,{'trt','trt_diff'}))
-        name = [name ' - ' psyrat_trt_occlabel(psyrat_data)];
-    elseif strcmp(psyrat_data.rel.analysis,'trt_sserrvar')
-        %RC-06 group twin. Until this row's SEM became two-facet it contained no
-        %n'_o term at all, so the table was invariant to the occasion selector
-        %and needed no label. It is not invariant now: on the standard fixture
-        %the SEM moves 0.88 -> 0.66 between n'_o = 1 and n'_o = 2 while the ICC
-        %beside it does not move at all, because the ICC is pinned at
-        %obs = 1, n'_o = 1 by the same ruling.
-        %
-        %That is why this cannot reuse the {'trt','trt_diff'} clause above.
-        %psyrat_trt_occlabel names the estimand of "the reported coefficient",
-        %which would attribute n'_o = k to a row whose coefficient is at 1. Name
-        %the two separately instead. (Plain 'trt' carries the same imprecision --
-        %its variance-table ICC is also psyrat_rel_trt(obs=1,nocc=1) while its
-        %SEM uses relsummary.nocc -- but changing its title would move output
-        %this ruling did not scope, so it is left alone.)
-        if isfield(psyrat_data.relsummary,'nocc') && ...
-                ~isempty(psyrat_data.relsummary.nocc)
-            semnocc = psyrat_data.relsummary.nocc;
-        else
-            semnocc = 1;
-        end
-        name = [name sprintf(' - SEM at n''_o = %d, ICC at n''_o = 1', semnocc)];
+    %the SEM of a test-retest design uses the selected number of occasions, the ICC
+    %always one occasion (and one trial), so the title names both (RC-06, ARCH-110)
+    if any(strcmp(psyrat_data.rel.analysis,{'trt','trt_diff','trt_sserrvar'}))
+        name = [name ' - ' local_sem_icc_occasions(psyrat_data)];
     end
 
     %create gui for standard-deviation table
@@ -486,26 +508,6 @@ if gui == 1
         'name',name,...
         'numbertitle','off',...
         'resize','off');
-    movegui(var_gui,'onscreen');   %G104: slide the window inside the display, never off it
-
-    if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_sserrvar'}))
-        %Print the name of the loaded dataset
-        uicontrol(var_gui,'Style','text','fontsize',16,...
-            'HorizontalAlignment','center',...
-            'String',...
-            'Group-Level Between- and Within-Person Standard Deviations, SEMs, and ICCs',...
-            'Position',[0 row figwidth 25]);
-    end
-
-    %for test-retest, the reported SEM is the single-occasion (n'_o = 1) or
-    %multi-occasion composite (n'_o = k) SEM that matches the reported
-    %coefficient; label it so the two estimands are not confused (audit sec.14)
-    if strcmp(psyrat_data.rel.analysis,'trt')
-        uicontrol(var_gui,'Style','text','fontsize',11,...
-            'HorizontalAlignment','center',...
-            'String',psyrat_trt_occlabel(psyrat_data),...
-            'Position',[0 row+22 figwidth 20]);
-    end
 
     %Start a table
     t = uitable('Parent',var_gui,'Position',...
@@ -521,10 +523,40 @@ if gui == 1
         vartable.Properties.VariableNames)));
     if strcmp(psyrat_data.rel.analysis,'ic')
         set(t,'ColumnWidth',{200 130 130 130 130 130});
+    elseif ~isempty(meanNotice)
+        set(t,'ColumnWidth',{160 185 185 185 130});
     else
-        set(t,'ColumnWidth',{200 130 130 130 130});
+        labelwidth = 200;
+        if strcmp(psyrat_data.rel.analysis,'ic_diff_sserrvar')
+            labelwidth = 340;   %'... (average over participants)' (G200)
+        end
+        set(t,'ColumnWidth',{labelwidth 130 130 130 130});
     end
     set(t,'RowName',[]);
+    figwidth = psyrat_fit_uitable(t, figwidth, 18);
+    movegui(var_gui,'onscreen');   %G104: slide the window inside the display, never off it
+
+    if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_sserrvar'}))
+        %Print the name of the loaded dataset
+        uicontrol(var_gui,'Style','text','fontsize',16,...
+            'HorizontalAlignment','center',...
+            'String',...
+            'Group-Level Between- and Within-Person Standard Deviations, SEMs, and ICCs',...
+            'Position',[0 row figwidth 25]);
+    end
+
+    if any(strcmp(psyrat_data.rel.analysis,{'trt','trt_diff'}))
+        uicontrol(var_gui,'Style','text','fontsize',11,...
+            'HorizontalAlignment','center',...
+            'String',local_sem_icc_occasions(psyrat_data),...
+            'Position',[0 row+22 figwidth 20]);
+    end
+
+    if ~isempty(meanNotice)
+        uicontrol(var_gui,'Style','text','FontSize',11, ...
+            'HorizontalAlignment','center','String',meanNotice, ...
+            'Position',[0 78 figwidth 18]);
+    end
 
     if ~any(strcmp(psyrat_data.rel.analysis,{'ic_sserrvar','trt_sserrvar','ic_diff_sserrvar'}))
 
@@ -574,6 +606,22 @@ if gui == 1
             'Callback',{@psyrat_viewdiffcomp,psyrat_data});
     end
 
+    psyrat_d_occasion_figure_note(var_gui, ...
+        psyrat_d_summary_notice(psyrat_data,'gcoeff'));
+    %G187. The occasions of the SEMs are named above the table; the ICCs are
+    %always at one.
+    lbl = psyrat_trt_coeflabel(psyrat_data,'noocc');
+    if ~isempty(lbl)
+        psyrat_figure_top_note(var_gui,lbl,'psyrat_trt_coefficient_note');
+        movegui(var_gui,'onscreen');
+    end
+
+    notes = psyrat_gaussian9_notes(psyrat_data.rel);
+    if ~isempty(notes)
+        psyrat_figure_top_note(var_gui,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+        movegui(var_gui,'onscreen');
+    end
+
 end
 
 
@@ -604,12 +652,12 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
 
-%for test-retest, the SEM is tied to the selected occasion estimand, so
-%record the single- vs multi-occasion label in the exported header
-%(audit sec.14)
-if strcmp(psyrat_data.rel.analysis,'trt')
-    occlabel = psyrat_trt_occlabel(psyrat_data);
+%the occasions of the SEM and of the ICC differ, so the header names both
+if any(strcmp(psyrat_data.rel.analysis,{'trt','trt_diff','trt_sserrvar'}))
+    occlabel = local_sem_icc_occasions(psyrat_data);
 else
     occlabel = '';
 end
@@ -618,7 +666,7 @@ end
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 
     filehead = {'Table Generated on'; datestr(clock);''};
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     if ~isempty(occlabel)
         filehead{end+1} = occlabel;
     end
@@ -627,6 +675,12 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        filehead{end+1} = dNotice;
+    end
+    if ~isempty(meanNotice)
+        filehead{end+1} = meanNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -643,10 +697,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 
 elseif strcmpi(ext,'.csv')
 
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Table Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     if ~isempty(occlabel)
         fprintf(fid,'%s\n',psyrat_quote_csv_header(occlabel));
     end
@@ -656,6 +710,12 @@ elseif strcmpi(ext,'.csv')
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
+    if ~isempty(meanNotice)
+        fprintf(fid,'%s\n',meanNotice);
+    end
     fprintf(fid,' \n');
 
     %build the header and rows from the table itself so the optional trial
@@ -749,13 +809,21 @@ end
 stageguard = onCleanup(@() psyrat_export_stage('abort',fid,stage,target)); %#ok<NASGU>
 fprintf(fid,'%s\n','Table Generated on');
 fprintf(fid,'%s\n',datestr(clock));
-fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
 fprintf(fid,' \n');
 fprintf(fid,'%s\n',psyrat_quote_csv_header(...
     sprintf('Dataset: %s',psyrat_data.rel.filename)));
 fprintf(fid,'%s\n',psyrat_quote_csv_header(...
     psyrat_iterline(psyrat_data.rel)));
 psyrat_fprintf_provenance(fid, psyrat_data);
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
+if ~isempty(dNotice)
+    fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+end
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
+if ~isempty(meanNotice)
+    fprintf(fid,'%s\n',psyrat_quote_csv_header(meanNotice));
+end
 %G107: the difference analysis's admissibility note (one field per line) and the
 %run-level notes that say what the difference rows below are
 if isdiff
@@ -769,6 +837,11 @@ if isdiff
     end
 end
 fprintf(fid,'Reliability Cutoff: %0.4f\n',psyrat_data.relsummary.depcutoff);
+if isfield(psyrat_data.relsummary,'meascutoff')
+    %which bound decided "Meets Reliability Cutoff" (NUM-1023)
+    fprintf(fid,'Cutoff Threshold used the %s\n',psyrat_cutoff_measure_label(psyrat_data));
+end
+fprintf(fid,'%s\n','Error Variance is the variance of a single trial of the participant.');
 fprintf(fid,'%s\n','Subject-Specific Estimates');
 fprintf(fid,' \n');
 fprintf(fid,' \n');
@@ -855,8 +928,13 @@ for gloc=1:ngroups
 
 
         for ii = 1:height(t_out)
+            %averages that gamma analysis 25 does not report are a word in the file
+            means = {sprintf('%0.3f',sem_pt(ii)),sprintf('%0.3f',ss_errvar(ii))};
+            if ~isempty(meanNotice)
+                means = {'Withheld','Withheld'};
+            end
             %G109: an ID holding a comma, quote or line break is quoted
-            formatspec = '%s,%d,%d,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f\n';
+            formatspec = '%s,%d,%g,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%0.3f,%s,%0.3f,%0.3f,%s\n';
             fprintf(fid,formatspec,...
                 psyrat_csv_field(id{ii}),...
                 include(ii),...
@@ -867,10 +945,10 @@ for gloc=1:ngroups
                 icc_pt(ii),...
                 icc_ll(ii),...
                 icc_ul(ii),...
-                sem_pt(ii),...
+                means{1},...
                 sem_ll(ii),...
                 sem_ul(ii),...
-                ss_errvar(ii));
+                means{2});
         end
 
     end
@@ -988,6 +1066,8 @@ txp = {};
 oxp = {};
 txo = {};
 err = {};
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
+ciedge = psyrat_gamma_trt_ciedge(psyrat_data.relsummary);
 
 %put data together to display in tables
 for gloc=1:ngroups
@@ -1005,27 +1085,20 @@ for gloc=1:ngroups
                 label{end+1} = [gnames{gloc} ' - ' enames{eloc}];
         end
 
-        %create a string with the icc point estimate and credible interval
-        bp{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_id.raw));
-
-        bo{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_occ.raw));
-
-        bt{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_trl.raw));
-
-        txp{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_trlxid.raw));
-
-        oxp{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_occxid.raw));
-
-        txo{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_trlxocc.raw));
-
-        err{end+1} = sprintf('%0.2f',...
-            mean(psyrat_data.relsummary.data.g(gloc).e(eloc).sig_err.raw));
+        fields = {'sig_id','sig_occ','sig_trl','sig_trlxid','sig_occxid','sig_trlxocc','sig_err'};
+        cells = cell(1,numel(fields));
+        for k = 1:numel(fields)
+            field = fields{k};
+            if isempty(meanNotice)
+                d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+                cells{k} = sprintf('%0.2f',mean(d.(field).raw));
+            else
+                draw = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,field);
+                [~,cells{k}] = psyrat_gamma_trt_interval(draw,ciedge);
+            end
+        end
+        [bp{end+1},bo{end+1},bt{end+1},txp{end+1},oxp{end+1}, ...
+            txo{end+1},err{end+1}] = deal(cells{:});
 
     end
 end
@@ -1040,6 +1113,9 @@ vartable.Properties.VariableNames = {'Label',...
 %define parameters for figure size
 %F5: 200 + 7 x 130 = 1110 px of columns + margins, grid slack and a scrollbar
 figwidth = 1200;
+if ~isempty(meanNotice)
+    figwidth = 1540;
+end
 figwidth = psyrat_fitfigwidth(figwidth);   %G104: capped at the display width (the table scrolls when capped)
 figheight = 400;
 
@@ -1047,6 +1123,10 @@ figheight = 400;
 rowspace = 25;
 row = figheight - rowspace*2;
 name = 'Point Estimates of All Standard Deviation Components';
+if ~isempty(meanNotice)
+    name = ['Credible Intervals for All Standard Deviation Components' ...
+        local_gamma_width_label(psyrat_data.relsummary)];
+end
 
 %create gui for standard-deviation table
 varall_gui= psyrat_newfigure('unit','pix',...
@@ -1056,14 +1136,6 @@ varall_gui= psyrat_newfigure('unit','pix',...
     'name',name,...
     'numbertitle','off',...
     'resize','off');
-movegui(varall_gui,'onscreen');   %G104: slide the window inside the display, never off it
-
-%Print the name of the loaded dataset
-uicontrol(varall_gui,'Style','text','fontsize',16,...
-    'HorizontalAlignment','center',...
-    'String',...
-    'Estimated Standard Deviation Components',...
-    'Position',[0 row figwidth 25]);
 
 %Start a table
 t = uitable('Parent',varall_gui,'Position',...
@@ -1074,8 +1146,27 @@ set(t,'ColumnName',psyrat_uitable_headers({'Label'...
     'Between Person' 'Between Session' ['Between ' L.Unit] ...
     'Person x Session' ['Person x ' L.Unit] ['Session x ' L.Unit]...
     'Within Person (Error)'}));
-set(t,'ColumnWidth',{200 130 130 130 130 130 130 130});
+if isempty(meanNotice)
+    set(t,'ColumnWidth',{200 130 130 130 130 130 130 130});
+else
+    set(t,'ColumnWidth',{160 185 185 185 185 185 185 185});
+end
 set(t,'RowName',[]);
+figwidth = psyrat_fit_uitable(t, figwidth, 18);
+movegui(varall_gui,'onscreen');   %G104: slide the window inside the display, never off it
+
+%Print the name of the loaded dataset
+uicontrol(varall_gui,'Style','text','fontsize',16,...
+    'HorizontalAlignment','center',...
+    'String',...
+    'Estimated Standard Deviation Components',...
+    'Position',[0 row figwidth 25]);
+
+if ~isempty(meanNotice)
+    uicontrol(varall_gui,'Style','text','FontSize',11, ...
+        'HorizontalAlignment','center','String',meanNotice, ...
+        'Position',[0 78 figwidth 18]);
+end
 
 %Create a save button that will save the table
 uicontrol(varall_gui,'Style','push','fontsize',14,...
@@ -1084,6 +1175,17 @@ uicontrol(varall_gui,'Style','push','fontsize',14,...
     'Position', [figwidth/8 25 figwidth/4 50],...
     'Callback',{@psyrat_saveallvartable,psyrat_data,vartable});
 
+end
+
+function label = local_gamma_width_label(summary)
+edge = psyrat_gamma_trt_ciedge(summary);
+if isempty(edge)
+    label = ' (CI width unavailable)';
+elseif ~isfinite(edge) || edge < 0 || edge > .5
+    label = ' (invalid CI width)';
+else
+    label = sprintf(' (%g%% CI)',100*summary.ciperc);
+end
 end
 
 function psyrat_saveallvartable(varargin)
@@ -1116,6 +1218,7 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+meanNotice = psyrat_gamma_trt_mean_notice(psyrat_data.rel);
 
 %for test-retest, the SEM is tied to the selected occasion estimand, so
 %record the single- vs multi-occasion label in the exported header
@@ -1130,7 +1233,7 @@ end
 if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 
     filehead = {'Table Generated on'; datestr(clock);''};
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     if ~isempty(occlabel)
         filehead{end+1} = occlabel;
     end
@@ -1139,6 +1242,9 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(meanNotice)
+        filehead{end+1} = meanNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -1158,10 +1264,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 
 elseif strcmpi(ext,'.csv')
 
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Table Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     if ~isempty(occlabel)
         fprintf(fid,'%s\n',psyrat_quote_csv_header(occlabel));
     end
@@ -1171,9 +1277,12 @@ elseif strcmpi(ext,'.csv')
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(meanNotice)
+        fprintf(fid,'%s\n',meanNotice);
+    end
     fprintf(fid,' \n');
 
-    fprintf(fid,'%s', ['Label,Between Person, Between Session,'...
+    fprintf(fid,'%s', ['Label,Between Person,Between Session,'...
         'Between ' L.Unit ',Person x Session,Person x ' L.Unit...
         ',Session x ' L.Unit ',Within Person (Error)']);
     fprintf(fid,' \n');
@@ -1209,6 +1318,7 @@ function psyrat_viewdiffcomp(varargin)
 
 %parse inputs
 psyrat_data = varargin{3};
+[~,pairProblem,~,eventProblem] = psyrat_gaussian9_pair_label(psyrat_data);
 
 %check whether any groups exist
 if strcmpi(psyrat_data.rel.groups,'none')
@@ -1271,10 +1381,14 @@ for gloc=1:ngroups
         end
 
         %create a string with the icc point estimate and credible interval
-        icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-            psyrat_data.relsummary.group(gloc).event(eloc).icc.m,...
-            psyrat_data.relsummary.group(gloc).event(eloc).icc.ll,...
-            psyrat_data.relsummary.group(gloc).event(eloc).icc.ul);
+        if isempty(eventProblem)
+            icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                psyrat_data.relsummary.group(gloc).event(eloc).icc.m,...
+                psyrat_data.relsummary.group(gloc).event(eloc).icc.ll,...
+                psyrat_data.relsummary.group(gloc).event(eloc).icc.ul);
+        else
+            icc{end+1} = eventProblem;
+        end
 
         %create a string with the between-person standard devation point
         %estimate and credible interval
@@ -1285,10 +1399,14 @@ for gloc=1:ngroups
 
         %create a string with the within-person standard devation point
         %estimate and credible interval
-        witsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-            psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
-            psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
-            psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
+        if psyrat_gaussian9_origin(psyrat_data.rel)
+            witsd{end+1} = 'Withheld (undefined mean)';
+        else
+            witsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+                psyrat_data.relsummary.group(gloc).event(eloc).witsd.m,...
+                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ll,...
+                psyrat_data.relsummary.group(gloc).event(eloc).witsd.ul);
+        end
 
         if eloc == 1
             bettrlsd{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
@@ -1318,22 +1436,27 @@ for gloc=1:ngroups
     witsd{end+1} = '---';
     bettrlsd{end+1} = '---';
 
-    %create a string with the dependability point estimate and credible
-    %interval for cutoff data
-    icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
-        psyrat_data.relsummary.group(gloc).diffscore.icc_pt,...
-        psyrat_data.relsummary.group(gloc).diffscore.icc_ll,...
-        psyrat_data.relsummary.group(gloc).diffscore.icc_ul);
+    %The paired ICC has its own coefficient identity. An unknown or
+    %contradictory cached pair type cannot label this stored number.
+    if isempty(pairProblem)
+        icc{end+1} = sprintf(' %0.2f CI [%0.2f %0.2f]',...
+            psyrat_data.relsummary.group(gloc).diffscore.icc_pt,...
+            psyrat_data.relsummary.group(gloc).diffscore.icc_ll,...
+            psyrat_data.relsummary.group(gloc).diffscore.icc_ul);
+    else
+        icc{end+1} = pairProblem;
+    end
 
+    %G202: a covariance can be negative, so no square root is taken
     bp_cov{end+1} = sprintf('%0.2f CI [%0.2f %0.2f]',...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bp_cov_pt),...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bp_cov_ll),...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bp_cov_ul));
+        psyrat_data.relsummary.group(gloc).diffscore.bp_cov_pt,...
+        psyrat_data.relsummary.group(gloc).diffscore.bp_cov_ll,...
+        psyrat_data.relsummary.group(gloc).diffscore.bp_cov_ul);
 
     bt_cov{end+1} = sprintf('%0.2f CI [%0.2f %0.2f]',...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bt_cov_pt),...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bt_cov_ll),...
-        sqrt(psyrat_data.relsummary.group(gloc).diffscore.bt_cov_ul));
+        psyrat_data.relsummary.group(gloc).diffscore.bt_cov_pt,...
+        psyrat_data.relsummary.group(gloc).diffscore.bt_cov_ll,...
+        psyrat_data.relsummary.group(gloc).diffscore.bt_cov_ul);
 
     wp_cov{end+1} = sprintf('%0.2f',...
         psyrat_data.relsummary.group(gloc).diffscore.wp_cov);
@@ -1351,10 +1474,10 @@ vartable = table(label',betsd',bp_cov',bettrlsd',bt_cov',witsd',wp_cov',icc');
 %says so; the values are untouched. Keep in step with the CSV header emitted by
 %psyrat_savealldifftable below.
 vartnames = {'Label',...
-    'Between-Person Std Dev','BP Covariance Std Dev',...
-    'Between-Trial Std Dev','BT Covariance Std Dev',...
-    'Error Std Dev','Error Covariance Std Dev',...
-    'ICC (n''=1)'};
+    'Between-Person Std Dev','BP Covariance',...
+    'Between-Trial Std Dev','BT Covariance',...
+    'Error Std Dev','Error Covariance',...
+    local_icc_heading(psyrat_data)};
 
 vartable.Properties.VariableNames = vartnames;
 
@@ -1378,6 +1501,15 @@ varall_gui= psyrat_newfigure('unit','pix',...
     'name',name,...
     'numbertitle','off',...
     'resize','off');
+
+%Start a table
+t = uitable('Parent',varall_gui,'Position',...
+    [25 100 figwidth-50 figheight-175],...
+    'Data',table2cell(vartable));
+set(t,'ColumnName',psyrat_uitable_headers(vartnames));   %G104: two-line headers on screen; the CSV keeps vartnames
+set(t,'ColumnWidth',{200 140 140 140 140 140 140 140});
+set(t,'RowName',[]);
+figwidth = psyrat_fit_uitable(t, figwidth, 18);
 movegui(varall_gui,'onscreen');   %G104: slide the window inside the display, never off it
 
 %Print the name of the loaded dataset
@@ -1387,20 +1519,18 @@ uicontrol(varall_gui,'Style','text','fontsize',16,...
     'Estimated Standard Deviation Components',...
     'Position',[0 row figwidth 25]);
 
-%Start a table
-t = uitable('Parent',varall_gui,'Position',...
-    [25 100 figwidth-50 figheight-175],...
-    'Data',table2cell(vartable));
-set(t,'ColumnName',psyrat_uitable_headers(vartnames));   %G104: two-line headers on screen; the CSV keeps vartnames
-set(t,'ColumnWidth',{200 140 140 140 140 140 140 140});
-set(t,'RowName',[]);
-
 %Create a save button that will save the table
 uicontrol(varall_gui,'Style','push','fontsize',14,...
     'HorizontalAlignment','center',...
     'String','Save Table',...
     'Position', [figwidth/8 25 figwidth/4 50],...
     'Callback',{@psyrat_savealldifftable,psyrat_data,vartable});
+
+notes = psyrat_gaussian9_notes(psyrat_data.rel);
+if ~isempty(notes)
+    psyrat_figure_top_note(varall_gui,strjoin(notes,' '),'psyrat_gaussian9_disclosure');
+    movegui(varall_gui,'onscreen');
+end
 
 end
 
@@ -1442,7 +1572,7 @@ end
 stageguard = onCleanup(@() psyrat_export_stage('abort',fid,stage,target)); %#ok<NASGU>
 fprintf(fid,'%s\n','Table Generated on');
 fprintf(fid,'%s\n',datestr(clock));
-fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
 fprintf(fid,' \n');
 fprintf(fid,'%s\n',psyrat_quote_csv_header(...
     sprintf('Dataset: %s',psyrat_data.rel.filename)));
@@ -1452,9 +1582,9 @@ psyrat_fprintf_provenance(fid, psyrat_data);
 fprintf(fid,' \n');
 
 %hand-maintained copy of psyrat_viewdiffcomp's vartnames; keep the two in step
-fprintf(fid,'%s', strcat('Label,Between-Person Std Dev,BP Covariance Std Dev,',...
-    'Between-Trial Std Dev,BT Covariance Std Dev,Error Std Dev,',...
-    'Error Covariance Std Dev,ICC (n''=1)'));
+fprintf(fid,'%s', strcat('Label,Between-Person Std Dev,BP Covariance,',...
+    'Between-Trial Std Dev,BT Covariance,Error Std Dev,',...
+    'Error Covariance,',local_icc_heading(psyrat_data)));
 fprintf(fid,' \n');
 
 for i = 1:height(vartable)
@@ -1494,18 +1624,30 @@ sem_str = sprintf(' %0.2f CI [%0.2f %0.2f]',sem_pt,sem_ll,sem_ul);
 
 end
 
-function [sem_ll,sem_pt,sem_ul] = psyrat_sem_stats(psyrat_data,gloc,eloc)
+function [sem_ll,sem_pt,sem_ul,holdText] = psyrat_sem_stats(psyrat_data,gloc,eloc,holdMean)
 %Estimate SEM draws using analysis-specific error terms.
+
+if nargin < 4
+    holdMean = false;
+end
+holdText = 'Withheld (CI unavailable)';
 
 sem_ll = NaN;
 sem_pt = NaN;
 sem_ul = NaN;
 
-ciperc = psyrat_data.relsummary.ciperc;
-ciedge = (1-ciperc)./2;
+if holdMean
+    ciedge = psyrat_gamma_trt_ciedge(psyrat_data.relsummary);
+else
+    ciedge = (1-psyrat_data.relsummary.ciperc)/2;
+end
 obs = psyrat_sem_obs(psyrat_data,gloc,eloc);
 
 if isnan(obs) || obs <= 0
+    return;
+end
+if holdMean && ~isfinite(obs)
+    holdText = 'Withheld (invalid trial count)';
     return;
 end
 
@@ -1625,14 +1767,6 @@ switch lower(psyrat_data.rel.analysis)
         %Per-condition test-retest SEM (two-facet). For trt_diff the per-event
         %components are the diagonals of the cross-condition covariances, stored
         %as SD draws in relsummary.data.g.e by psyrat_relsummary_trt_diff.
-        d = psyrat_data.relsummary.data.g(gloc).e(eloc);
-        txp = d.sig_trlxid.raw.^2;
-        oxp = d.sig_occxid.raw.^2;
-        bt = d.sig_trl.raw.^2;
-        bo = d.sig_occ.raw.^2;
-        txo = d.sig_trlxocc.raw.^2;
-        err = d.sig_err.raw.^2;
-
         %The SEM must be drawn from the SAME error variance as the reported
         %coefficient, so it uses the SAME effective number of occasions (n'_o)
         %that psyrat_relsummary threaded into psyrat_rel_trt (scientific audit
@@ -1648,9 +1782,43 @@ switch lower(psyrat_data.rel.analysis)
             nocc = 1;
         end
 
-        err_term = local_trt_err_term( ...
-            psyrat_data.relsummary.gcoeff, psyrat_data.relsummary.reltype, ...
-            txp, oxp, bt, bo, txo, err, obs, nocc);
+        gcoeff = psyrat_data.relsummary.gcoeff;
+        reltype = psyrat_data.relsummary.reltype;
+        if holdMean
+            if ~isnumeric(nocc) || ~isscalar(nocc) || ~isreal(nocc) || ...
+                    ~isfinite(nocc) || nocc < 1 || nocc ~= fix(nocc)
+                holdText = 'Withheld (invalid occasion count)';
+                return;
+            end
+            % Match the six arguments to the existing error equation. Slots
+            % outside the requested definition never read a saved draw.
+            fields = {'sig_trlxid','sig_occxid','sig_trl','sig_occ','sig_trlxocc','sig_err'};
+            trialsRandom = reltype == 1 || reltype == 3;
+            sessionsRandom = reltype == 2 || reltype == 3;
+            absolute = gcoeff == 1;
+            selected = [trialsRandom sessionsRandom trialsRandom && absolute ...
+                sessionsRandom && absolute absolute true];
+            components = repmat({0},1,numel(fields));
+            draws = cell(1,nnz(selected));
+            indices = find(selected);
+            for k = 1:numel(indices)
+                draws{k} = psyrat_gamma_trt_draws(psyrat_data,gloc,eloc,fields{indices(k)});
+            end
+            if any(cellfun(@isempty,draws))
+                return;
+            end
+            if any(cellfun(@(x) ~isnumeric(x) || ~isreal(x) || ~isvector(x) || ...
+                    numel(x) ~= numel(draws{end}) || any(~isfinite(x(:)) | x(:) < 0),draws))
+                holdText = 'Withheld (invalid draws)';
+                return;
+            end
+            components(selected) = cellfun(@(x) x(:).^2,draws,'UniformOutput',false);
+        else
+            d = psyrat_data.relsummary.data.g(gloc).e(eloc);
+            components = {d.sig_trlxid.raw.^2,d.sig_occxid.raw.^2,d.sig_trl.raw.^2, ...
+                d.sig_occ.raw.^2,d.sig_trlxocc.raw.^2,d.sig_err.raw.^2};
+        end
+        err_term = local_trt_err_term(gcoeff,reltype,components{:},obs,nocc);
         if isempty(err_term)
             return;
         end
@@ -1727,9 +1895,15 @@ switch lower(psyrat_data.rel.analysis)
         return;
 end
 
-sem_ll = quantile(sem_draw,ciedge);
-sem_pt = mean(sem_draw);
-sem_ul = quantile(sem_draw,1-ciedge);
+if holdMean
+    [stats,holdText] = psyrat_gamma_trt_interval(sem_draw,ciedge);
+    sem_ll = stats.ll;
+    sem_ul = stats.ul;
+else
+    sem_ll = quantile(sem_draw,ciedge);
+    sem_pt = mean(sem_draw);
+    sem_ul = quantile(sem_draw,1-ciedge);
+end
 
 end
 
@@ -1853,19 +2027,29 @@ function suffix = psyrat_estimand_suffix(psyrat_data)
 %error) -- the same tokens psyrat_dod_observedt already emits, and valid MATLAB
 %identifiers so no VariableNamingRule='preserve' is needed.
 %
-%Difference-score analyses carry their own selector (diffgcoeff), so prefer it
+%One-facet difference scores carry their own selector (diffgcoeff), so prefer it
 %where present, then fall back to the numeric selector for structs saved before
 %gcoeff_name existed. Returns '' only when neither is available -- defensive,
 %and in practice unreachable for the analyses that reach this table, since
 %psyrat_sem_stats already requires relsummary.gcoeff.
 
 suffix = '';
+[~,~,eventLabel] = psyrat_gaussian9_pair_label(psyrat_data);
+if ~isempty(eventLabel)
+    if strcmp(eventLabel,'Generalizability')
+        suffix = '_Gen';
+    elseif strcmp(eventLabel,'Dependability')
+        suffix = '_Dep';
+    end
+    return
+end
 if ~isfield(psyrat_data,'relsummary'); return; end
 rs = psyrat_data.relsummary;
 
-%difference-score views are driven by diffgcoeff; everything else by gcoeff
+%one-facet difference-score views are driven by diffgcoeff; everything else by
+%gcoeff, also trt_diff, whose variance table holds condition rows only (G186)
 isdiff = isfield(psyrat_data,'rel') && isfield(psyrat_data.rel,'analysis') && ...
-    any(strcmp(psyrat_data.rel.analysis,{'ic_diff','trt_diff','ic_diff_sserrvar'}));
+    any(strcmp(psyrat_data.rel.analysis,{'ic_diff','ic_diff_sserrvar'}));
 
 name = '';
 if isdiff && isfield(rs,'diffgcoeff_name') && ~isempty(rs.diffgcoeff_name)
@@ -1913,4 +2097,23 @@ names = strrep(names,'_Gen',' (generalizability)');
 names = strrep(names,'_',' ');
 names = strrep(names,'StdDev','Std Dev');
 
+end
+
+function txt = local_sem_icc_occasions(psyrat_data)
+%The numbers of occasions of the SEM and the ICC in a test-retest variance table.
+nocc = 1;
+if isfield(psyrat_data.relsummary,'nocc') && ~isempty(psyrat_data.relsummary.nocc)
+    nocc = psyrat_data.relsummary.nocc;
+end
+txt = sprintf('SEM at n''_o = %d, ICC at n''_o = 1',nocc);
+end
+
+function txt = local_icc_heading(psyrat_data)
+%The ICC heading of the window with all standard deviations, with the coefficient
+%that its rows follow (NUM-1008).
+switch psyrat_estimand_suffix(psyrat_data)
+    case '_Dep'; txt = 'ICC (n''=1; dependability)';
+    case '_Gen'; txt = 'ICC (n''=1; generalizability)';
+    otherwise; txt = 'ICC (n''=1)';
+end
 end

@@ -196,12 +196,13 @@ if gui == 1
     %F5: every column has a width and the window holds the widths plus the
     %margins, 20 px of grid slack and a scrollbar (see psyrat_depoverallt)
     %G104: 90 px n columns (1035 / 1215 px of columns), capped at the display
-    fullsample = any(contains(overallrel,'full-sample reference'));
-    if fullsample
-        figwidth = 1310;
-    else
-        figwidth = 1130;
+    coefwidth = 170;
+    if any(contains(overallrel,'full-sample reference'))
+        coefwidth = 350;
+    elseif any(contains(overallrel,'ability)'))   %a row names its own coefficient (G186)
+        coefwidth = 290;
     end
+    figwidth = 960 + coefwidth;
     figwidth = psyrat_fitfigwidth(figwidth);   %G104: capped at the display width (the table scrolls when capped)
     figheight = 500;
     
@@ -221,20 +222,7 @@ if gui == 1
         'name',[rel_name ' Analyses Including All ' L.Units ' - ' occlabel],...
         'numbertitle','off',...
         'resize','off');
-    movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
 
-    %Print the occasion-estimand label above the section title
-    uicontrol(psyrat_overall,'Style','text','fontsize',11,...
-        'HorizontalAlignment','center',...
-        'String',occlabel,...
-        'Position',[0 row+22 figwidth 22]);
-
-    %Print the name of the loaded dataset
-    uicontrol(psyrat_overall,'Style','text','fontsize',16,...
-        'HorizontalAlignment','center',...
-        'String',sprintf('Overall %s',rel_name),...
-        'Position',[0 row figwidth 25]);
-    
     %Start a table
     t = uitable('Parent',psyrat_overall,'Position',...
         [25 100 figwidth-50 figheight-175],...
@@ -242,12 +230,16 @@ if gui == 1
     set(t,'ColumnName',psyrat_uitable_headers({'Label' 'n Included' 'n Excluded' ...
         rel_name ['Mean ' L.NumSymbol] ['Med ' L.NumSymbol]...
         ['Std Dev of ' L.Units] ['Min ' L.NumSymbol] ['Max ' L.NumSymbol]}));   %G104: two-line headers on screen
-    if fullsample
-        set(t,'ColumnWidth',{150 90 90 350 110 110 115 100 100});
-    else
-        set(t,'ColumnWidth',{150 90 90 170 110 110 115 100 100});
-    end
+    set(t,'ColumnWidth',{150 90 90 coefwidth 110 110 115 100 100});
     set(t,'RowName',[]);
+    figwidth = psyrat_fit_uitable(t, figwidth, 18);
+    movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
+
+    %Print the name of the loaded dataset
+    uicontrol(psyrat_overall,'Style','text','fontsize',16,...
+        'HorizontalAlignment','center',...
+        'String',sprintf('Overall %s',rel_name),...
+        'Position',[0 row figwidth 25]);
     
     %Create a save button that will take save the table
     uicontrol(psyrat_overall,'Style','push','fontsize',14,...
@@ -279,6 +271,13 @@ if gui == 1
             'Callback',{@psyrat_newrel,psyrat_data});
         
     end
+
+    psyrat_d_occasion_figure_note(psyrat_overall, ...
+        psyrat_d_summary_notice(psyrat_data,'gcoeff'));
+    %which coefficient, error type and number of occasions (G187)
+    psyrat_figure_top_note(psyrat_overall,psyrat_trt_coeflabel(psyrat_data),'psyrat_trt_coefficient_note');
+    movegui(psyrat_overall,'onscreen');
+
 end
 
 end
@@ -313,6 +312,7 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
 
 switch psyrat_data.relsummary.gcoeff_name
     case 'dep'
@@ -333,7 +333,7 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     %gcoeff=2 run, and hard-coding "Dependability" here made line 1 of the export
     %contradict both the cutoff line and the coefficient column inside the same file.
     filehead = {[rel_name ' Table Generated on']; datestr(clock);''};
-    filehead{end+1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    filehead{end+1} = psyrat_versionline(psyrat_data);
     filehead{end+1} = occlabel;
     filehead{end+1} = '';
     filehead{end+1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
@@ -341,10 +341,13 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
         rel_name,...
         psyrat_data.relsummary.relcutoff);
     filehead{end+1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     filehead{end+1} = psyrat_iterline(psyrat_data.rel);
     %run provenance (seed/engine/priors/convergence); fail-open
     filehead = [filehead; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        filehead{end+1} = dNotice;
+    end
     filehead{end+1}='';
     filehead{end+1}='';
 
@@ -357,10 +360,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
 elseif strcmpi(ext,'.csv')
     
     %print header information about dataset
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s',[rel_name ' Table Generated on ']);
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(occlabel));
     fprintf(fid,' \n');
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
@@ -370,10 +373,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.relcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
     psyrat_fprintf_provenance(fid, psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
 
     %'%s' (was '%s%s%s'): the bracket concatenation builds ONE char array,
@@ -455,6 +461,7 @@ if isequal(savename,0) || isequal(savepath,0)
 end
 
 [~,~,ext] = fileparts(fullfile(savepath,savename));
+dNotice = psyrat_d_summary_notice(psyrat_data,'gcoeff');
 
 switch psyrat_data.relsummary.gcoeff_name
     case 'dep'
@@ -468,15 +475,19 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
     datap{1,1} = 'Data Generated on';
     datap{end+1,1} = datestr(clock);
-    datap{end+1,1} = sprintf('PsyRAT v%s',psyrat_data.ver);
+    datap{end+1,1} = psyrat_versionline(psyrat_data);
     datap{end+1,1} = '';
     datap{end+1,1} = sprintf('Dataset: %s',psyrat_data.rel.filename);
     datap{end+1,1} = sprintf('%s Cutoff: %0.4f',...
         rel_name,...
         psyrat_data.relsummary.relcutoff);
     datap{end+1,1} = sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff);
+        psyrat_cutoff_measure_label(psyrat_data));
     datap{end+1,1} = psyrat_iterline(psyrat_data.rel);
+    datap = [datap; psyrat_provenance_lines(psyrat_data)];
+    if ~isempty(dNotice)
+        datap{end+1,1} = dNotice;
+    end
     datap{end+1,1}='';
     datap{end+1,1}='';
     datap{end+1,1} = 'Good IDs'; datap{end,2} = 'Bad IDs';
@@ -511,10 +522,10 @@ if strcmpi(ext,'.xlsx')   %F3: case-insensitive like every sibling save site
     
 elseif strcmpi(ext,'.csv')
     
-    fid = fopen(fullfile(savepath,savename),'w');
+    fid = psyrat_open_csv(fullfile(savepath,savename));
     fprintf(fid,'%s\n','Data Generated on');
     fprintf(fid,'%s\n',datestr(clock));
-    fprintf(fid,'PsyRAT v%s\n',psyrat_data.ver);
+    fprintf(fid,'%s\n',psyrat_versionline(psyrat_data));
     fprintf(fid,' \n');
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Dataset: %s',psyrat_data.rel.filename)));
@@ -523,9 +534,13 @@ elseif strcmpi(ext,'.csv')
         psyrat_data.relsummary.relcutoff);
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         sprintf('Cutoff Threshold used the %s',...
-        psyrat_data.relsummary.meascutoff)));
+        psyrat_cutoff_measure_label(psyrat_data))));
     fprintf(fid,'%s\n',psyrat_quote_csv_header(...
         psyrat_iterline(psyrat_data.rel)));
+    psyrat_fprintf_provenance(fid,psyrat_data);
+    if ~isempty(dNotice)
+        fprintf(fid,'%s\n',psyrat_quote_csv_header(dNotice));
+    end
     fprintf(fid,' \n');
     fprintf(fid,'%s\n','Good IDs,Bad IDs,Good Group,Bad Group');
     
@@ -619,7 +634,7 @@ row = row - (rowspace*.45);
 uicontrol(psyrat_newrelgui,'Style','text','fontsize',fsize,...
     'HorizontalAlignment','center',...
     'String',['Measurement:  ' psyrat_data.proc.measheader],...
-    'Tooltip','Dataset that was used',...
+    'Tooltip','Measurement that was analyzed',...
     'Position',[0 row figwidth 25]);
 
 %next row
@@ -783,6 +798,7 @@ switch analysis
         
         data.g(gloc).e(eloc).label = REL.out.labels{gloc};
         data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+        data.g(gloc).e(eloc).original_reml_point = psyrat_fitlme_point(REL,gloc);
         data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,gloc);
         data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,gloc);
         data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -801,6 +817,7 @@ switch analysis
             
             data.g(gloc).e(eloc).label = REL.out.labels{gloc};
             data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,gloc);
+            data.g(gloc).e(eloc).original_reml_point = psyrat_fitlme_point(REL,gloc);
             data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,gloc);
             data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,gloc);
             data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,gloc);
@@ -821,6 +838,7 @@ switch analysis
             
             data.g(gloc).e(eloc).label = REL.out.labels{eloc};
             data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,eloc);
+            data.g(gloc).e(eloc).original_reml_point = psyrat_fitlme_point(REL,eloc);
             data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,eloc);
             data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,eloc);
             data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,eloc);
@@ -845,6 +863,7 @@ switch analysis
             
             data.g(gloc).e(eloc).label = REL.out.labels{ii};
             data.g(gloc).e(eloc).mu.raw = psyrat_draw_column(REL.out.mu,ii);
+            data.g(gloc).e(eloc).original_reml_point = psyrat_fitlme_point(REL,ii);
             data.g(gloc).e(eloc).sig_id.raw = psyrat_draw_column(REL.out.sig_id,ii);
             data.g(gloc).e(eloc).sig_occ.raw = psyrat_draw_column(REL.out.sig_occ,ii);
             data.g(gloc).e(eloc).sig_trl.raw = psyrat_draw_column(REL.out.sig_trl,ii);
@@ -868,7 +887,7 @@ switch analysis
         gloc = 1;
         
         %compute reliabiltiy
-        [llrel,mrel,ulrel] = psyrat_rel_trt(...
+        [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
             'gcoeff',psyrat_data.relsummary.gcoeff,...
             'reltype',psyrat_data.relsummary.reltype,...
             'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -894,7 +913,7 @@ switch analysis
         for gloc=1:ngroups %loop through each group
             
             %compute reliabiltiy
-            [llrel,mrel,ulrel] = psyrat_rel_trt(...
+            [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                 'gcoeff',psyrat_data.relsummary.gcoeff,...
                 'reltype',psyrat_data.relsummary.reltype,...
                 'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -922,7 +941,7 @@ switch analysis
         for eloc=1:nevents
             
             %compute reliabiltiy
-            [llrel,mrel,ulrel] = psyrat_rel_trt(...
+            [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                 'gcoeff',psyrat_data.relsummary.gcoeff,...
                 'reltype',psyrat_data.relsummary.reltype,...
                 'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -949,7 +968,7 @@ switch analysis
             for gloc=1:ngroups
                 
                 %compute reliability
-                [llrel,mrel,ulrel] = psyrat_rel_trt(...
+                [llrel,mrel,ulrel] = psyrat_rel_with_point(@psyrat_rel_trt,data.g(gloc).e(eloc),...
                     'gcoeff',psyrat_data.relsummary.gcoeff,...
                     'reltype',psyrat_data.relsummary.reltype,...
                     'bp',data.g(gloc).e(eloc).sig_id.raw,...
@@ -1039,13 +1058,6 @@ psyrat_overall= psyrat_newfigure('unit','pix',...
     rel_name,ntrls,L.Units),...
     'numbertitle','off',...
     'resize','off');
-movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
-
-%Print the name of the loaded dataset
-uicontrol(psyrat_overall,'Style','text','fontsize',16,...
-    'HorizontalAlignment','center',...
-    'String',sprintf('Overall %s',rel_name),...
-    'Position',[0 row figwidth 25]);
 
 %Start a table
 t = uitable('Parent',psyrat_overall,'Position',...
@@ -1055,7 +1067,22 @@ set(t,'ColumnName',{'Label' ...
     rel_name L.NumSymbol});
 set(t,'ColumnWidth',{151 120 100});
 set(t,'RowName',[]);
+%Reserve room for a vertical scrollbar in multirow results.
+scrollbarAllowance = 18 * (height(overalltable) > 1);
+figwidth = psyrat_fit_uitable(t, figwidth, scrollbarAllowance);
+movegui(psyrat_overall,'onscreen');   %G104: slide the window inside the display, never off it
 
+%Print the name of the loaded dataset
+uicontrol(psyrat_overall,'Style','text','fontsize',16,...
+    'HorizontalAlignment','center',...
+    'String',sprintf('Overall %s',rel_name),...
+    'Position',[0 row figwidth 25]);
+
+
+psyrat_d_occasion_figure_note(psyrat_overall, ...
+    psyrat_d_summary_notice(psyrat_data,'gcoeff'));
+psyrat_figure_top_note(psyrat_overall,psyrat_trt_coeflabel(psyrat_data),'psyrat_trt_coefficient_note');
+movegui(psyrat_overall,'onscreen');
 
 end
 

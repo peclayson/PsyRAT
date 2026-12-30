@@ -132,6 +132,32 @@ classdef TestNonconcurrentDodGaussReliability < matlab.unittest.TestCase
             end
         end
 
+        function testStandardizedFourDistinctCountsMatchClosedForm(testCase)
+            %Four different standardized counts, so a swap of any two cells'
+            %divisors changes the longhand value (the frozen R lanes repeat one
+            %count in cells 1 and 3 and another in cells 2 and 4).
+            fx = localGaussConstFixture();
+            fx.nprime = [30 22 27 17];
+            ssrel = localRunGaussSsrel(fx);
+            w = fx.cvec(:);
+            Sp = localCovFromBlocks(fx.sd_id(1,1:4), squeeze(fx.cor_id(1,1:4,1:4)));
+            Si = localCovFromBlocks(fx.sd_trl(1,:), squeeze(fx.cor_trl(1,:,:)));
+            u = w' * Sp * w;
+            for c = 1:fx.P
+                z = fx.idtable.z1(c);
+                sig = zeros(1,4);
+                for q = 1:4
+                    sig(q) = exp(fx.er_ss.(sprintf('c%d',q))(1,c) + ...
+                        fx.b_sigma_dim(1,q,1) * z);
+                end
+                rel_s = sum((w'.^2) .* sig.^2 ./ fx.nprime);
+                abs_s = rel_s + localHarmonicLonghand(Si, w, fx.nprime);
+                testCase.verifyEqual(ssrel.relerr_pt_std(c), rel_s, 'AbsTol', 1e-10);
+                testCase.verifyEqual(ssrel.abserr_pt_std(c), abs_s, 'AbsTol', 1e-10);
+                testCase.verifyEqual(ssrel.gen_pt_std(c), u/(u + rel_s), 'AbsTol', 1e-10);
+            end
+        end
+
         function testTableSchemaSharedWithGammaMinusNu(testCase)
             %The shared consumers (viewer table, flag counter, plot overlay)
             %read the same columns from both families' tables. The one

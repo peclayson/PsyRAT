@@ -3,10 +3,11 @@ function psyrat_printversions
 %window
 %
 %
-
-%This function just will examine whether the dependents are up to date. It
-%currently does not work for MatlabStan because the version info is not
-%contained in any of the downloaded files.
+%
+%MatlabStan carries no version of its own; its line reports the version and
+%patch level that PsyRAT stamps in its bundled copy. MatlabStan or
+%MatlabProcessManager off the MATLAB path prints 'not found', and a CmdStan
+%or MatlabProcessManager version that cannot be read prints 'unknown'.
 %
 %Input
 % No inputs required in the command line
@@ -90,12 +91,28 @@ end
 %find the file that has the information about the version
 mpm_filepath = which('processManager.m');
 
-%load the file and pull the version information
-mpm_file = fileread(mpm_filepath);
-C = strsplit(mpm_file,'version = ');
-str = C{2};
-c_beg = strfind(str,'''');
-versions.matlabprocessmanager = str(c_beg(1)+1:c_beg(2)-1);
+%which() returns empty when MatlabProcessManager is not on the path, as on
+%a broken or partial install, which is when a bug report asks for this
+%output. The unguarded fileread that used to follow stopped the whole report
+%before it printed anything (the same failure the CmdStan block above was
+%fixed for). Report 'not found', as for MatlabStan. A file without a
+%readable "version = '...'" line is reported as 'unknown', as for CmdStan.
+%A file that has the line is parsed exactly as before.
+if isempty(mpm_filepath)
+    versions.matlabprocessmanager = 'not found';
+else
+    %load the file and pull the version information
+    mpm_file = fileread(mpm_filepath);
+    C = strsplit(mpm_file,'version = ');
+    versions.matlabprocessmanager = 'unknown';
+    if numel(C) >= 2
+        str = C{2};
+        c_beg = strfind(str,'''');
+        if numel(c_beg) >= 2
+            versions.matlabprocessmanager = str(c_beg(1)+1:c_beg(2)-1);
+        end
+    end
+end
 
 %print information to command window
 fprintf('\nMatlab version: %s', versions.matlab);

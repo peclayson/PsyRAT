@@ -1220,7 +1220,10 @@ classdef G107ExportFixtures
             %bytes (psyrat_partial_1.csv), an EMPTY file
             %(psyrat_partial_2.csv) and a FOLDER (psyrat_partial_3.csv, with a
             %sentinel inside). An export beside them must leave all three
-            %byte- and tree-identical. Returns their names.
+            %byte- and tree-identical. The next export is made to ask for these
+            %names first and for psyrat_partial_4.csv after them (TempnameDouble;
+            %the test must take it off with TempnameDouble.disarm). Returns the
+            %names of the three.
             decoys = {'psyrat_partial_1.csv', 'psyrat_partial_2.csv', 'psyrat_partial_3.csv'};
             G107ExportFixtures.plant(fullfile(folder, decoys{1}), ...
                 sprintf('G109 DECOY: a file this export did not create\n'));
@@ -1228,6 +1231,7 @@ classdef G107ExportFixtures
             mkdir(fullfile(folder, decoys{3}));
             G107ExportFixtures.plant(fullfile(folder, decoys{3}, 'inside.txt'), ...
                 sprintf('G109 DECOY FOLDER SENTINEL\n'));
+            TempnameDouble.arm({'1', '2', '3', '4'});
         end
 
         function resetDialogs(queue, mode)

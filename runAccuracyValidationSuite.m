@@ -13,8 +13,8 @@ function [allPassed, results] = runAccuracyValidationSuite(varargin)
 %
 %   TestCalculationAccuracyOracle    REGRESSION ONLY. PsyRATAccuracyOracle
 %       duplicates the production formulas, so this proves the formulas are
-%       UNCHANGED, not that they are correct -- both sides would have to be wrong
-%       in the same way for it to notice.
+%       UNCHANGED, not that they are correct -- an error made in the same way on
+%       both sides goes unnoticed.
 %
 %   TestIndependentOracleAgreement   EXTERNAL CORROBORATION. PsyRATIndependentOracle
 %       states the published formulas of Rocha et al. (2026) in the paper's own

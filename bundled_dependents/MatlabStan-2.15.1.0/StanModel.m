@@ -69,6 +69,12 @@
 %     refresh - scalar, optional
 %              Number of iterations between reports of sampling progress.
 %              Default = 100.
+%     sig_figs - integer scalar from 1 to 18, optional
+%              Number of significant digits CmdStan writes to its output
+%              files. Default = [] (not passed, so the command line is
+%              unchanged and CmdStan uses its own default, which depends
+%              on its version: 6 significant digits in CmdStan 2.36.0 and
+%              8 in CmdStan 2.38.0).
 %     stan_home - string, optional
 %              Parent directory of CmdStan installation.
 %              Default = directory specified in +mstan/stan_home.m
@@ -142,6 +148,7 @@ classdef StanModel < handle
       sample_file
       diagnostic_file
       refresh
+      sig_figs
    end
    properties
       method
@@ -166,6 +173,7 @@ classdef StanModel < handle
       
       file_
       model_name_
+      build_receipt = struct([])
    end
    properties(SetAccess = protected)
       version = '0.7.0';
@@ -200,28 +208,8 @@ classdef StanModel < handle
                'processManager (https://github.com/brian-lau/MatlabProcessManager) is required');
          end
 
-         % TODO: move this into stan_version
-         count = 0;
-         while 1 % FIXME, occasionally stanc does not return version?
-            try
-               ver = self.stan_version();
-               [self.defaults,self.validators] = mstan.stan_params(ver);
-               break;
-            catch err
-               if count == 0
-                  disp('Having a problem getting stan version.');
-                  disp('This is likely a problem with Java running out of file descriptors');
-               end
-               if count <= 5
-                   disp('Trying again.');
-                   pause(0.25);
-               else
-                   disp('Giving up.');
-                   rethrow(err);
-               end
-               count = count + 1;
-            end
-         end
+         ver = self.stan_version();
+         [self.defaults,self.validators] = mstan.stan_params(ver);
          self.params = self.defaults;         
          
          if isempty(p.Results.file)
@@ -272,6 +260,7 @@ classdef StanModel < handle
          p.addParamValue('verbose',self.verbose);
          p.addParamValue('file_overwrite',self.file_overwrite);
          p.addParamValue('refresh',self.refresh);
+         p.addParamValue('sig_figs',self.sig_figs);
          p.addParamValue('threads_per_chain',self.threads_per_chain,...
             @(x) (isnumeric(x) && isscalar(x) && (x >= 1)) || ...
             (ischar(x) && strcmpi(strtrim(x),'auto')) || ...
@@ -314,6 +303,7 @@ classdef StanModel < handle
          self.inc_warmup = p.Results.inc_warmup;
          self.data = p.Results.data;
          self.refresh = p.Results.refresh;
+         self.sig_figs = p.Results.sig_figs;
          threads_opt = p.Results.threads_per_chain;
          if isa(threads_opt,'string')
             threads_opt = char(threads_opt);
@@ -330,26 +320,13 @@ classdef StanModel < handle
       end
       
       function set.stan_home(self,d)
-         [success,fa] = fileattrib(d);
-         if ~success
-            error('StanModel:stan_home:InputFormat',...
-               'Can''t parse stan_home. Is it set correctly?');
+         if isstring(d) && isscalar(d), d = char(d); end
+         if ~ischar(d) || isempty(d) || ~isrow(d) || ~java.io.File(d).isAbsolute() || ~isfolder(d)
+            error('StanModel:stan_home:InputFormat','Select the pinned CmdStan installation by its absolute path.');
          end
-         if fa.directory
-            if exist(fullfile(fa.Name,'makefile'),'file') ...
-                  && exist(fullfile(fa.Name,'bin'),'dir')
-               self.stan_home = fa.Name;
-            else
-               % TODO make this message more informative
-               error('StanModel:stan_home:InputFormat',...
-                  'Does not look like a proper stan setup');
-            end
-         else
-            error('StanModel:stan_home:InputFormat',...
-               'stan_home must be the base directory for stan');
-         end
+         self.stan_home = char(java.io.File(d).getCanonicalPath());
       end
-      
+
       function set.file(self,fname)
          if isempty(fname)
             self.update_model('file','');
@@ -408,16 +385,15 @@ classdef StanModel < handle
       
       function bool = is_compiled(self)
          bool = false;
-         if ~isempty(dir(self.model_binary_path))
-            % MD5
-            chk = mstan.DataHash(self.model_binary_path,struct('Input','file'));
-            if strcmp(chk,self.checksum_binary)
-               bool = true;
-            end
-            return;
+         if isempty(self.build_receipt), return; end
+         try
+            now = mstan.model_fingerprint(self.model_path,self.model_binary_path);
+            bool = isequal(now,self.build_receipt);
+         catch
+            % Incomplete, unreadable or substituted artifacts are not usable.
          end
       end
-      
+
       function chk = get.checksum_stan(self)
          if exist(self.model_path,'file')
             chk = mstan.DataHash(self.model_path,struct('Input','file'));
@@ -515,6 +491,33 @@ classdef StanModel < handle
          refresh = self.params.output.refresh;
       end
       
+      function set.sig_figs(self,sig_figs)
+         % Optional CmdStan output argument (PsyRAT patch). The field exists
+         % in params.output only while a value is requested, so a model that
+         % never asks for it builds exactly the command line it built before
+         % this setting existed.
+         if isempty(sig_figs)
+            if isfield(self.params.output,'sig_figs')
+               self.params.output = rmfield(self.params.output,'sig_figs');
+            end
+            return;
+         end
+         if ~(isnumeric(sig_figs) && isscalar(sig_figs) && isfinite(sig_figs) ...
+               && sig_figs == fix(sig_figs) && sig_figs >= 1 && sig_figs <= 18)
+            error('StanModel:sig_figs:InputFormat',...
+               'sig_figs must be an integer from 1 to 18, or empty to leave it unset.');
+         end
+         self.params.output.sig_figs = double(sig_figs);
+      end
+      
+      function sig_figs = get.sig_figs(self)
+         if isfield(self.params.output,'sig_figs')
+            sig_figs = self.params.output.sig_figs;
+         else
+            sig_figs = [];
+         end
+      end
+      
       function set.id(self,id)
          validateattributes(id,self.validators.id{1},self.validators.id{2})
          self.params.id = id;
@@ -563,10 +566,12 @@ classdef StanModel < handle
             self.params.init = fname;
          elseif ischar(init)
             if exist(init,'file') %% FIXME: exist checks in entire Matlabpath
-               % TODO: read data into struct... what a mess...
-               % self.data = dump2struct()
-               self.init = 'from file';
-               self.params.init = init;
+               % sampling() copies the model and re-applies this setter.
+               % CmdStan can also start from a different working directory.
+               [ok,info] = fileattrib(init);
+               if ~ok, error('StanModel:init:FileNotFound','Cannot resolve init file'); end
+               self.init = info.Name;
+               self.params.init = info.Name;
             else
                error('StanModel:init:FileNotFound','init file not found');
             end
@@ -781,7 +786,7 @@ classdef StanModel < handle
             % in as a valid value.
             self.id = base_id + chain_id(i) - 1;
             p(i) = processManager('id',sample_file{i},...
-                               'command',sprintf('%s',self.command{:}),...
+                               'command',self.child_model_command(),...
                                'workingDir',self.working_dir,...
                                'wrap',100,...
                                'keepStdout',true,...
@@ -795,6 +800,7 @@ classdef StanModel < handle
          fit = StanFit('model',copy(self),'processes',p,...
                        'output_file',cellfun(@(x) fullfile(self.working_dir,x),sample_file,'uni',0),...
                        'verbose',self.verbose);
+         self.check_dispatch();
          p.start();
          clear thread_env_cleanup;
       end
@@ -815,7 +821,7 @@ classdef StanModel < handle
          end
          
          p = processManager('id',self.sample_file,...
-                            'command',sprintf('%s',self.command{:}),...
+                            'command',self.child_model_command(),...
                             'workingDir',self.working_dir,...
                             'wrap',100,...
                             'keepStdout',true,...
@@ -826,6 +832,7 @@ classdef StanModel < handle
          fit = StanFit('model',copy(self),'processes',p,...
                        'output_file',{fullfile(self.working_dir,self.sample_file)},...
                        'verbose',self.verbose);
+         self.check_dispatch();
          p.start();
          clear thread_env_cleanup;
       end
@@ -846,7 +853,7 @@ classdef StanModel < handle
          end
          
          p = processManager('id',self.sample_file,...
-                            'command',sprintf('%s',self.command{:}),...
+                            'command',self.child_model_command(),...
                             'workingDir',self.working_dir,...
                             'wrap',100,...
                             'keepStdout',true,...
@@ -857,6 +864,7 @@ classdef StanModel < handle
          fit = StanFit('model',copy(self),'processes',p,...
                        'output_file',{fullfile(self.working_dir,self.sample_file)},...
                        'verbose',self.verbose);
+         self.check_dispatch();
          p.start();
          clear thread_env_cleanup;
       end
@@ -866,49 +874,18 @@ classdef StanModel < handle
       end
       
       function ver = stan_version(self)
-         command = [fullfile(self.stan_home,'bin','stanc') ' --version'];
-         p = processManager('id','stanc version','command',command,...
-                            'keepStdout',true,...
-                            'keepStderr',true,...
-                            'printStdout',false,...
-                            'pollInterval',0.005);
-         p.block(0.05);
-         txt = '';
-         if isprop(p,'stdout') && ~isempty(p.stdout)
-            txt = strjoin(p.stdout,' ');
+         [home,v,~,why] = mstan.stan_home();
+         if isempty(home) || ~strcmp(home,self.stan_home) || ~strcmp(v,'2.40.0')
+            error('StanModel:wrongInstallation','Select the same verified CmdStan 2.40.0 root throughout. %s',why);
          end
-         if isprop(p,'stderr') && ~isempty(p.stderr)
-            txt = [txt ' ' strjoin(p.stderr,' ')];
-         end
-         
-         % CmdStan/stanc output format varies by version/platform.
-         tok = regexp(txt,'(\d+)\.(\d+)\.(\d+)','tokens','once');
-         if isempty(tok)
-            tok2 = regexp(txt,'(\d+)\.(\d+)','tokens','once');
-            if ~isempty(tok2)
-               tok = {tok2{1} tok2{2} '0'};
-            end
-         end
-         
-         if ~isempty(tok)
-            ver = [str2double(tok{1}) str2double(tok{2}) str2double(tok{3})];
-            return;
-         end
-         
-         % Conservative fallback: choose an API level where stansummary exists.
-         if exist(fullfile(self.stan_home,'bin','stansummary'),'file')
-            ver = [2 8 0];
-         else
-            ver = [2 7 0];
-         end
+         ver = [2 40 0];
       end
-      
+
       function help(self,str)
-         % TODO: 
-         % if str is stanc or other basic binary
-         %else
-         % need to check that model binary exists
+         self.check_dispatch();
          command = [self.model_binary_path ' ' str ' help'];
+         topic = regexp(str,'[^ \t\n\r\f]+','match');
+         command = mstan.cmdstan_child_command(command,[{self.model_binary_path} topic {'help'}]);
          p = processManager('id','stan help','command',command,...
                             'workingDir',self.model_home,...
                             'wrap',100,...
@@ -945,13 +922,24 @@ classdef StanModel < handle
          if any(strcmp({'stanc' 'libstan.a' 'libstanc.a' 'print'},target))
             % FIXME: does Stan on windows use / or \?
             command = ['make bin/' target];
+            linuxArgs = {'make',['bin/' target]};
             printStderr = false;
          elseif strcmp(target,'model')
+            self.build_receipt = struct([]);
+            self.stan_version();
+            source = self.model_path;
+            mstan.assert_fresh_target(source,false);
+            initial = psyrat_hash_file(source);
+            % Make may remove an intermediate .hpp. Request it explicitly
+            % alongside the binary so that we can inspect it before dispatch.
+            header = fullfile(self.model_home,[self.model_name '.hpp']);
             if ispc
-               command = ['make ' regexprep(self.model_binary_path,'\','/')];
+               command = ['make ' strrep(self.model_binary_path,'\','/')];
             else
                command = ['make ' self.model_binary_path];
             end
+            command = [command ' ' strrep(header,'\','/')];
+            linuxArgs = {'make',self.model_binary_path,header};
             printStderr = and(true,self.verbose);
          else
             error('Unknown target');
@@ -960,11 +948,12 @@ classdef StanModel < handle
          for i = 1:numel(flags)
             if ~isempty(flags{i})
                command = [command ' ' flags{i}];
+               linuxArgs = [linuxArgs regexp(flags{i},'[^ \t\n\r\f]+','match')]; %#ok<AGROW>
             end
          end
 
          p = processManager('id','compile',...
-                            'command',command,...
+                            'command',mstan.cmdstan_child_command(command,linuxArgs),...
                             'workingDir',self.stan_home,...
                             'keepStdout',true,...
                             'keepStderr',true,...
@@ -975,8 +964,41 @@ classdef StanModel < handle
             fprintf('Compile failed with exit value: %g\n',p.exitValue);
             error('StanModel:compile:failure','%s\n',p.stderr{:});
          end
+         if strcmp(target,'model')
+            self.stan_version();
+            receipt = mstan.model_fingerprint(source,self.model_binary_path);
+            if ~strcmp(receipt.sha256{1},initial)
+               error('StanModel:changedSource','Stan source changed during compilation.');
+            end
+            generated = fileread(header);
+            mstan.check_model_version(generated);
+            % ProcessManager's timer can miss the entire output of a fast
+            % info command. Wait for this bounded probe, then read to EOF.
+            argv = mstan.cmdstan_child_argv({self.model_binary_path,'info'});
+            builder = java.lang.ProcessBuilder(argv);
+            builder.directory(java.io.File(self.stan_home));
+            builder.redirectErrorStream(true);
+            probe = builder.start();
+            stop = onCleanup(@() probe.destroy()); %#ok<NASGU>
+            seconds = javaMethod('valueOf','java.util.concurrent.TimeUnit','SECONDS');
+            if ~probe.waitFor(int64(10),seconds)
+               probe.destroyForcibly();
+               error('StanModel:versionProbe','The model version probe timed out.');
+            end
+            output = java.util.Scanner(probe.getInputStream());
+            closeOutput = onCleanup(@() output.close()); %#ok<NASGU>
+            output.useDelimiter('\A');
+            if probe.exitValue() ~= 0 || ~output.hasNext()
+               error('StanModel:versionProbe','The new model did not return its backend version.');
+            end
+            mstan.check_model_version(generated,char(output.next()));
+            if ~isequal(receipt,mstan.model_fingerprint(source,self.model_binary_path))
+               error('StanModel:changedArtifact','Model build changed during its version probe.');
+            end
+            self.build_receipt = receipt;
+         end
       end
-      
+
 %       function disp(self)
 % 
 %       end
@@ -1073,21 +1095,31 @@ classdef StanModel < handle
             end
             self.compile('model',{'STAN_THREADS=true'});
          else
-            if ~self.is_compiled
-               if self.verbose
-                  fprintf('We have to compile the model first...\n');
-               end
-               self.compile();
-            end
+            self.compile();
          end
       end
-      
+
+      function check_dispatch(self)
+         self.stan_version();
+         if ~self.is_compiled()
+            error('StanModel:changedArtifact','A verified fresh model is required before dispatch.');
+         end
+      end
+
+      function command = child_model_command(self)
+         args = self.command;
+         % The parameter renderer adds one separator after each argument.
+         % Preserve spaces inside a Linux path or parameter value.
+         linuxArgs = cellfun(@(arg) arg(1:end-1),args,'UniformOutput',false);
+         command = mstan.cmdstan_child_command(sprintf('%s',args{:}),linuxArgs);
+      end
+
       function clean_for_threading(self)
          clean_targets = {'clean-all','clean'};
          for i = 1:numel(clean_targets)
             command = ['make ' clean_targets{i}];
             p = processManager('id',['clean-' clean_targets{i}],...
-                               'command',command,...
+                               'command',mstan.cmdstan_child_command(command),...
                                'workingDir',self.stan_home,...
                                'keepStdout',true,...
                                'keepStderr',true,...
@@ -1105,7 +1137,7 @@ classdef StanModel < handle
       function build_for_threading(self)
          command = 'make build STAN_THREADS=true';
          p = processManager('id','build-threading',...
-                            'command',command,...
+                            'command',mstan.cmdstan_child_command(command),...
                             'workingDir',self.stan_home,...
                             'keepStdout',true,...
                             'keepStderr',true,...
@@ -1276,51 +1308,14 @@ classdef StanModel < handle
                end
                
                fname = self.model_path;
-               if exist(fname,'file')
-                  % Model file already exists
-                  % Only write if contents different, avoid trivial recompiles
-                  % Cannot be certain that binary did not change?
-%                   temp = mstan.read_lines(fname);
-%                   if all(strcmp(sprintf('%s\n',temp{:}),sprintf('%s\n',arg{:})))%all(strcmp(temp,arg))
-%                      self.update_model('file',fname);
-%                      return;
-%                   end
-                  if self.file_overwrite
-                     mstan.write_lines(fname,arg);
-                     self.update_model('file',fname);
-                     self.delete_binary();
-                  else
-                     [filename,filepath] = uiputfile('*.stan','Name stan model');
-                     [~,name] = fileparts(filename);
-                     self.model_name_ = name;
-                     self.model_home = filepath;
-
-                     mstan.write_lines(self.model_path,arg);
-                     self.update_model('file',self.model_path);
-                     self.delete_binary();
-                  end
-               else
-                  mstan.write_lines(fname,arg);
-                  self.update_model('file',fname);
-                  self.delete_binary();
+               mstan.assert_fresh_target(fname,true);
+               if ~java.io.File(fname).createNewFile()
+                  error('StanModel:staleTarget','Model target already exists. Choose a new name.');
                end
+               mstan.write_lines(fname,arg);
+               self.update_model('file',fname);
             otherwise
                error('');
-         end
-      end
-      
-      function delete_binary(self)
-         if exist([self.model_binary_path],'file')
-            delete(self.model_binary_path);
-         end
-         if exist([self.model_binary_path '.cpp'],'file')
-            delete([self.model_binary_path '.cpp']);
-         end
-         if exist([self.model_binary_path '.d'],'file')
-            delete([self.model_binary_path '.d']);
-         end
-         if exist([self.model_binary_path '.o'],'file')
-            delete([self.model_binary_path '.o']);
          end
       end
    end

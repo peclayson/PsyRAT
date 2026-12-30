@@ -243,6 +243,7 @@ classdef G108DiffFixture
                 B = G108DiffFixture.unwrap(rel.out.trl_varcov{1,g});
                 S = G108DiffFixture.unwrap(rel.out.b_sigma{1,g});
                 nd = size(S, 1);
+                E = [];
                 if isfield(rel.out, 'err_varcov') && size(rel.out.err_varcov, 2) >= g && ...
                         ~isempty(rel.out.err_varcov{1,g})
                     E = G108DiffFixture.unwrap(rel.out.err_varcov{1,g});
@@ -284,6 +285,10 @@ classdef G108DiffFixture
                 t.u    = A(:,1,1) + A(:,2,2) - 2 .* A(:,2,1);
                 t.W1   = exp(S(:,1)).^2;
                 t.W2   = exp(S(:,2)).^2;
+                if ~isempty(E)      % the average over participants (G200)
+                    t.W1 = E(:,1,1);
+                    t.W2 = E(:,2,2);
+                end
                 t.C    = C;
                 t.b11  = B(:,1,1);
                 t.b22  = B(:,2,2);

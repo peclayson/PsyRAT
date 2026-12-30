@@ -19,7 +19,8 @@ classdef TestStanModelSnapshots < PsyRATTestBase
     % Goldens live in tests/golden/stan/<scenario>.stan (non-threaded) and
     % tests/golden/stan/<scenario>__threaded.stan (threaded). To (re)generate
     % them after an intended change, run with PSYRAT_REFRESH_STAN_GOLDENS=1,
-    % review the diff, and commit the updated files.
+    % review the diff, and commit the updated files. A refresh run fails on
+    % purpose, after it has written the files; rerun without the variable.
 
     properties (TestParameter)
         Scenario = psyrat_snapshot_scenarios();
@@ -189,8 +190,7 @@ classdef TestStanModelSnapshots < PsyRATTestBase
             % pair have a gammascale=2 variant. ic_gamma_ls_sserr (case 6) and
             % ic_gamma_ls_trt_sserr (case 25) are deliberately absent, because
             % their group-level twins (analyses 1 and 5) have no location-scale
-            % variant to match - those are single-mean designs whose coefficients
-            % the parameterization leaves unchanged. Cases 7/8 differ: the
+            % variant to match. Cases 7/8 differ: the
             % subject-level builder forwards gammascale to the group-level one, so
             % the delegation identity survives under BOTH parameterizations. The
             % dynamic designs (26<-11, 27<-14) do too, for a different reason -
@@ -210,6 +210,7 @@ classdef TestStanModelSnapshots < PsyRATTestBase
                 'dynrel_gamma_sserr_onefacet',       'dynrel_gamma_onefacet'; ...       % case 26 <- case 11
                 'dynrel_gamma_ls_sserr_onefacet',    'dynrel_gamma_ls_onefacet'; ...    % case 26 LS <- case 11 LS
                 'dynrel_gamma_sserr_trt_onefacet',   'dynrel_gamma_trt_onefacet'; ...   % case 27 <- case 14
+                'dynrel_gamma_ls_diff_sserr_trt_onefacet','dynrel_gamma_ls_diff_trt_onefacet'; ...% 16 <- 15
                 'dynrel_gamma_ls_sserr_trt_onefacet','dynrel_gamma_ls_trt_onefacet'; ...% case 27 LS <- case 14 LS
                 'dynrel_gamma_ls_diff_sserr_onefacet','dynrel_gamma_ls_diff_onefacet'};% case 13 LS <- case 12 LS
 
@@ -263,6 +264,10 @@ if localRefreshRequested()
     fwrite(fid, actualStan, 'char');
     clear closeFid;
     fprintf('Refreshed Stan golden: %s\n', goldenPath);
+    % A refresh run must not pass (G238). verifyFail keeps the test running, so
+    % both files of a scenario are still written.
+    testCase.verifyFail(sprintf(['Refreshed Stan golden %s. Review the diff, ' ...
+        'commit it, and rerun without PSYRAT_REFRESH_STAN_GOLDENS.'], goldenPath));
     return;
 end
 
@@ -349,7 +354,7 @@ function analyses = localCmdStanOnlyAnalyses()
 % separately scoped follow-up). 19/20 are listed because their GAMMA arm
 % nulls the key for the same reason; their Gaussian arm passes a real key and is
 % pinned to it by the golden map.
-analyses = [19 20 25 26 27 28 29];
+analyses = [15 16 19 20 25 26 27 28 29];
 end
 
 function m = localNativeKeyGolden()
@@ -438,10 +443,14 @@ pairs = { ...
     'dynrel_gamma_trt_onefacet',                      14, 'dynrel_trt';                      ...
     'dynrel_trt_onefacet',                            14, 'dynrel_trt';                      ...
     ...% analysis 15
+    'dynrel_gamma_ls_diff_trt_onefacet', 15, ''; ...
     'dynrel_diff_trt_onefacet',                       15, 'diff_dynrel_trt';                 ...
     ...% analysis 16
+    'dynrel_gamma_ls_diff_sserr_trt_onefacet', 16, ''; ...
     'dynrel_diff_sserr_trt_onefacet',                 16, 'diff_dynrel_sserr_trt';           ...
     ...% analysis 17
+    'gamma17_shared_shape',                           17, 'diff_dynrel_rescor';              ...
+    'gamma18_shared_shape',                           18, 'diff_dynrel_trt_rescor';          ...
     'dynrel_diff_rescor_onefacet',                    17, 'diff_dynrel_rescor';              ...
     ...% analysis 18
     'dynrel_diff_rescor_trt_onefacet',                18, 'diff_dynrel_trt_rescor';          ...
@@ -601,9 +610,24 @@ if isfield(cfg, 'isDoD') && cfg.isDoD
 end
 if isfield(cfg, 'priors') && ~isempty(cfg.priors)
     args = [args, {'priors', cfg.priors}];
+elseif isfield(cfg, 'family') && strcmp(cfg.family, 'gamma')
+    % The default prior centers of the gamma family are taken from the scores, and the
+    % program holds them as numbers. The goldens are captured at the reference
+    % centers, so that they do not depend on the scores of the fixture.
+    args = [args, {'priors', localReferenceCenters()}];
 end
 
+% Analysis 17 writes its start values before the emit hook stops the run. Keep
+% them out of the user's CmdStan output folder.
+folder = tempname; mkdir(folder);
+testCase.addTeardown(@() rmdir(folder,'s'));
+args = [args, {'cmdstanoutdir', folder}];
+
 runner = @() psyrat_computevarcomp(args{:});
+end
+
+function priors = localReferenceCenters()
+priors = struct('gamma', struct('mu_center', log(5.5), 'sigma_center', log(5.5) + 0.5*log(2/18)));
 end
 
 function tbl = localBuildDoDTable()
