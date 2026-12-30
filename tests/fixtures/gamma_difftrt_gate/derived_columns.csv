@@ -1,7 +1,0 @@
-index,name,class,iterations,chains
-1,"surface.CES.reference.G","bounded",1000,4
-2,"surface.CS.corner_2.D","bounded",1000,4
-3,"varcomp.sigma_p,12(0)","signed",1000,4
-4,"varcomp.sigma_o,12(0)","signed",1000,4
-5,"varcomp.sigma^2_o_delta(0)","positive",1000,4
-6,"varcomp.sigma^2_p_delta(0)","positive",1000,4

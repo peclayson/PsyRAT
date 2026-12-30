@@ -274,8 +274,9 @@ the new prior.
 
 ## Reproduction
 
-The component draws for the old (pre-SCI-004) priors are frozen in the W0
-baseline `tests/baselines/trt_time.mat`. The comparison re-runs the scenario
+The component draws for the old (pre-SCI-004) priors are frozen in a
+baseline file of the development repository, which is not distributed with the
+release. The comparison re-runs the scenario
 with the current priors and computes the coefficients with `psyrat_rel_trt`.
 Because priors are now configurable, the same comparison can run both settings
 programmatically by passing different `'priors'` structs.
@@ -582,8 +583,8 @@ constants (1.70475 and 0.606136) as the two data vectors, together with the
 earlier occasion-SD prior, gives the density of the program fitted before the
 rulings, up to an additive constant. An integration test checks this for analysis
 15 on the archived programs. The program that is fitted now is compared with the
-model definition on compiled programs
-(`tests/fixtures/gamma_trt/README.md`).
+model definition on compiled programs. Both tests are kept in the development
+repository and are not distributed with the release.
 
 A result fitted before this ruling stores no centers; its provenance names the
 fixed centers it used and does not read "PsyRAT defaults".

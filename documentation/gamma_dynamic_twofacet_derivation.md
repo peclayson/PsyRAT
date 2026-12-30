@@ -10,7 +10,9 @@ change the covariance policies of older Gamma designs.
 Two-occasion recovery evidence covers group G at three moderator values and the mean participant G in analysis 16. In the dedicated D study one fit missed the point-error tolerance and one was refused because of a software error, since corrected. In 400 simulated data sets with two occasions, group G for the average of both was within .10 of its planted value in 79% to 84%, and D over occasions was not recovered. [Recovery results and scope](gamma_dynamic_twofacet_validation.md)
 
 The algebra below is a derivation from the stated probability model. Its checks
-are in `tests/TestGammaDynamicTwoFacetDerivation.m`. Passing those checks validates
+are in the test `TestGammaDynamicTwoFacetDerivation`. This test, and every other test and
+test helper named below, is kept in the development repository and is not distributed with
+the release. Passing those checks validates
 the transformations and projection arithmetic, not the accuracy of posterior
 estimation for every dataset. Live CmdStan recovery and calibration provide
 separate evidence about estimation.
@@ -463,7 +465,7 @@ with probability `exp(-(S/c)^4)`. (The helper named below implements the half-t
 core only; a half-normal core for the two occasion SDs is added to it before any
 calibration run that draws from the prior.) Its acceptance probability is the unknown
 normalizing constant relative to that core, so no normalizer is needed to
-sample. `tests/helpers/PsyRATGammaQuarticPriorReference.m` implements this using
+sample. The test helper `PsyRATGammaQuarticPriorReference` implements this using
 the normal/chi-square construction of a Student-t variate and supplies adaptive
 quadrature of its density and exponential-square moments. The helper is for
 validation, not production fitting. It can supply independent prior draws for
@@ -567,8 +569,7 @@ drawn one. The slopes, the intercepts of the log residual SDs and the other two 
 functions of the sampled values. A fresh draw cannot show whether the chains mixed, so the convergence
 check also reads the sampled coordinates and the means of `pi`.
 
-**Checks.** `tests/fixtures/gamma_trt/README.md` describes the comparison of the compiled program with
-a dense form of the model. The [recovery record](gamma_dynamic_twofacet_validation.md) compares its
+**Checks.** Development tests compare the compiled program with a dense form of the model. The [recovery record](gamma_dynamic_twofacet_validation.md) compares its
 fits with those of the earlier program.
 
 ## Grand-mean collapse and its validation limits
@@ -1008,7 +1009,7 @@ The program of the recorded fits samples the person side and the occasion side o
 the model in other coordinates than the two preceding sections describe. The
 priors, the likelihood and every estimand are unchanged. The toolbox wrote this
 program from the collapsed one. Its text is
-`tests/fixtures/gamma_difftrt/cell_program.stan`, and in this section "the emitted
+kept with the development tests, and in this section "the emitted
 program" means that text. What its checks establish, and what they do not, is
 stated at the end of this section.
 
@@ -1165,7 +1166,7 @@ and on simulated datasets. For estimation and recovery, see the [coefficient-spe
 **Log density.** The emitted program is compiled and its log density (CmdStan
 `log_prob`, 60 draws per design) is compared with a dense reference of the
 plain model that rebuilds the kept coordinates from the sampled ones with its
-own algebra (`tests/helpers/PsyRATGammaDifftrtDensityReference.m`). The two
+own algebra (the test helper `PsyRATGammaDifftrtDensityReference`). The two
 agree up to a constant within 1.1e-11 on seven designs with two and three
 occasions, complete and incomplete, with one and two moderators, for both
 analyses; for the threaded text; under the stage-5 prior with the earlier
@@ -1173,7 +1174,7 @@ constants supplied as data; and, while the toolbox still wrote this program, wit
 supplied priors. The reported conditional
 moments of the coefficients agree with dense Gaussian conditioning, and the
 coefficient outputs are the stated entries of the coefficient matrix
-(`tests/integration/TestGammaDifftrtCellCoordIdentity.m`).
+(`TestGammaDifftrtCellCoordIdentity`).
 
 **Regenerated effects.** At three fixed states of the sampled coordinates,
 8,000 repeated draws of the coefficients, the person effects and the occasion
@@ -1187,12 +1188,12 @@ of the same program, with four added lines, also writes those numbers. The
 linear map is solved from 300 repeated draws, and the conditional means and
 covariances that it implies are compared with dense Gaussian conditioning. At
 six states the largest difference is 9e-15, against a tolerance of 1e-9
-(`tests/integration/TestGammaDifftrtRegenerationMap.m`).
+(`TestGammaDifftrtRegenerationMap`).
 
 **Controls.** Twenty-five variants of the program that each change one
 statement are detected by the check named for them, and variants of the
 generated quantities leave the other checks intact
-(`tests/integration/TestGammaDifftrtCellCoordControls.m`). One of them, a wrong
+(`TestGammaDifftrtCellCoordControls`). One of them, a wrong
 divisor in a participant's mean occasion interaction (the square root of the
 number of participants for that of the number of occasions), is judged by the
 comparison on the same random numbers. How far it moves the repeated-draw check
@@ -1209,7 +1210,7 @@ indices and differed in one comment; with the same data, seed and settings the
 program emitted at the time of that comparison gave byte-identical draws. The
 emitted program now also writes the joint log likelihood of the scores (three
 output columns); without the block that writes them, its text is the program of
-commit de6d7e5 byte for byte. `tests/integration/TestGammaDifftrtCellCoordIdentity.m`
+commit de6d7e5 byte for byte. `TestGammaDifftrtCellCoordIdentity`
 checks this and requires runs of the two texts with the same data, seed and
 settings to agree value for value in every column they share. Under the stage-5 prior on the
 three archived inputs (two with two occasions, and the twelve-occasion one),

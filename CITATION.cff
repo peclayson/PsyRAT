@@ -47,8 +47,8 @@ keywords:
 # it is released, add it here and reconsider a preferred-citation block then.
 references:
   # The source of the reliability formulas (Tables 2, 3 and 6);
-  # PsyRATIndependentOracle states those tables in the paper's own symbols as
-  # the suite's external corroboration.
+  # a test helper of the development repository states those tables in the
+  # paper's own symbols as the test suite's external corroboration.
   - type: article
     title: >-
       Beyond classical metrics: Generalizability theory across

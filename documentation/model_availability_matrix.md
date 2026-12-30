@@ -7,8 +7,8 @@ the **estimation engine** (CmdStan, native HMC, native fitlme).
 
 This file records **capability**, not status. The status and sequence authority, the
 findings ledger, and the derivation roadmap for the unbuilt gamma designs are all
-maintained in the development repository and are not distributed with the release.
-Nothing here restates what those own.
+maintained in the development repository and are not distributed with the release. The same
+holds for every test named here. Nothing here restates what those own.
 
 > **Line numbers in this file drift.** The estimator grows with every design increment.
 > **Grep for the quoted construct, not the line.** The four constructs that decide
@@ -459,7 +459,7 @@ on-screen note in `psyrat_startview_dynrel` (14, 27) and `psyrat_startview_trt` 
 above the panels of the saved surface figure (14, 27) and subject plots (25) with a
 `design_maturity` record in the FIG (`psyrat_restricted_figure_note`), and a
 `Design maturity: RESTRICTED` line in every export header. The predeclared LS27 recovery
-assertion (`tests/integration/TestGammaTwoFacetDynrelSserrLsRecovery.m:215`) keeps its
+assertion (in the test `TestGammaTwoFacetDynrelSserrLsRecovery`) keeps its
 recorded FAIL as the adjudicated outcome. **The first of the maturity labels with an on-screen
 carrier** (the cut-posterior disclosure below already had one, under the dynrel viewer's
 variance-components table).
@@ -506,7 +506,7 @@ of the three-way contract `TestNativeEngine.testRegistryDispatchConsistency` doc
 
 ## 7. Validation evidence
 
-Most shipped cells have live CmdStan known-truth recovery coverage in `tests/integration/`.
+Most shipped cells have live CmdStan known-truth recovery coverage.
 The exceptions, recorded rather than closed for the beta (owner ruling 2026-09-05; list completed on
 2026-12-23), are:
 
@@ -530,9 +530,9 @@ The exceptions, recorded rather than closed for the beta (owner ruling 2026-09-0
   external reference fit that runs no sampler and skips without the bundle.
 - **Gamma analysis 21.** It has no recovery test in this repository. Its unit tests run the second
   and third stages on chain files from a stand-in for the CmdStan fit and, draw for draw, on the
-  retained draws of one 24-pair pilot fit of its feasibility study, which ship as test fixtures. Its
+  retained draws of one 24-pair pilot fit of its feasibility study, which are kept as test fixtures. Its
   evidence is the feasibility study of its frozen method and a replay of that study's pilot fits
-  through the toolbox code; neither the study nor the full replay is distributed with the release.
+  through the toolbox code; neither the study, the tests nor the full replay is distributed with the release.
 - **Gamma analysis 29.** Its recovery test, `TestGammaDodDynrelTrtLsRecovery`, runs only when asked
   (`PSYRAT_G29_MATCHED_RECOVERY_RUN` set to 1). It fits one simulated data set: 45 participants, two
   occasions, and 12, 15, 10 and 13 trials per occasion for the four events. Its earlier form scored

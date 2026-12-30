@@ -38,7 +38,7 @@ The current version is `0.1.2-beta`. The beta label means that the interface and
 - [documentation/model_availability_matrix.md](documentation/model_availability_matrix.md): which designs can be fitted under which likelihood family and estimation engine.
 - [documentation/priors_and_sensitivity.md](documentation/priors_and_sensitivity.md): the variance-component priors, with a sensitivity analysis of the test-retest occasion priors.
 - [documentation/native_engine_validation.md](documentation/native_engine_validation.md): the validation record for the native MATLAB engines against CmdStan.
-- [documentation/validation_and_testing.md](documentation/validation_and_testing.md): the four test suites that gate a release, how to run them, and what a green run of each accuracy-suite class does and does not prove.
+- [documentation/validation_and_testing.md](documentation/validation_and_testing.md): the four test suites that gate a release, and what a green run of each accuracy-suite class does and does not prove. The suites themselves are not part of the release.
 
 For a Bayesian dependability estimate based on two occasions, the choice of occasion prior can matter when projecting to new occasions. [Worked Gaussian and Gamma examples](documentation/manual/appendix-e_two-occasion-dependability.md) · [Recovery results for Gamma analyses 15 and 16](documentation/gamma_dynamic_twofacet_validation.md)
 

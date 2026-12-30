@@ -6,18 +6,17 @@ not prove. The manual's tutorials and the design-maturity table in `CHANGELOG.md
 refer here when they say that PsyRAT's correctness claims rest on its validation
 suites.
 
-## Running the suites
+## The four suites
 
-There is no continuous integration. The four MATLAB suites below are run by the maintainer before every release. You can run the first three yourself from the toolbox root; tests that need a file that is not shipped are then skipped. The workflow sweep reads such a file, so it runs only in the development copy:
+There is no continuous integration. The maintainer runs these four MATLAB suites before every release:
 
-```matlab
-[allPassed, results] = runAllUnitTests('Verbose', true);            % core unit tests (non-integration)
-[allPassed, results] = runAccuracyValidationSuite('Verbose', true); % deterministic calculation accuracy checks
-[allPassed, results] = runFeatureValidationSuite('Verbose', true);  % integration/feature validation (needs CmdStan; slow)
-[allPassed, report]  = runExhaustiveWorkflowBugSweep('Verbose', true); % exhaustive workflow bug sweep
-```
+- the unit suite: core unit tests, without live fits;
+- the accuracy suite: deterministic checks of the calculations;
+- the feature suite: integration tests, which include live fits with CmdStan and the native engines;
+- the workflow sweep: an exhaustive run through the analysis workflows.
 
-Optional JUnit output is available from the unit, accuracy, and feature runners using `'ReportJUnit', true` and `'JUnitFile', '<path>.xml'`. The workflow sweep has no JUnit option; it writes its own timestamped `workflow_bug_sweep_*.csv` and `.mat` report files to the toolbox root (`'SaveReport'` and `'ReportPrefix'` control them; `help runExhaustiveWorkflowBugSweep` lists the options).
+The suites, and every test named on this page, are kept in the development repository and are not
+distributed with the release.
 
 ## What a green accuracy run proves
 
@@ -38,7 +37,7 @@ recovery tests alone. (For analysis 9 that test was corrected on 2026-12-24 and 
 its earlier runs simulated another design. It does not check the trial variances.)
 
 Live CmdStan recovery against simulated data with known variance components is run by the
-maintainer where a recovery test exists (`tests/integration/`), except for the test of gamma analysis
+maintainer where a recovery test exists, except for the test of gamma analysis
 29, which runs only when asked. The check that re-derives every reference value the manual's tutorials
 print is run before a release. The design-maturity table in `CHANGELOG.md`, with the notes below it,
 states which of these checks a design has not had.

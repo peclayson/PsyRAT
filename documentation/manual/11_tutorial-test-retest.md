@@ -23,9 +23,8 @@ correct trials at each occasion. The unequal-counts lesson belongs to Tutorial 1
 this file needs a common trial index so that the occasion, trial, and interaction
 components are all identifiable.
 
-The columns are `id`, `time`, `event`, `meas`. The file is simulated, and the
-generator (`tests/helpers/psyrat_make_manual_testretest.m`) documents every
-component.
+The columns are `id`, `time`, `event`, `meas`. The file is simulated, and
+its scores are built from the seven components that Section 11.2 names.
 
 ## 11.2 Which observations should the score generalize to?
 

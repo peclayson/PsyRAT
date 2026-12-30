@@ -8,7 +8,7 @@ and is stronger than, the unit/accuracy suites:
   regression-only (the oracle duplicates the production formulas, so green means
   "unchanged," not "correct"). Its other classes add independent checks (see
   `validation_and_testing.md`).
-- The **recovery tests** (`tests/integration/Test*NativeHmcRecovery.m`) check that the
+- The **recovery tests** of the native HMC engine check that the
   native HMC engine recovers *known simulated truth* within Monte Carlo tolerance.
   (with the two reservations below). That shows internal self-consistency, not that the native engine returns the
   same posterior CmdStan would on the same data.
@@ -16,6 +16,7 @@ and is stronger than, the unit/accuracy suites:
   CmdStan (`engine=1`) and native HMC (`engine=3`), and the variance-component
   posterior **means** are compared directly.
 
+The tests named here are kept in the development repository and are not distributed with the release.
 The scripts of these comparisons were not kept. The tables below are the record, and they do not
 say whether the fits had divergent transitions.
 

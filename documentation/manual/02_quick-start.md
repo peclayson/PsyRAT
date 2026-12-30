@@ -21,9 +21,9 @@ There is one row per single trial, 8,908 rows in all, and the measurement column
 holds ERN-like mean amplitudes in microvolts. Trial counts vary on purpose:
 errors are scarce (12 to 36 per participant) and correct trials are plentiful (24
 to 40), because unequal trial counts are the normal case and PsyRAT is built for
-them. No participant data are involved. The file is fully simulated, and every
-generating parameter is documented in the generator that produces it, which
-[Chapter 10](10_tutorial-single-session.md) names.
+them. No participant data are involved. The file is fully simulated;
+[Chapter 10](10_tutorial-single-session.md) lists the standard deviations it was
+generated with.
 
 ## 2.2 Start the toolbox
 

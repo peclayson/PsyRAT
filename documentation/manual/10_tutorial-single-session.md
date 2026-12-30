@@ -16,8 +16,8 @@ and describe only what changes.
 ## 10.1 The dataset
 
 `manual_ern_singlesession.csv` is simulated. No participants were recorded, and
-every generating parameter is documented in the generator that produced the file
-(`tests/helpers/psyrat_make_manual_singlesession.m`). That is the point: because
+every generating parameter is known; Section 10.2 lists the standard deviations.
+That is the point: because
 the true variance components are known, the tutorial can print them next to what
 the toolbox recovers.
 

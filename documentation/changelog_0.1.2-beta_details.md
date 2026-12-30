@@ -840,7 +840,7 @@ Changes since 0.1.1-beta, prepared as a development candidate. Publication remai
   difference scores, new checks match each participant's coefficient by id with that participant's
   true value, and the CmdStan test of analysis 10 checks the covariances between the events. Their results
   are in the [change log](../CHANGELOG.md). No result changes.
-- **Release and test tools.** `runManualTutorialCheck` runs the five release fits by default and fails
+- **Release and test tools of the development repository.** The check of the tutorial fits runs the five release fits by default and fails
   on a value without an expected entry; the stored hashes of the test fixtures are compared; the
   native `fitlme` tests compare every estimate with a direct fit; a preview of the manual no longer
   replaces the released PDF. No result changes.

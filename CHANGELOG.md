@@ -217,6 +217,8 @@ old priors.
 
 **Documentation and tests**
 
+- The release no longer contains the MATLAB tests and the four functions that run them. They stay in the development repository,
+  as do all tests that this file names. [What the tests check](documentation/validation_and_testing.md) is still described.
 - New: a command-line cookbook (manual Appendix D), worked examples for D with two occasions (Appendix E), a function reference,
   and `SUPPORT.md` with forms for bug reports and questions. PsyRAT does not accept pull requests.
 - The manual explains what the two noise models of the gamma family assume, that difference scores depend on the order of the
@@ -282,7 +284,7 @@ Diagnostics, labels, displays and exports change as listed.
   27) and of the two subject plots (25), kept in a saved PNG, PDF or FIG with a
   `design_maturity` record in the FIG's UserData, and a `Design maturity: RESTRICTED` line in
   every exported table header, all from one text source (`psyrat_gamma_twofacet_restriction`). The
-  predeclared LS27 recovery assertion (`tests/integration/TestGammaTwoFacetDynrelSserrLsRecovery.m:215`)
+  predeclared LS27 recovery assertion (in the test `TestGammaTwoFacetDynrelSserrLsRecovery`)
   keeps its bound and its recorded FAIL, which the release checklist now names as the
   adjudicated expected outcome. The design maturity table below and manual Section 5.4 carry
   the new row; the one-facet gamma dynamic designs (11, 26) do not show the pattern and stay

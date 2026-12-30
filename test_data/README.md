@@ -1,39 +1,40 @@
 # PsyRAT test and tutorial data
 
-This directory holds the small data files used by the PsyRAT test suite and the
-user manual's tutorials. The five `manual_*` files are the simulated tutorial
+This directory holds the small data files used by the user manual's
+tutorials and by the PsyRAT test suite. The five `manual_*` files are the simulated tutorial
 datasets, meant to be opened by readers; everything else is a test fixture.
+The test suite, the generators of the simulated files and the other tests named
+below are kept in the development repository and are not distributed with the
+release.
 
 ## Tutorial datasets (simulated; ship in releases)
 
 All five are fully simulated: no real participants are involved, every
 generating parameter (means, variance components, seeds) is documented in the
-generator headers, and `tests/TestManualDatasets.m` verifies that each
-committed CSV is exactly what its generator produces. Free to use and
+header of the file's generator, and a test verifies that each CSV is exactly
+what its generator produces. Free to use and
 redistribute under the repository's license (GPL-3).
 
-| File | Generator (`tests/helpers/`) | Design |
-|---|---|---|
-| `manual_ern_singlesession.csv` | `psyrat_make_manual_singlesession.m` | 80 participants, 2 between-person groups, 4 events (congruency x accuracy), unequal trial counts; columns `id`, `group`, `event`, `meas` |
-| `manual_ern_testretest.csv` | `psyrat_make_manual_testretest.m` | 30 participants, 2 occasions, 2 events, balanced trials; columns `id`, `time`, `event`, `meas` |
-| `manual_ern_splits.csv` | `psyrat_make_manual_splits.m` | 36 participants x 16 split means with items-per-split weights (4 to 40); columns `id`, `meas`, `weight` |
-| `manual_ern_dynrel.csv` | `psyrat_make_manual_dynrel.m` | 80 participants, 2 between-person groups of 40, 2 events, plus one questionnaire-style `worry` score per participant as the dimension covariate; columns `id`, `group`, `event`, `meas`, `worry` |
-| `manual_power_concurrent.csv` | `psyrat_make_manual_power_concurrent.m` | 40 participants, single-trial theta-band and alpha-band power from the same error trials (strictly positive, equal counts within participant), plus the same `worry` covariate; columns `id`, `event`, `meas`, `worry` |
+| File | Design |
+|---|---|
+| `manual_ern_singlesession.csv` | 80 participants, 2 between-person groups, 4 events (congruency x accuracy), unequal trial counts; columns `id`, `group`, `event`, `meas` |
+| `manual_ern_testretest.csv` | 30 participants, 2 occasions, 2 events, balanced trials; columns `id`, `time`, `event`, `meas` |
+| `manual_ern_splits.csv` | 36 participants x 16 split means with items-per-split weights (4 to 40); columns `id`, `meas`, `weight` |
+| `manual_ern_dynrel.csv` | 80 participants, 2 between-person groups of 40, 2 events, plus one questionnaire-style `worry` score per participant as the dimension covariate; columns `id`, `group`, `event`, `meas`, `worry` |
+| `manual_power_concurrent.csv` | 40 participants, single-trial theta-band and alpha-band power from the same error trials (strictly positive, equal counts within participant), plus the same `worry` covariate; columns `id`, `event`, `meas`, `worry` |
 
 The user manual (`documentation/manual/`) walks through these files and prints
 expected results produced from them at the toolbox's default seed.
 
 ## `legacy_headers_fixture.csv`
 
-Synthetic fixture (generator: `tests/helpers/psyrat_make_legacy_headers_fixture.m`)
-whose point is its non-canonical header row, `subjid, group, event, ern`. It
-exercises the column auto-detect fallback in `psyrat_startproc` (see
-`tests/TestStartprocColumnAutodetect.m`). Not a tutorial dataset.
+Synthetic test fixture whose point is its non-canonical header row, `subjid, group, event, ern`. It
+exercises the column auto-detect fallback in `psyrat_startproc`. Not a tutorial dataset.
 
 ## `testdata.csv` (development checkouts only)
 
 Legacy long-format fixture (columns `subjid`, `group`, `event`, `ern`) used by
-older unit and workflow tests via `PsyRATCmdStanIntegrationFactory`. It is
+older unit and workflow tests. It is
 development-only and is not distributed in public releases; tests that derive
 scenario tables from it skip when it is absent. It is not an analysis dataset:
 its `group` labels are within-participant task labels, and several
@@ -53,7 +54,7 @@ when the file is absent).
   names, and time points. It carries no participant name, date of birth, or other
   identifying information.
 - **Regeneration:** produced by
-  `tests/helpers/psyrat_make_ep_real_subset_fixture.m`, which requires a local
+  a generator in the development repository, which requires a local
   copy of the source EP export (not distributed). The generator has no default
   source path and errors if one is not supplied.
 

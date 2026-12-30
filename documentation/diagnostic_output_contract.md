@@ -134,8 +134,8 @@ quantity-specific requirements open. The approved option in this patch keeps
 the existing early threshold, precise diagnostics and explicit unassessed final
 state. No stricter gate or new scientific target was silently selected.
 
-The unit suite (`runAllUnitTests`) exercises this contract, including the
-independent R posterior reference arrays in `tests/fixtures/rank_diagnostics/`;
+The unit suite, which is not distributed with the release, exercises this contract,
+including the independent R posterior reference arrays;
 the user-visible changes are summarized in `CHANGELOG.md`. Long repeated-dataset
 REML coverage and failure-selection validation has not been run and is not
 implied by regression checks; see `native_bootstrap_contract.md`.
